@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ru.matisedu.app",
+      "sha256_cert_fingerprints": ["EC:59:00:DC:38:16:57:EA:76:87:7E:3A:77:20:7F:53:85:E7:3A:8B:44:95:22:F8:EB:A4:8A:45:28:E5:5A:1C"]
+    }
+  }
+]
