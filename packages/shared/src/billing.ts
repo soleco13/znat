@@ -301,7 +301,10 @@ export const plategaCallbackSchema = z.object({
     "SUBSCRIPTION_CANCELLED",
     "SUBSCRIPTION_FAILED",
   ]),
-  paymentMethod: z.number().optional(),
+  // Platega шлёт способ оплаты числом, строкой ("SBPQR") или null, если
+  // клиент закрыл форму, не выбрав способ. Мы его не используем — лишь бы
+  // callback с отменой не отклонялся (так платежи висели в «ожидает»).
+  paymentMethod: z.union([z.number(), z.string()]).nullable().optional(),
   payload: z.string().optional().nullable(),
   subscriptionId: z.string().optional().nullable(),
   nextChargeAt: z.string().optional().nullable(),
