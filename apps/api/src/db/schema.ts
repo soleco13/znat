@@ -117,6 +117,8 @@ export const users = pgTable("users", {
   /** Когда человек дал согласие на обработку персональных данных при регистрации (152-ФЗ). */
   personalDataConsentAt: timestamp("personal_data_consent_at", { withTimezone: true }),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  /** Последняя активность: вход по паролю или продление сессии (вкладка открыта — раз в ~15 мин). */
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -29,6 +29,8 @@ import { useAuthStore } from "@/shared/auth-store";
 const rub = new Intl.NumberFormat("ru-RU");
 const dt = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
 const dtt = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** Последняя активность: продление сессии или вход; до выкатки колонки — только вход. */
+const lastActive = (u: { lastSeenAt: string | null; lastLoginAt: string | null }) => u.lastSeenAt ?? u.lastLoginAt;
 const d = (s: string | null) => (s ? dt.format(new Date(s)) : "—");
 const planName = (id: string | null) => BILLING_PLANS.find((p) => p.id === id)?.name ?? (id ?? "—");
 
@@ -293,7 +295,7 @@ function UsersTab({ onOpenSchool }: { onOpenSchool: (id: string) => void }) {
                 <TableHead>Роль</TableHead>
                 <TableHead>Школа</TableHead>
                 <TableHead>Почта</TableHead>
-                <TableHead>Последний вход</TableHead>
+                <TableHead title="Вход по паролю или работа в открытой вкладке">Последняя активность</TableHead>
                 <TableHead>Создан</TableHead>
                 <TableHead />
               </TableRow>
@@ -312,7 +314,7 @@ function UsersTab({ onOpenSchool }: { onOpenSchool: (id: string) => void }) {
                     </button>
                   </TableCell>
                   <TableCell>{r.emailVerified ? "подтверждена" : <span className="text-muted-foreground">не подтверждена</span>}</TableCell>
-                  <TableCell className="whitespace-nowrap">{r.lastLoginAt ? dtt.format(new Date(r.lastLoginAt)) : "—"}</TableCell>
+                  <TableCell className="whitespace-nowrap">{lastActive(r) ? dtt.format(new Date(lastActive(r)!)) : "—"}</TableCell>
                   <TableCell className="whitespace-nowrap">{d(r.createdAt)}</TableCell>
                   <TableCell className="text-right">
                     {r.id === myId ? null : (
@@ -470,7 +472,7 @@ function SchoolSheet({ id, onClose, onChanged }: { id: string | null; onClose: (
                       <TableHead>Имя</TableHead>
                       <TableHead>Почта</TableHead>
                       <TableHead>Роль</TableHead>
-                      <TableHead>Последний вход</TableHead>
+                      <TableHead title="Вход по паролю или работа в открытой вкладке">Последняя активность</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -479,7 +481,7 @@ function SchoolSheet({ id, onClose, onChanged }: { id: string | null; onClose: (
                         <TableCell className="font-medium text-foreground">{u.fullName}</TableCell>
                         <TableCell>{u.email}</TableCell>
                         <TableCell>{ROLE[u.role]}</TableCell>
-                        <TableCell className="whitespace-nowrap">{u.lastLoginAt ? dtt.format(new Date(u.lastLoginAt)) : "—"}</TableCell>
+                        <TableCell className="whitespace-nowrap">{lastActive(u) ? dtt.format(new Date(lastActive(u)!)) : "—"}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

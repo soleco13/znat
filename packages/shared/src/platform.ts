@@ -48,6 +48,8 @@ export const platformUserSchema = z.object({
   isActive: z.boolean(),
   emailVerified: z.boolean(),
   lastLoginAt: z.string().nullable(),
+  /** Последняя активность (вход или продление сессии); null — с выкатки ещё не было. */
+  lastSeenAt: z.string().nullable().default(null),
   createdAt: z.string(),
 });
 export type PlatformUser = z.infer<typeof platformUserSchema>;

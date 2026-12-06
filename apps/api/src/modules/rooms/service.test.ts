@@ -75,6 +75,12 @@ const {
       const row = journal.find((r) => r.id === id);
       if (row) row.leftAt = null;
     }),
+    reopenLatestIfClosed: vi.fn(async (lessonId: string, identity: { userId: string | null; guestId: string | null }) => {
+      const latest = journal
+        .filter((r) => r.lessonId === lessonId && (identity.guestId ? r.guestId === identity.guestId : r.userId === identity.userId))
+        .sort((a, b) => b.joinedAt - a.joinedAt)[0];
+      if (latest && latest.leftAt !== null) latest.leftAt = null;
+    }),
     insertChatMessage: vi.fn(),
     listChatMessages: vi.fn(),
     softDeleteChatMessage: vi.fn(),
@@ -866,6 +872,19 @@ describe("G-06: журнал посещений не растёт от повт�
     // Выход по-прежнему закрывает сессию.
     await roomsService.leave(guestActor(id), LESSON_ID);
     expect(rowsOf(id).filter((r) => r.leftAt === null)).toHaveLength(0);
+  });
+
+  it("вебхук закрыл строку прошлого подключения, а человек перезашёл без выхода — строка снова открыта", async () => {
+    for (const actor of [guestActor("hop-guest"), staffActor()]) {
+      const id = actor.participantId;
+      await roomsService.join(actor, LESSON_ID);
+      // То, что делает `handleParticipantLeftWebhook` по старому подключению.
+      await repoMock.closeOpenSession(LESSON_ID, id);
+      expect(rowsOf(id).filter((r) => r.leftAt === null)).toHaveLength(0);
+      await roomsService.join(actor, LESSON_ID);
+      expect(rowsOf(id)).toHaveLength(1);
+      expect(rowsOf(id)[0]!.leftAt).toBeNull();
+    }
   });
 
   it("обычный ученик: вышел и вернулся пару раз — каждая сессия в журнале, как раньше", async () => {

@@ -84,6 +84,7 @@ export async function listUsers(input: { q?: string; schoolId?: string; limit: n
     isActive: u.isActive,
     emailVerified: Boolean(u.emailVerifiedAt),
     lastLoginAt: iso(u.lastLoginAt),
+    lastSeenAt: iso(u.lastSeenAt),
     createdAt: u.createdAt.toISOString(),
   }));
 }

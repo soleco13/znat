@@ -23,6 +23,7 @@ export function toUserResponse(row: {
   roles?: Role[];
   isActive: boolean;
   lastLoginAt: Date | null;
+  lastSeenAt?: Date | null;
   createdAt: Date;
 }): UserResponse {
   return userResponseSchema.parse({
@@ -34,6 +35,7 @@ export function toUserResponse(row: {
     roles: row.roles ?? [row.role],
     isActive: row.isActive,
     lastLoginAt: row.lastLoginAt ? row.lastLoginAt.toISOString() : null,
+    lastSeenAt: row.lastSeenAt ? row.lastSeenAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
   });
 }

@@ -500,6 +500,9 @@ export async function join(
   // Невидимка в посещаемость не попадает.
   if (isNew && !hidden) {
     await recordSession(actor, lessonId, identity, history);
+  } else if (!hidden) {
+    // Для урока не уходил, но вебхук прошлого подключения мог закрыть строку.
+    await repo.reopenLatestIfClosed(lessonId, identity);
   }
 
   if (roomWasEmpty && isStaff && actor.role !== "methodist") {

@@ -177,6 +177,7 @@ export async function listAllUsers(input: { q?: string; schoolId?: string; limit
       isActive: users.isActive,
       emailVerifiedAt: users.emailVerifiedAt,
       lastLoginAt: users.lastLoginAt,
+      lastSeenAt: users.lastSeenAt,
       createdAt: users.createdAt,
     })
     .from(users)

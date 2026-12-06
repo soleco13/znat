@@ -68,6 +68,25 @@ export async function findSessionHistory(
   return { latest: older ?? null, recent: 0 };
 }
 
+/**
+ * Повторный вход того, кто для урока не уходил (запись в presence жива),
+ * а вебхук LiveKit `participant_left` от прошлого подключения уже закрыл
+ * его строку: снова открываем последнюю. Иначе журнал обрывался на
+ * переподключении — учитель провёл 2 ч 41 мин, а в журнале 35 мин.
+ */
+export async function reopenLatestIfClosed(
+  lessonId: string,
+  identity: { userId: string | null; guestId: string | null },
+): Promise<void> {
+  const [latest] = await db
+    .select({ id: lessonParticipants.id, leftAt: lessonParticipants.leftAt })
+    .from(lessonParticipants)
+    .where(and(eq(lessonParticipants.lessonId, lessonId), identityMatch(identity)))
+    .orderBy(desc(lessonParticipants.joinedAt))
+    .limit(1);
+  if (latest && latest.leftAt !== null) await reopenSession(latest.id);
+}
+
 /** G-06: продолжить закрытую сессию (снова «в уроке») вместо новой строки журнала. */
 export async function reopenSession(id: string): Promise<void> {
   await db.update(lessonParticipants).set({ leftAt: null }).where(eq(lessonParticipants.id, id));

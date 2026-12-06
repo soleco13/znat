@@ -91,7 +91,7 @@ export function MembersPage() {
               <TableRow>
                 <TableHead>Участник</TableHead>
                 <TableHead>Роли</TableHead>
-                <TableHead>Последний вход</TableHead>
+                <TableHead>Последняя активность</TableHead>
                 <TableHead>Статус</TableHead>
                 <TableHead />
               </TableRow>
@@ -117,7 +117,7 @@ export function MembersPage() {
                         ))}
                       </div>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">{u.lastLoginAt ? dt.format(new Date(u.lastLoginAt)) : "—"}</TableCell>
+                    <TableCell className="whitespace-nowrap">{(u.lastSeenAt ?? u.lastLoginAt) ? dt.format(new Date((u.lastSeenAt ?? u.lastLoginAt)!)) : "—"}</TableCell>
                     <TableCell>{u.isActive ? "В школе" : <span className="text-muted-foreground">Исключён</span>}</TableCell>
                     <TableCell className="whitespace-nowrap text-right">
                       {u.isActive ? (

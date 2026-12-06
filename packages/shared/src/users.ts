@@ -45,6 +45,8 @@ export const userResponseSchema = z.object({
   roles: z.array(roleSchema).default([]),
   isActive: z.boolean(),
   lastLoginAt: z.string().nullable(),
+  /** Последняя активность (вход или продление сессии); null — с выкатки ещё не было. */
+  lastSeenAt: z.string().nullable().default(null),
   createdAt: z.string(),
 });
 export type UserResponse = z.infer<typeof userResponseSchema>;

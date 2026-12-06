@@ -17,6 +17,7 @@ const { repoMock, argonMock, redisMock, mailMock } = vi.hoisted(() => ({
     findUserByEmail: vi.fn(),
     findUserById: vi.fn(),
     touchLastLogin: vi.fn().mockResolvedValue(undefined),
+    touchLastSeen: vi.fn().mockResolvedValue(undefined),
     insertRefreshToken: vi.fn().mockResolvedValue(undefined),
     findActiveRefreshToken: vi.fn(),
     setRefreshTokenSchool: vi.fn(),

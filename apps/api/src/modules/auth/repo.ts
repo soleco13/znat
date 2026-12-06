@@ -13,7 +13,13 @@ export async function findUserById(id: string) {
 }
 
 export async function touchLastLogin(userId: string) {
-  await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, userId));
+  const now = new Date();
+  await db.update(users).set({ lastLoginAt: now, lastSeenAt: now }).where(eq(users.id, userId));
+}
+
+/** Сессия продлена (refresh): человек в сервисе, хоть пароль и не вводил. */
+export async function touchLastSeen(userId: string) {
+  await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, userId));
 }
 
 export async function insertRefreshToken(input: {

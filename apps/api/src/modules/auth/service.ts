@@ -268,6 +268,7 @@ export async function refresh(presentedToken: string) {
 
   const space = await spaceFor(user, record.schoolId);
   const nextRefresh = await issueRefreshToken(user.id, record.familyId, space.schoolId);
+  await repo.touchLastSeen(user.id);
   if (!record.revokedAt) {
     await repo.rotateRefreshToken({
       oldTokenHash: presentedHash,

@@ -435,6 +435,13 @@ export function RoomPage() {
     if (!lessonId) return;
     return () => disposeBoardSessions(lessonId);
   }, [lessonId]);
+  // Гость вышел — страница урока остаётся смонтированной (экран «Вы вышли»),
+  // поэтому доску закрываем здесь: иначе её соединение часами
+  // переподключалось к уроку, из которого он ушёл (6.12: 7 часов, 560 событий).
+  // «Вернуться в урок» перезагружает страницу и создаёт доску заново.
+  useEffect(() => {
+    if (lessonId && leftAsGuest) disposeBoardSessions(lessonId);
+  }, [lessonId, leftAsGuest]);
   const location = useLocation();
   // Гость уже прошёл проверку устройств на экране входа (`device-check-handoff.ts`).
   const [preChecked] = useState(() => readDeviceCheckHandoff(location.state));
