@@ -9,6 +9,7 @@ import {
 } from "../modules/guests/service.js";
 import * as roomsService from "../modules/rooms/service.js";
 import * as usersService from "../modules/users/service.js";
+import { findUserById as findAnyUserById } from "../modules/auth/repo.js";
 import { AppError } from "./errors.js";
 import { setLogContext } from "./logger.js";
 
@@ -39,7 +40,10 @@ async function resolveStaffActor(request: FastifyRequest, lessonId: string): Pro
     throw new AppError(401, "invalid_token", "Недействительный или просроченный access-токен");
   }
   request.user = user;
-  const profile = await usersService.getUserForAuth(user.schoolId, user.sub);
+  // Супер-админ в чужом пространстве в нём не состоит — имя берём из его аккаунта.
+  const profile =
+    (await usersService.getUserForAuth(user.schoolId, user.sub)) ??
+    (user.superAdmin ? await findAnyUserById(user.sub) : null);
   return {
     kind: "staff",
     participantId: user.sub,
