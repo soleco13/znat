@@ -212,6 +212,7 @@ export function Board({
   followUserId,
   teacher,
   keepAlive = false,
+  invisible = false,
 }: {
   lessonId: string;
   canDraw: boolean;
@@ -223,6 +224,8 @@ export function Board({
   decks?: Deck[];
   /** Э12.7 §6.5: «Скрыть доску» в шапке доски (у учителя) — возврат к плиткам. */
   onClose?: () => void;
+  /** Невидимый админ: ни курсора, ни имени, ни viewport в awareness — его не видно и на доске. */
+  invisible?: boolean;
   /**
    * Э10.6 — шаблон записи (`/egress`) вне `RequireAuth`: там нет ни
    * `useAuthStore`, ни гостевой сессии, подключаться нечем. Recorder-токен
@@ -543,8 +546,8 @@ export function Board({
   const [binding, setBinding] = useState<ExcalidrawBinding | null>(null);
   // Свой курсор при слабой связи — не чаще раза в 100 мс (последнее положение).
   const pointerUpdate = useMemo(
-    () => (binding ? throttleWhen(binding.onPointerUpdate, () => linkPoorRef.current) : undefined),
-    [binding],
+    () => (binding && !invisible ? throttleWhen(binding.onPointerUpdate, () => linkPoorRef.current) : undefined),
+    [binding, invisible],
   );
 
   // Э3.11: `Y.UndoManager` активной страницы + его текущее состояние для
@@ -787,9 +790,13 @@ export function Board({
    */
   useEffect(() => {
     if (!provider?.awareness || !me) return;
+    if (invisible) {
+      provider.awareness.setLocalState(null);
+      return;
+    }
     const userState: UserAwarenessState = { id: me.id, name: me.fullName, color: cursorColorFor(me.id), role: me.role };
     provider.awareness.setLocalStateField("user", userState);
-  }, [provider, me]);
+  }, [provider, me, invisible]);
 
   /**
    * Мобильная/планшетная адаптация (жалоба пользователя, 2026-09-12): на
@@ -836,7 +843,7 @@ export function Board({
    * учителем, чтобы знать, куда именно скроллить свой холст.
    */
   useEffect(() => {
-    if (!excalidrawAPI || !provider?.awareness) return;
+    if (!excalidrawAPI || !provider?.awareness || invisible) return;
     const awareness = provider.awareness;
     const broadcastViewport = (scrollX: number, scrollY: number, zoomValue: number) => {
       const container = boardContainerRef.current;
@@ -852,7 +859,7 @@ export function Board({
     const state = excalidrawAPI.getAppState();
     broadcastViewport(state.scrollX, state.scrollY, state.zoom.value);
     return excalidrawAPI.onScrollChange((scrollX, scrollY, zoom) => broadcastViewport(scrollX, scrollY, zoom.value));
-  }, [excalidrawAPI, provider]);
+  }, [excalidrawAPI, provider, invisible]);
 
   /**
    * Э3.9: «следовать за учителем» (кнопка в тулбаре ученика) — пока

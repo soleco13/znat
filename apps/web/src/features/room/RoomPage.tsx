@@ -1741,6 +1741,7 @@ export function RoomPage() {
           mode={lessonMode}
           lessonId={lessonId}
           canDraw={self?.permissions.canDraw ?? false}
+          invisible={selfHidden}
           decks={decks}
           isTeacher={isTeacher}
           reviewSignal={reviewSignal}
@@ -1767,6 +1768,7 @@ export function RoomPage() {
             decks={decks}
             teacher={isTeacher}
             keepAlive
+            invisible={selfHidden}
             onClose={isTeacher ? () => changeLessonStage("people") : undefined}
           />
         </div>
@@ -2985,6 +2987,7 @@ function StageContent({
   mode,
   lessonId,
   canDraw,
+  invisible = false,
   decks,
   isTeacher,
   reviewSignal,
@@ -3005,6 +3008,7 @@ function StageContent({
   mode: LessonMode;
   lessonId: string | undefined;
   canDraw: boolean;
+  invisible?: boolean;
   decks: Deck[];
   isTeacher: boolean;
   reviewSignal: number;
@@ -3042,7 +3046,7 @@ function StageContent({
         <ScreenShareTile />
       </div>
     ) : view === "board" && lessonId ? (
-      <Board lessonId={lessonId} canDraw={canDraw} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive />
+      <Board lessonId={lessonId} canDraw={canDraw} invisible={invisible} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive />
     ) : (
       <RoomVideoGrid
         participants={participants}
