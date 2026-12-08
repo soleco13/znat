@@ -110,16 +110,21 @@ export async function getPublicLessonInfo(joinToken: string): Promise<GuestLesso
  * Учитель или админ открыл ссылку ученика в браузере, где он уже вошёл: ему
  * нужен его же урок как сотруднику, а не гостевой вход под вымышленным именем.
  * Права — как у `assertMembership` в `rooms`: админ — любой урок своей школы,
- * учитель — только свой. Иначе `null`, и человек входит по ссылке гостем.
+ * учитель — только свой, супер-админ платформы — любой. Иначе `null`, и
+ * человек входит по ссылке гостем.
  */
 export async function resolveStaffLessonByLink(
   joinToken: string,
-  user: { sub: string; schoolId: string; role: string },
-): Promise<string | null> {
+  user: { sub: string; schoolId: string; role: string; superAdmin?: boolean },
+): Promise<{ lessonId: string; schoolId: string } | null> {
   const lesson = await lessonsService.resolveJoinToken(joinToken);
+  const found = { lessonId: lesson.id, schoolId: lesson.schoolId };
+  // Супер-админ платформы входит в любой урок Матиса админом его пространства:
+  // клиент сначала переключает сессию в школу урока (`/auth/switch`).
+  if (user.superAdmin === true) return found;
   if (lesson.schoolId !== user.schoolId) return null;
-  if (user.role === "admin") return lesson.id;
-  if (user.role === "teacher" && lesson.teacherId === user.sub) return lesson.id;
+  if (user.role === "admin") return found;
+  if (user.role === "teacher" && lesson.teacherId === user.sub) return found;
   return null;
 }
 

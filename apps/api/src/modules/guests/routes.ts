@@ -52,11 +52,11 @@ export default async function guestsRoutes(app: FastifyInstance) {
     "/j/:token/staff",
     { ...rateLimited, preHandler: app.authenticate },
     async (request, reply) => {
-      const lessonId = await guestsService.resolveStaffLessonByLink(request.params.token, request.user);
-      if (!lessonId) {
+      const found = await guestsService.resolveStaffLessonByLink(request.params.token, request.user);
+      if (!found) {
         throw new AppError(403, "forbidden", "Урок по ссылке не ваш — вход как ученик");
       }
-      return reply.send({ lessonId });
+      return reply.send(found);
     },
   );
 

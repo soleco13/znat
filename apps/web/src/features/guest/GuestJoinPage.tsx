@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { DoorClosed, Link2Off, WifiOff } from "lucide-react";
-import { lessonJoinCodeSchema } from "@school/shared";
+import { lessonJoinCodeSchema, type MeResponse } from "@school/shared";
 
 import { useLockPageZoom } from "@/shared/hooks/use-lock-page-zoom";
 import { ApiError, apiFetch, hasStaffSession, setGuestMode } from "@/shared/api-client";
@@ -57,11 +57,19 @@ async function fetchLessonInfoWithRetry(token: string, deadLink: { current: bool
  */
 async function resolveStaffLesson(token: string): Promise<string | null> {
   if (!(await hasStaffSession())) return null;
-  const role = useAuthStore.getState().user?.role;
-  if (role !== "admin" && role !== "teacher") return null;
+  const user = useAuthStore.getState().user;
+  if (!user || (user.role !== "admin" && user.role !== "teacher")) return null;
   try {
     setGuestMode(false);
-    const res = await apiFetch<{ lessonId: string }>(`/j/${encodeURIComponent(token)}/staff`);
+    const res = await apiFetch<{ lessonId: string; schoolId: string }>(`/j/${encodeURIComponent(token)}/staff`);
+    // Супер-админ открыл урок чужого пространства — сессия переходит в школу урока.
+    if (res.schoolId !== user.schoolId) {
+      const r = await apiFetch<{ accessToken: string; user: MeResponse }>("/auth/switch", {
+        method: "POST",
+        body: JSON.stringify({ schoolId: res.schoolId }),
+      });
+      useAuthStore.getState().setAuth(r.accessToken, r.user);
+    }
     return res.lessonId;
   } catch {
     return null;
