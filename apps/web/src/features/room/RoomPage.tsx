@@ -155,6 +155,7 @@ import {
 } from "./rejoin-state.js";
 import { useFreshApp } from "@/shared/app-freshness";
 import { ParticipantStatsResponder } from "./participant-stats.js";
+import { withExtraSessions } from "./media-sessions.js";
 import { MediaTelemetry, reportLiveKitConnectionFailed } from "./MediaTelemetry.js";
 import { MediaDeviceErrorNotice } from "./media-device-errors.js";
 
@@ -3017,6 +3018,9 @@ function StageContent({
   onActivityClose: () => void;
   onBoardClose: (() => void) | undefined;
 }) {
+  // До любых return — правило хуков React.
+  const liveParticipants = useParticipants();
+  const tileCount = withExtraSessions(participants, liveParticipants).filter((p) => p.connected).length;
   // Опубликованная, а не только подписанная: сцена сразу переключается на
   // демонстрацию, и пока она грузится, `ScreenShareTile` показывает лоадер.
   const screenSharing =
@@ -3075,7 +3079,11 @@ function StageContent({
     (view === "activity" && activityId) || screenSharing || (view === "board" && lessonId);
 
   if (!railed) {
-    if (solo) {
+    // «Один в уроке» — только когда плитка одна: второе устройство того же
+    // сотрудника (`<id>~2`) или ещё не отвалившаяся прежняя вкладка — это
+    // вторая плитка, и нужна обычная сетка, а не карточка рядом с двумя
+    // плитками, зажатыми в половину стейджа.
+    if (solo && tileCount <= 1) {
       // Как у Толка: карточка со ссылкой — вторая плитка того же размера и формы.
       return <SoloStage main={main} card={solo} />;
     }
