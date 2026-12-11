@@ -9,16 +9,14 @@
  * (tmpfs): rootfs read_only, сети наружу нет. База из образа не обновляется,
  * поэтому самопроверка и перезагрузка базы выключены.
  */
-import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { promisify } from "node:util";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createConnection } from "node:net";
 import { writeFile } from "node:fs/promises";
 
-export const CLAMD_CONFIG = "/tmp/clamd.conf";
+const CLAMD_CONFIG = "/tmp/clamd.conf";
 const SOCKET = "/tmp/clamd.sock";
 /** Загрузка базы на этом сервере — ~15 с; с запасом. */
 const START_TIMEOUT_MS = 120_000;
-
-const execFileAsync = promisify(execFile);
 
 let ready = false;
 let child: ChildProcess | null = null;
@@ -65,7 +63,7 @@ export async function startClamd(log: (level: "info" | "warn" | "error", msg: st
   while (!exited && Date.now() - startedAt < START_TIMEOUT_MS) {
     await new Promise((r) => setTimeout(r, 1_000));
     try {
-      await execFileAsync("clamdscan", [`--config-file=${CLAMD_CONFIG}`, "--ping", "1"], { timeout: 5_000 });
+      if ((await clamdCommand("nPING", 5_000)) !== "PONG") continue;
       ready = true;
       log("info", "clamd ready — база в памяти", { loadMs: Date.now() - startedAt });
       return;
@@ -78,4 +76,44 @@ export async function startClamd(log: (level: "info" | "warn" | "error", msg: st
 
 export function stopClamd(): void {
   child?.kill("SIGTERM");
+}
+
+/** Одна команда clamd по сокету (протокол `n…`: ответ до перевода строки). */
+function clamdCommand(command: string, timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const sock = createConnection(SOCKET);
+    let data = "";
+    const timer = setTimeout(() => {
+      sock.destroy();
+      reject(new Error("clamd: нет ответа"));
+    }, timeoutMs);
+    sock.on("connect", () => sock.write(`${command}\n`));
+    sock.on("data", (chunk) => {
+      data += chunk.toString();
+    });
+    sock.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    sock.on("close", () => {
+      clearTimeout(timer);
+      resolve(data.trim());
+    });
+  });
+}
+
+export type ClamdVerdict = { clean: true } | { clean: false; signature: string };
+
+/**
+ * Проверить файл демоном. Бросает, если демон не ответил или вернул ошибку —
+ * тогда вызывающий проверяет через `clamscan`. Путь без перевода строки:
+ * имена файлов задаёт конвертер (uuid), не пользователь.
+ */
+export async function clamdScan(filePath: string, timeoutMs: number): Promise<ClamdVerdict> {
+  if (/[\r\n]/.test(filePath)) throw new Error("clamd: недопустимый путь");
+  const reply = await clamdCommand(`nSCAN ${filePath}`, timeoutMs);
+  if (reply.endsWith(" OK")) return { clean: true };
+  const found = /: (.+) FOUND$/.exec(reply);
+  if (found?.[1]) return { clean: false, signature: found[1] };
+  throw new Error(`clamd: ${reply || "пустой ответ"}`);
 }
