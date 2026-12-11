@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { renderPdfPage } from "./pdf.js";
+import { errorFields, track } from "../../shared/telemetry.js";
 
 /**
  * Э3.7, §3.3 ТЗ: "шаблон (клетка, линейка, координатная плоскость, нотный
@@ -32,13 +33,31 @@ const PDF_THUMB_RENDER_WIDTH_PX = 200;
 /** `fill` — по ширине колонки слайдов (лента справа на доске); иначе высота 64px. */
 export function SlideThumb({ slide, alt, fill = false }: { slide: SlidePageRef; alt: string; fill?: boolean }) {
   const [src, setSrc] = useState<string | undefined>(slide.thumbUrl);
+  // PDF-миниатюра рисуется, только когда видна в ленте (с запасом): раньше
+  // лента на 353 страницы заказывала все 353 рендера сразу при входе.
+  const placeholderRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (visible || slide.thumbUrl || !slide.pdfUrl) return;
+    const el = placeholderRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setVisible(true);
+      },
+      { rootMargin: "400px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible, slide.thumbUrl, slide.pdfUrl, src]);
 
   useEffect(() => {
     if (slide.thumbUrl) {
       setSrc(slide.thumbUrl);
       return;
     }
-    if (!slide.pdfUrl) return;
+    if (!slide.pdfUrl || !visible) return;
     let alive = true;
     renderPdfPage(slide.pdfUrl, slide.index, PDF_THUMB_RENDER_WIDTH_PX)
       .then((url) => alive && setSrc(url))
@@ -46,9 +65,9 @@ export function SlideThumb({ slide, alt, fill = false }: { slide: SlidePageRef; 
     return () => {
       alive = false;
     };
-  }, [slide.thumbUrl, slide.pdfUrl, slide.index]);
+  }, [slide.thumbUrl, slide.pdfUrl, slide.index, visible]);
 
-  if (!src) return <div className={fill ? "aspect-[4/3] w-full bg-surface-3" : "h-16 w-24 bg-surface-3"} />;
+  if (!src) return <div ref={placeholderRef} className={fill ? "aspect-[4/3] w-full bg-surface-3" : "h-16 w-24 bg-surface-3"} />;
   return (
     <img
       src={src}
@@ -81,9 +100,14 @@ export function useSlideImage(slide?: SlidePageRef | null): string | undefined {
     }
     let alive = true;
     setSrc(undefined);
-    renderPdfPage(pdfUrl, pageIndex, PDF_SLIDE_RENDER_WIDTH_PX)
+    const started = Date.now();
+    renderPdfPage(pdfUrl, pageIndex, PDF_SLIDE_RENDER_WIDTH_PX, { priority: true })
       .then((url) => alive && setSrc(url))
-      .catch(() => alive && setSrc(undefined));
+      .catch((err: unknown) => {
+        // Раньше молча оставалась пустая доска — теперь видно в журнале.
+        track("pdf_render_failed", { page: pageIndex, durationMs: Date.now() - started, ...errorFields(err) });
+        if (alive) setSrc(undefined);
+      });
     return () => {
       alive = false;
     };

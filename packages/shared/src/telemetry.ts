@@ -62,6 +62,7 @@ export const CLIENT_EVENT_NAMES = [
   "pdf_load_started",
   "pdf_loaded",
   "pdf_load_failed",
+  "pdf_render_failed",
   "media_device_failed",
   "client_error",
   // Вход в урок со старой сборкой приложения (`app-freshness.ts`): `reload` — страница перезагружена.

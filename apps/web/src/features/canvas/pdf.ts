@@ -85,7 +85,14 @@ function loadPdf(url: string): Promise<PDFDocumentProxy> {
  */
 let active = 0;
 const waiting: Array<() => void> = [];
-function acquire(): Promise<void> {
+function acquire(priority: boolean): Promise<void> {
+  // Слайд на доске — вне очереди: в презентации на 353 страницы он ждал
+  // за сотнями миниатюр ленты, и у ученика доска стояла без картинки
+  // (урок 2026-12-11). Такой рендер один за раз, лимит памяти не страдает.
+  if (priority) {
+    active++;
+    return Promise.resolve();
+  }
   if (active < 2) {
     active++;
     return Promise.resolve();
@@ -94,6 +101,8 @@ function acquire(): Promise<void> {
 }
 function release(): void {
   active--;
+  // После внеочередного рендера активных могло быть больше двух.
+  if (active >= 2) return;
   const next = waiting.shift();
   if (next) {
     active++;
@@ -142,13 +151,14 @@ export async function renderPdfPage(
   url: string,
   pageIndex: number,
   targetWidthPx: number,
+  opts: { priority?: boolean } = {},
 ): Promise<string> {
   const pdf = await loadPdf(url);
   const page = await pdf.getPage(pageIndex + 1);
   const base = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: Math.max(1, targetWidthPx / base.width) });
 
-  await acquire();
+  await acquire(opts.priority ?? false);
   try {
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil(viewport.width);
