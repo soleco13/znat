@@ -175,7 +175,7 @@ export function PageBackground({
   const patternRef = useRef<HTMLDivElement>(null);
   const axisXRef = useRef<HTMLDivElement>(null);
   const axisYRef = useRef<HTMLDivElement>(null);
-  const slideRef = useRef<HTMLImageElement>(null);
+  const slideRef = useRef<HTMLCanvasElement>(null);
 
   const slideSrc = useSlideImage(slide);
   const slideAspect = slide && slide.width > 0 ? slide.height / slide.width : 0.75;
@@ -197,19 +197,76 @@ export function PageBackground({
       if (axisYRef.current) axisYRef.current.style.top = `${scrollY * zoomValue}px`;
       if (axisXRef.current) axisXRef.current.style.left = `${scrollX * zoomValue}px`;
       // Слайд (Э4.6) — мировой прямоугольник от (0, 0), та же формула.
-      if (slideRef.current) {
-        slideRef.current.style.left = `${scrollX * zoomValue}px`;
-        slideRef.current.style.top = `${scrollY * zoomValue}px`;
-        slideRef.current.style.width = `${slideWorldW * zoomValue}px`;
-        slideRef.current.style.height = `${slideWorldH * zoomValue}px`;
-      }
+      // Рисуется на холсте размером с окно и только видимым куском: раньше
+      // это был <img> шириной 1000×zoom px (на 3000% — 30 000 px, на
+      // телефоне ×DPR ещё втрое), и мобильный GPU рисовал такую страницу
+      // искажённой — штрихи поверх неё «съезжали» (2026-12-11).
+      last = { scrollX, scrollY, zoomValue };
+      drawSlide();
     };
+
+    let last = { scrollX: 0, scrollY: 0, zoomValue: 1 };
+    let image: HTMLImageElement | null = null;
+    const drawSlide = () => {
+      const canvas = slideRef.current;
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = canvas.clientWidth;
+      const cssH = canvas.clientHeight;
+      const pxW = Math.max(1, Math.round(cssW * dpr));
+      const pxH = Math.max(1, Math.round(cssH * dpr));
+      if (canvas.width !== pxW) canvas.width = pxW;
+      if (canvas.height !== pxH) canvas.height = pxH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pxW, pxH);
+      if (!image || !image.naturalWidth) return;
+      const { scrollX, scrollY, zoomValue } = last;
+      // Прямоугольник слайда в CSS-пикселях окна.
+      const left = scrollX * zoomValue;
+      const top = scrollY * zoomValue;
+      const width = slideWorldW * zoomValue;
+      const height = slideWorldH * zoomValue;
+      // Видимая часть — пересечение с окном.
+      const x0 = Math.max(0, left);
+      const y0 = Math.max(0, top);
+      const x1 = Math.min(cssW, left + width);
+      const y1 = Math.min(cssH, top + height);
+      ctx.scale(dpr, dpr);
+      // Рамка слайда (раньше — box-shadow у <img>).
+      ctx.fillStyle = "#d8dde3";
+      ctx.fillRect(left - 1, top - 1, width + 2, height + 2);
+      if (x1 <= x0 || y1 <= y0) return;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      const kx = image.naturalWidth / width;
+      const ky = image.naturalHeight / height;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(image, (x0 - left) * kx, (y0 - top) * ky, (x1 - x0) * kx, (y1 - y0) * ky, x0, y0, x1 - x0, y1 - y0);
+    };
+
+    if (kind === "image" && slideSrc) {
+      image = new Image();
+      image.decoding = "async";
+      image.onload = drawSlide;
+      image.src = slideSrc;
+    }
 
     const state = api.getAppState();
     applyTransform(state.scrollX, state.scrollY, state.zoom.value);
 
-    return api.onScrollChange((scrollX, scrollY, zoom) => applyTransform(scrollX, scrollY, zoom.value));
-    // slideSrc — чтобы позиционировать <img> сразу, как pdf.js дорендерил страницу.
+    // Размер окна доски меняется (поворот телефона, панель) — перерисовать.
+    const resize = slideRef.current ? new ResizeObserver(drawSlide) : null;
+    if (resize && slideRef.current) resize.observe(slideRef.current);
+    const unsubscribe = api.onScrollChange((scrollX, scrollY, zoom) => applyTransform(scrollX, scrollY, zoom.value));
+    return () => {
+      unsubscribe();
+      resize?.disconnect();
+      if (image) image.onload = null;
+    };
+    // slideSrc — чтобы нарисовать слайд сразу, как pdf.js дорендерил страницу.
   }, [api, kind, slideAspect, slideSrc]);
 
   const { backgroundImage } = patternFor(kind);
@@ -219,13 +276,7 @@ export function PageBackground({
     <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, right: "var(--slide-rail-reserve, 0px)", zIndex: 0, overflow: "hidden", pointerEvents: "none" }}>
       <div ref={patternRef} style={{ position: "absolute", inset: 0, backgroundImage }} />
       {kind === "image" && slide && slideSrc && (
-        <img
-          ref={slideRef}
-          src={slideSrc}
-          alt=""
-          draggable={false}
-          style={{ position: "absolute", left: 0, top: 0, background: "#fff", boxShadow: "0 0 0 1px #d8dde3" }}
-        />
+        <canvas ref={slideRef} aria-hidden="true" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
       )}
       {kind === "coordinate" && (
         <>
