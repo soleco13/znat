@@ -1,5 +1,6 @@
 import type { MeResponse } from "@school/shared";
 import { useAuthStore } from "./auth-store.js";
+import { isGuestMode, setGuestModeFlag } from "./guest-mode.js";
 import { clientSessionId } from "./telemetry.js";
 
 const API_BASE = "/api/v1";
@@ -36,9 +37,8 @@ export class ApiError extends Error {
  * Взводится при восстановлении/входе гостевой сессии, снимается при выходе
  * из урока и при заходе сотрудником (`RequireRoomAccess`).
  */
-let guestMode = false;
 export function setGuestMode(on: boolean): void {
-  guestMode = on;
+  setGuestModeFlag(on);
 }
 
 /**
@@ -176,7 +176,7 @@ export function apiUpload<T>(
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}${path}`);
     xhr.withCredentials = true;
-    const accessToken = guestMode ? null : useAuthStore.getState().accessToken;
+    const accessToken = isGuestMode() ? null : useAuthStore.getState().accessToken;
     correlationHeaders(new Headers()).forEach((value, key) => xhr.setRequestHeader(key, value));
     if (accessToken) xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
     xhr.upload.onprogress = (e) => {
@@ -188,7 +188,7 @@ export function apiUpload<T>(
     xhr.onerror = () => reject(new ApiError(0, "network_error", "Нет связи с сервером — проверьте интернет"));
     xhr.onload = () => {
       signal?.removeEventListener("abort", onAbort);
-      if (xhr.status === 401 && _retry && !guestMode) {
+      if (xhr.status === 401 && _retry && !isGuestMode()) {
         void refreshAccessToken().then((ok) =>
           ok
             ? apiUpload<T>(path, form, { onProgress, signal }, false).then(resolve, reject)
@@ -220,7 +220,7 @@ export async function apiFetch<T>(
   options: RequestInit = {},
   _retry = true,
 ): Promise<T> {
-  const accessToken = guestMode ? null : useAuthStore.getState().accessToken;
+  const accessToken = isGuestMode() ? null : useAuthStore.getState().accessToken;
   const headers = correlationHeaders(new Headers(options.headers));
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -249,7 +249,7 @@ export async function apiFetch<T>(
       signal: controller.signal,
     });
 
-    if (res.status === 401 && _retry && !guestMode) {
+    if (res.status === 401 && _retry && !isGuestMode()) {
       const refreshed = await refreshAccessToken();
       if (refreshed) {
         return await apiFetch<T>(path, options, false);

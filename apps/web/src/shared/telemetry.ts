@@ -1,4 +1,5 @@
 import { CLIENT_EVENT_MAX_FIELDS, type ClientEvent, type ClientEventFieldValue, type ClientEventName } from "@school/shared";
+import { isGuestMode } from "./guest-mode.js";
 import { useAuthStore } from "./auth-store.js";
 
 /**
@@ -67,7 +68,8 @@ function retriable(status: number): boolean {
 
 async function post(events: ClientEvent[]): Promise<boolean> {
   const headers: Record<string, string> = { "Content-Type": "application/json", "X-Client-Session": clientSessionId };
-  const token = useAuthStore.getState().accessToken;
+  // Ученик по ссылке в браузере с учительским входом — события его, а не учителя.
+  const token = isGuestMode() ? null : useAuthStore.getState().accessToken;
   if (token) headers.Authorization = `Bearer ${token}`;
   try {
     const res = await fetch(ENDPOINT, {

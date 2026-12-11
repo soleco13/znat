@@ -309,7 +309,12 @@ export function Board({
   const hasAccessToken = useAuthStore((s) => !!s.accessToken);
   const me = useAuthStore((s) => s.user);
   const guestSession = useGuestSessionStore((s) => s.session);
-  const isGuest = !me && !!guestSession;
+  // Ученик по ссылке этого урока — гость, даже если в этом браузере выполнен
+  // вход в учительский аккаунт (как `useRoomIdentity`). Раньше доска шла с
+  // учительским токеном, сервер не находил урок в его школе — у ученика с
+  // телефона доска не открывалась (2026-12-11).
+  const isGuest = !!guestSession && (guestSession.lessonId === lessonId || !me);
+  const asStaff = hasAccessToken && !isGuest;
   const role = me?.role;
   const isTeacher = teacher ?? (role === "teacher" || role === "admin");
   const [followTeacher, setFollowTeacher] = useState(false);
@@ -382,7 +387,7 @@ export function Board({
     // значение: плановое обновление токена больше не пересоздаёт Y.Doc посреди урока.
     const token =
       connectionToken ??
-      (hasAccessToken
+      (asStaff
         ? async () => (await getFreshAccessToken()) ?? ""
         : isGuest
           ? GUEST_CANVAS_TOKEN_MARKER
@@ -392,7 +397,7 @@ export function Board({
     // Подключение берём из сессии доски (board-session.ts): в уроке оно
     // переживает смену стейджа — вместе с историей «Отменить» и без новой
     // синхронизации; создаётся здесь один раз на урок и вид входа.
-    const sessionKey = `${lessonId}|${connectionToken ? "recorder" : hasAccessToken ? "staff" : "guest"}`;
+    const sessionKey = `${lessonId}|${connectionToken ? "recorder" : asStaff ? "staff" : "guest"}`;
     const sessionProvider = acquireBoardSession(sessionKey, () => {
     const doc = new Y.Doc();
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -495,7 +500,7 @@ export function Board({
       setActivePageId(null);
       releaseBoardSession(sessionKey, keepAlive);
     };
-  }, [lessonId, hasAccessToken, isGuest, connectionToken, keepAlive]);
+  }, [lessonId, asStaff, isGuest, connectionToken, keepAlive]);
 
   // Пока клиент read-only, y-excalidraw всё равно пишет в Y.Doc (например,
   // зеркалит загруженные картинки в `assets`), и сервер эти правки отбрасывает.
