@@ -15,6 +15,7 @@ import { requestLessonPrecache } from "@/shared/service-worker";
 import { useIsNarrowViewport, useIsPhoneLandscape } from "./use-narrow-viewport.js";
 import { isWebKitRouting, mediaRouteConfirmed, refreshMediaPath, useRouteWatch } from "./use-route-watch.js";
 import { cpuConstrainedRecently, useCpuHeavy } from "./cpu-load.js";
+import { sendLayersReducedByUs } from "./cpu-load-engine.js";
 import { useReceivePressure } from "./receive-pressure.js";
 import { useCameraBitrateBySize } from "./camera-bitrate.js";
 import { peerStats, selectedPair, statsEntries } from "./peer-stats.js";
@@ -72,7 +73,8 @@ function useReportLiveKitQuality(): void {
       // Приём чистый — «Poor» про отдачу, экономный режим приёма не поможет.
       // Нет данных о приёме (не от кого принимать) — как раньше.
       // «Lost» — обрыв, тут не до разбора, что виновато.
-      const uplinkOnly = quality === ConnectionQuality.Poor && receiveCleanNow();
+      // Слои отправки урезали мы сами — LiveKit считает это плохой связью.
+      const uplinkOnly = quality === ConnectionQuality.Poor && (receiveCleanNow() || sendLayersReducedByUs());
       if (isBad(quality) && !uplinkOnly) linkQuality.reportBad("livekit_quality");
       linkQuality.reportMediaExcellent(quality === ConnectionQuality.Excellent);
     };

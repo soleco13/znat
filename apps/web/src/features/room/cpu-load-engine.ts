@@ -1,5 +1,6 @@
 import { ConnectionState, LocalAudioTrack, LocalVideoTrack, Track, type Room } from "livekit-client";
 
+import { deviceProfileNow } from "./device-profile.js";
 import { CpuGovernor, SHARE_LEVEL, cameraFpsStarved, type Decision, type LoadSample, type PressureLevel } from "./cpu-governor.js";
 
 /**
@@ -126,6 +127,24 @@ function bitrateFor(short: number, fps: number): number {
 }
 
 let lastCpuConstrainedAt = 0;
+
+/**
+ * Слои своей камеры/демонстрации сейчас урезаны НАМИ так, что LiveKit видит
+ * пропуск двух слоёв и больше. LiveKit снижает оценку отправителя на 35 из
+ * 100 за каждый недостающий слой (`connectionquality/scorer.go`,
+ * `cDistanceWeight`) — демонстрация одним слоем вместо трёх давала «Poor»
+ * при идеальном канале (урок 2026-12-12: учитель на M5, потерь 0 %, 40/100).
+ * Такая оценка — не про сеть, и экономный режим приёма по ней включать нельзя.
+ */
+let selfReducedLayers = false;
+export function sendLayersReducedByUs(): boolean {
+  return selfReducedLayers;
+}
+
+/** Сколько слоёв опубликовано у отправителя. */
+function encodingCount(videoTrack: LocalVideoTrack): number {
+  return videoTrack.sender?.getParameters().encodings?.length ?? 1;
+}
 
 /** Своё устройство недавно не справлялось (для `useMediaPathRefresh`: плохая оценка связи — не про сеть). */
 export function cpuConstrainedRecently(withinMs: number): boolean {
@@ -588,13 +607,27 @@ export function startCpuLoadAdapter(
 
       // Каждый тик: после переподключения, смены камеры или нового включения
       // трек приходит с исходными параметрами — ступень применяется заново.
+      let reducedNow = false;
       if (camera?.sender && !camera.isMuted) {
-        await applyCamera(camera, cameraProfileFor(governor.level, sharing), adjusted);
+        const profile = cameraProfileFor(governor.level, sharing);
+        await applyCamera(camera, profile, adjusted);
+        if (profile && encodingCount(camera) - profile.layers >= 2) reducedNow = true;
       }
       if (screen?.sender) {
-        const away = document.visibilityState === "hidden" && !room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);
-        await applyScreen(screen, governor.level >= SHARE_LEVEL || away, adjusted);
+        // Ушёл с вкладки в показываемое окно — облегчаем заранее только там,
+        // где процессор слабый или неизвестен (жалоба 2026-10-14, Pentium).
+        // На сильном устройстве это давало 5 кадр/с без всякой нужды
+        // (урок 2026-12-12, M5); перегрузку там ловит ступень автомата.
+        const strongNow = deviceProfileNow()?.weak === false;
+        const away =
+          !strongNow &&
+          document.visibilityState === "hidden" &&
+          !room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);
+        const reduced = governor.level >= SHARE_LEVEL || away;
+        await applyScreen(screen, reduced, adjusted);
+        if (reduced && encodingCount(screen) >= 3) reducedNow = true;
       }
+      selfReducedLayers = reducedNow;
       for (const t of adjusted) {
         if (t !== camera && t !== screen) adjusted.delete(t);
       }
@@ -632,6 +665,7 @@ export function startCpuLoadAdapter(
   document.addEventListener("visibilitychange", onVisibility);
   return () => {
     disposed = true;
+    selfReducedLayers = false;
     clearInterval(interval);
     document.removeEventListener("visibilitychange", onVisibility);
     stopPressure();
