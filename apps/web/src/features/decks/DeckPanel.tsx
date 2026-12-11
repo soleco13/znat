@@ -72,14 +72,17 @@ export function DeckPanel({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Удалённые здесь — сразу из списка, не дожидаясь события сервера.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const ordered = useMemo(() => {
     const byId = new Map<string, DeckView>();
     for (const d of decks) byId.set(d.id, fromDeck(d));
     for (const ev of Object.values(statuses)) byId.set(ev.deckId, ev);
+    for (const id of removed) byId.delete(id);
     return [...byId.values()].sort((a, b) => a.title.localeCompare(b.title, "ru"));
-  }, [decks, statuses]);
+  }, [decks, statuses, removed]);
 
   async function upload(file: File) {
     setError(null);
@@ -102,8 +105,14 @@ export function DeckPanel({
   async function remove(deckId: string) {
     try {
       await apiFetch(`/lessons/${lessonId}/decks/${deckId}`, { method: "DELETE" });
+      setRemoved((prev) => new Set(prev).add(deckId));
       onChanged();
-    } catch {
+    } catch (err) {
+      // Уже удалена (вторая вкладка, двойной клик) — цель достигнута.
+      if (err instanceof ApiError && err.status === 404) {
+        setRemoved((prev) => new Set(prev).add(deckId));
+        return;
+      }
       setError("Не удалось удалить презентацию");
     }
   }

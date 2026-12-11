@@ -524,4 +524,13 @@ describe("deleteDeck (Э4.3)", () => {
     expect(storageServiceMock.deleteFile).toHaveBeenCalledWith("thumb-1");
     expect(storageServiceMock.deleteFile).toHaveBeenCalledWith("src-key");
   });
+
+  it("сообщает уроку, что презентация удалена — список обновляется у всех", async () => {
+    repoMock.findDeckById.mockResolvedValue({ id: DECK, lessonId: LESSON, sourceStorageKey: "src-key" });
+    repoMock.listSlidesByDeck.mockResolvedValue([]);
+
+    await deleteDeck(teacher, LESSON, DECK);
+
+    expect(roomsServiceMock.broadcastToLesson).toHaveBeenCalledWith(LESSON, { type: "deck_deleted", deckId: DECK });
+  });
 });

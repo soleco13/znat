@@ -218,6 +218,9 @@ export const serverRoomMessageSchema = z.discriminatedUnion("type", [
   // Э4.4: прогресс конвертации презентации — по одному сообщению на каждую
   // смену статуса/шаг рендера. Канал `/ws` уже per-lesson, deckId хватает.
   z.object({ type: z.literal("deck_status"), deck: deckProgressEventSchema }),
+  // Презентацию удалили — убрать из списка у всех (урок 2026-12-11: живой
+  // статус держал удалённую в списке, повторное «удалить» давало ошибку).
+  z.object({ type: z.literal("deck_deleted"), deckId: z.string().uuid() }),
   // Э8.6: учитель запустил задание для класса. Это только СИГНАЛ «открой
   // задание» — сам материал и ответы идут индивидуально по HTTP
   // (`GET /activities/:id/my`), НЕ через этот канал и НЕ через Y.Doc урока.

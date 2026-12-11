@@ -7,6 +7,12 @@
 # Образ тяжёлый (~1,5 ГБ из-за LibreOffice) — поэтому это ОТДЕЛЬНЫЙ контейнер,
 # не слой в основном `app` (§10.2 ТЗ).
 
+# Сигнатуры ClamAV из официального образа (Docker Hub, сборка — build-time,
+# §1.2 ТЗ): database.clamav.net с IP сервера отдаёт 403 «Blocked by CDN»
+# (2026-10-11), и из-за этого конвертер два месяца был выключен — презентации
+# не конвертировались вовсе (урок 2026-12-11).
+FROM clamav/clamav:stable AS clamav-db
+
 FROM node:22-bookworm-slim AS base
 RUN corepack enable
 ENV CI=true
@@ -19,6 +25,9 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
 COPY services/converter/package.json services/converter/package.json
+# Патчи зависимостей из корневого package.json (pnpm.patchedDependencies) —
+# без них `--frozen-lockfile` падает, даже если патч не для конвертера.
+COPY patches patches
 RUN pnpm install --frozen-lockfile --filter @school/converter
 
 # --- сборка TypeScript ------------------------------------------------------
@@ -57,7 +66,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # и запекается в образ. В рантайме конвертер сети наружу не имеет
 # (docker-сеть `convnet` c `internal: true`), поэтому freshclam там невозможен
 # и не нужен — база освежается пересборкой образа (ночной ре-деплой).
-RUN freshclam --quiet || (echo "freshclam failed — образ без свежей базы ClamAV" && exit 1)
+# Сначала база из официального образа, затем попытка освежить её напрямую.
+# Не вышло — остаётся база из образа (она обновляется вместе с ним). Без базы
+# совсем сборка падает: проверять загрузки нечем — так задумано.
+COPY --from=clamav-db /var/lib/clamav/ /var/lib/clamav/
+RUN freshclam --quiet || echo "freshclam недоступен — база ClamAV из образа clamav/clamav"
+RUN test -s /var/lib/clamav/main.cvd -o -s /var/lib/clamav/main.cld \
+    && clamscan --no-summary /etc/hostname
 
 RUN groupadd --system app && useradd --system --gid app --create-home app
 

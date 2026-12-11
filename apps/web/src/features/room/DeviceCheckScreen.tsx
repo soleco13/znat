@@ -73,15 +73,21 @@ async function queryPermission(name: "microphone" | "camera"): Promise<BrowserPe
  * секунду-другую (урок 2026-12-11: «камера работает через раз»).
  */
 async function getStreamWithFallback(constraints: { audio: string | null | false; video: string | null | false }): Promise<MediaStream> {
-  const build = (id: string | null | false, useId: boolean): MediaTrackConstraints | boolean =>
-    id === false ? false : useId && id ? { deviceId: { exact: id } } : true;
+  // Камера — в том же режиме, что на уроке (720p, `STUDENT_CAPTURE_RESOLUTION`
+  // в RoomPage): превью не должно выглядеть иначе, чем потом видят другие.
+  const build = (id: string | null | false, useId: boolean, video = false): MediaTrackConstraints | boolean => {
+    if (id === false) return false;
+    const base: MediaTrackConstraints = video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : {};
+    if (useId && id) return { ...base, deviceId: { exact: id } };
+    return video ? base : true;
+  };
   const open = async (useId: boolean) => {
     try {
-      return await navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, useId), video: build(constraints.video, useId) });
+      return await navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, useId), video: build(constraints.video, useId, true) });
     } catch (err) {
       if (!isDeviceBusy(err)) throw err;
       await new Promise((r) => setTimeout(r, DEVICE_RETRY_MS));
-      return navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, useId), video: build(constraints.video, useId) });
+      return navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, useId), video: build(constraints.video, useId, true) });
     }
   };
   try {

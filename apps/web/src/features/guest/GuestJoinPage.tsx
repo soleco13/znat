@@ -406,6 +406,15 @@ export function GuestJoinPage() {
             <p className="mt-5 text-center text-xs text-muted-foreground">
               Дальше — быстрая проверка камеры и микрофона.
             </p>
+            {/* Учитель открыл ссылку своего урока, не войдя в кабинет, — и вёл
+                урок «Учеником 1» без прав и с камерой ученика (2026-12-11).
+                После входа эта же ссылка пускает его как учителя. */}
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              Ведёте этот урок?{" "}
+              <Link to="/login" state={{ from: linkPath }} className="font-medium text-primary hover:underline">
+                Войдите как учитель
+              </Link>
+            </p>
           </>
         ) : null}
     </StatusScreen>

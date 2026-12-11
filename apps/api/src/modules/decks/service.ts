@@ -26,6 +26,8 @@ import type { ConvertJobHandlers } from "../jobs/service.js";
 import * as roomsService from "../rooms/service.js";
 import * as repo from "./repo.js";
 import { logTaskFailure } from "../../plugins/logger.js";
+import { env } from "../../plugins/env.js";
+import { sendMail } from "../mail/service.js";
 
 /** Слайды доски видны только во время активного урока — тот же длинный TTL,
  *  что у изображений доски (Э3.10): ссылка кладётся в ответ и переживает урок. */
@@ -339,6 +341,7 @@ export async function deleteDeck(
   }
   const slides = await repo.listSlidesByDeck(deckId);
   await repo.deleteDeck(deckId); // deck_slides — ON DELETE CASCADE
+  roomsService.broadcastToLesson(lessonId, { type: "deck_deleted", deckId });
   // Файлы чистим после строки БД: осиротевший файл в хранилище безопаснее,
   // чем строка БД со ссылкой на удалённый файл.
   for (const s of slides) {
@@ -428,6 +431,46 @@ export async function reconcileStuckDecks(): Promise<void> {
   }
 }
 
+/** Презентация ждёт конвертации дольше — конвертер, видимо, стоит. */
+const CONVERTER_STALL_MS = 10 * 60_000;
+/** Письмо о вставшем конвертере — не чаще. */
+const CONVERTER_ALERT_EVERY_MS = 6 * 60 * 60_000;
+/** Когда последний раз писали (кеш процесса: потеряли при перезапуске — напишем ещё раз, не страшно). */
+let lastConverterAlertAt = 0;
+
+/**
+ * Конвертер не разбирает очередь: воркеров нет или самая старая задача ждёт
+ * дольше 10 минут. В лог — ошибкой, на почту поддержки — письмом (не чаще
+ * раза в 6 часов). 11.10–11.12.2026 конвертер был выключен, и об этом узнали
+ * от учителя на тестовом уроке.
+ */
+async function checkConverterHealth(): Promise<void> {
+  const health = await jobsService.convertQueueHealth();
+  if (health.waiting === 0) return;
+  const stalled = health.workers === 0 || (health.oldestWaitMs ?? 0) > CONVERTER_STALL_MS;
+  if (!stalled) return;
+  logTaskFailure("decks.converter_stalled", new Error("deck-convert queue is not being processed"), {
+    waiting: health.waiting,
+    workers: health.workers,
+    oldestWaitMin: health.oldestWaitMs === null ? null : Math.round(health.oldestWaitMs / 60_000),
+  });
+  const now = Date.now();
+  if (now - lastConverterAlertAt < CONVERTER_ALERT_EVERY_MS) return;
+  lastConverterAlertAt = now;
+  const lines = [
+    "Конвертер презентаций не разбирает очередь — учителя не могут загрузить презентации.",
+    `В очереди: ${health.waiting}. Подключено конвертеров: ${health.workers}.`,
+    health.oldestWaitMs === null ? "" : `Самая старая ждёт: ${Math.round(health.oldestWaitMs / 60_000)} мин.`,
+    "Проверить: docker ps | grep converter; COMPOSE_PROFILES=converter в .env.",
+  ].filter(Boolean);
+  await sendMail({
+    to: env.SUPPORT_EMAIL,
+    subject: "Матис: встал конвертер презентаций",
+    text: lines.join("\n"),
+    html: lines.map((l) => `<p>${l}</p>`).join(""),
+  });
+}
+
 export function startDeckReconcileSweep(): void {
   if (reconcileTimer) return;
   void reconcileStuckDecks().catch((err: unknown) => {
@@ -436,6 +479,9 @@ export function startDeckReconcileSweep(): void {
   reconcileTimer = setInterval(() => {
     void reconcileStuckDecks().catch((err: unknown) => {
       logTaskFailure("decks.reconcile_sweep", err);
+    });
+    void checkConverterHealth().catch((err: unknown) => {
+      logTaskFailure("decks.converter_health", err);
     });
   }, RECONCILE_INTERVAL_MS);
   reconcileTimer.unref?.();

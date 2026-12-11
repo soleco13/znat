@@ -153,6 +153,11 @@ export async function getFreshAccessToken(): Promise<string | null> {
 function humanMessage(status: number, code: string, message: string): string {
   if (status >= 500) return "Сервер не смог выполнить действие — попробуйте ещё раз через минуту";
   if (code === "request_error" || code === "unknown_error") return "Не удалось выполнить действие — обновите страницу и попробуйте ещё раз";
+  // У ответа без текста (400 схемы, HTTP/2 без statusText) раньше получалась
+  // пустая строка — форма молча не реагировала (вход 2026-12-11).
+  if (!message.trim()) {
+    return code === "validation_error" ? "Проверьте введённые данные" : "Не удалось выполнить действие — попробуйте ещё раз";
+  }
   return message;
 }
 

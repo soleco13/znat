@@ -34,6 +34,22 @@ function getConvertQueue(): Queue<ConvertJobData, ConvertJobResult> {
   return convertQueue;
 }
 
+/**
+ * Состояние очереди конвертации: сколько ждёт, сколько ждёт самая старая и
+ * сколько воркеров подключено. Конвертер два месяца был выключен, а очередь
+ * молча копилась (урок 2026-12-11) — это для оповещения.
+ */
+export async function convertQueueHealth(): Promise<{ waiting: number; oldestWaitMs: number | null; workers: number }> {
+  const queue = getConvertQueue();
+  const [waiting, oldest, workers] = await Promise.all([
+    queue.getWaitingCount(),
+    queue.getJobs(["wait"], 0, 0, true),
+    queue.getWorkersCount(),
+  ]);
+  const first = oldest[0];
+  return { waiting, oldestWaitMs: first ? Date.now() - first.timestamp : null, workers };
+}
+
 /** Ставит презентацию в очередь конвертации. Идемпотентно по deckId. */
 export async function enqueueConvert(data: ConvertJobData): Promise<void> {
   await getConvertQueue().add("convert", data, {

@@ -41,11 +41,36 @@ import { CpuGovernor, SHARE_LEVEL, cameraFpsStarved, type Decision, type LoadSam
  * `q` — сервер может отдать его любому зрителю. Соединение не трогается.
  */
 
-interface CameraProfile {
+export interface CameraProfile {
   /** Короткая сторона захвата, px. */
   short: number;
   layers: number;
+  /** Потолок частоты кадров; 0 — как задано при публикации. */
   fps: number;
+}
+
+/**
+ * Потолок камеры ученика (2026-12-11). Камера всех открывается в 720p, как у
+ * Контур Толка: в режиме 640×360 дешёвые Windows-камеры отдают кадр, ужатый
+ * по высоте (учитель Елена: «сплющено только в Матисе»). Но в сеть ученик
+ * по-прежнему отдаёт не больше 360p — два слоя, 180p и 360p, как раньше:
+ * кодировщик уменьшает кадр сам, захват не трогаем. Ступени нагрузки
+ * (`CAMERA_PROFILES`) режут дальше; берётся более строгое.
+ */
+export const STUDENT_CAMERA_CEILING: CameraProfile = { short: 360, layers: 2, fps: 0 };
+let cameraCeiling: CameraProfile | null = null;
+
+/** Потолок своей камеры: ученику — `STUDENT_CAMERA_CEILING`, учителю — нет. Применяется со следующего тика. */
+export function setCameraCeiling(profile: CameraProfile | null): void {
+  cameraCeiling = profile;
+}
+
+/** Ступень нагрузки и потолок роли — более строгое из двух. */
+function cameraProfileFor(level: number): CameraProfile | null {
+  const byLoad = CAMERA_PROFILES[level] ?? null;
+  if (!cameraCeiling) return byLoad;
+  if (byLoad && byLoad.short <= cameraCeiling.short) return byLoad;
+  return cameraCeiling;
 }
 
 const CAMERA_PROFILES: (CameraProfile | null)[] = [
@@ -73,6 +98,9 @@ const SCREEN_REDUCED_SHORT = 720;
 const SCREEN_SINGLE_LAYER_MAX_BITRATE = 1_000_000;
 
 const TICK_MS = 2_000;
+
+/** Битрейт нижнего слоя камеры (180p), как `CAMERA_LOW_LAYER` в `RoomPage`. */
+const LOW_LAYER_BITRATE = 100_000;
 
 /** Битрейт слоя по его короткой стороне — как у `VideoPresets` LiveKit. */
 function bitrateFor(short: number, fps: number): number {
@@ -299,7 +327,14 @@ async function applyCamera(videoTrack: LocalVideoTrack, profile: CameraProfile |
   const { width, height } = videoTrack.mediaStreamTrack.getSettings();
   const captured = width && height ? Math.min(width, height) : profile.short;
   const baseScale = Math.max(1, captured / profile.short);
-  await setLayers(videoTrack, profile.layers, (scale) => bitrateFor(captured / scale, profile.fps), profile.fps, baseScale);
+  const fps = profile.fps > 0 ? profile.fps : undefined;
+  // Нижний слой 180p — 100 кбит/с, как `CAMERA_LOW_LAYER` при публикации: его
+  // получают узкие каналы зрителей.
+  const bitrate = (scale: number) => {
+    const short = captured / scale;
+    return short <= 180 && profile.layers > 1 ? LOW_LAYER_BITRATE : bitrateFor(short, profile.fps || 30);
+  };
+  await setLayers(videoTrack, profile.layers, bitrate, fps, baseScale);
 }
 
 /** Частота захвата демонстрации до облегчения — по трекам экрана. */
@@ -520,7 +555,7 @@ export function startCpuLoadAdapter(
       if (mic && cur && prevMic && prevMic.track === mic) audioCapture = micCaptureShare(prevMic, cur);
       prevMic = mic && cur ? { track: mic, ...cur } : null;
 
-      const [cameraCpu, screenCpu] = await Promise.all([videoCpuLimited(camera, CAMERA_PROFILES[governor.level]?.fps), videoCpuLimited(screen)]);
+      const [cameraCpu, screenCpu] = await Promise.all([videoCpuLimited(camera, cameraProfileFor(governor.level)?.fps || undefined), videoCpuLimited(screen)]);
       const sample: LoadSample = {
         now: Date.now(),
         audioCapture,
@@ -537,7 +572,7 @@ export function startCpuLoadAdapter(
       // Каждый тик: после переподключения, смены камеры или нового включения
       // трек приходит с исходными параметрами — ступень применяется заново.
       if (camera?.sender && !camera.isMuted) {
-        await applyCamera(camera, CAMERA_PROFILES[governor.level] ?? null, adjusted);
+        await applyCamera(camera, cameraProfileFor(governor.level), adjusted);
       }
       if (screen?.sender) {
         const away = document.visibilityState === "hidden" && !room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);

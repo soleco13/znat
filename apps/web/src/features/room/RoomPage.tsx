@@ -159,6 +159,7 @@ import { ParticipantStatsResponder } from "./participant-stats.js";
 import { withExtraSessions } from "./media-sessions.js";
 import { MediaTelemetry, reportLiveKitConnectionFailed } from "./MediaTelemetry.js";
 import { MediaDeviceErrorNotice } from "./media-device-errors.js";
+import { STUDENT_CAMERA_CEILING } from "./cpu-load-engine.js";
 
 // Э5.1/Э5.2 — см. подробные комментарии ниже у <LiveKitRoom>. 720p + simulcast,
 // adaptiveStream/dynacast включены явно (в livekit-client по умолчанию off).
@@ -249,6 +250,14 @@ const CAMERA_LOW_LAYER = new VideoPreset(320, 180, 100_000, 15, "medium");
 
 /** Голос учителя без «высокого качества микрофона» (см. `buildRoomOptions`). */
 const TEACHER_VOICE_PRESET = { maxBitrate: 32_000 };
+
+/**
+ * Захват камеры ученика — 720p, как у учителя и как у Контур Толка
+ * (2026-12-11: в режиме 640×360 дешёвая Windows-камера отдавала сплющенный
+ * кадр). В сеть ученик всё равно отдаёт не больше 360p: потолок держит
+ * `cpu-load-engine` (`STUDENT_CAMERA_CEILING`), уменьшая кадр кодировщиком.
+ */
+const STUDENT_CAPTURE_RESOLUTION = VideoPresets.h720.resolution;
 
 /** Камера на слабом процессоре: 360p, 15 кадр/с — дальше её ведёт `cpu-load-engine`. */
 const WEAK_CAMERA_RESOLUTION = { ...VideoPresets.h360.resolution, frameRate: 15 };
@@ -647,6 +656,15 @@ export function RoomPage() {
         break;
       case "deck_status":
         setDeckStatuses((prev) => ({ ...prev, [message.deck.deckId]: message.deck }));
+        break;
+      case "deck_deleted":
+        setDeckStatuses((prev) => {
+          if (!(message.deckId in prev)) return prev;
+          const next = { ...prev };
+          delete next[message.deckId];
+          return next;
+        });
+        setDecks((prev) => prev.filter((d) => d.id !== message.deckId));
         break;
       case "activity_current":
         // Текущее задание при (пере)подключении: открыть, только если ещё не
@@ -1887,7 +1905,7 @@ export function RoomPage() {
       <SelfCameraButton
         variant={variant}
         onOpenSettings={variant === "pill" ? openSettings : undefined}
-        maxResolution={deviceProfile?.weak ? WEAK_CAMERA_RESOLUTION : VideoPresets.h360.resolution}
+        maxResolution={deviceProfile?.weak ? WEAK_CAMERA_RESOLUTION : STUDENT_CAPTURE_RESOLUTION}
         encoding={VideoPresets.h360.encoding}
         disabled={!self?.permissions.canPublishVideo}
         disabledReason="Камеру включает учитель — поднимите руку"
@@ -2523,7 +2541,7 @@ export function RoomPage() {
               ? WEAK_CAMERA_RESOLUTION
               : isTeacher
                 ? VideoPresets.h720.resolution
-                : VideoPresets.h360.resolution,
+                : STUDENT_CAPTURE_RESOLUTION,
             deviceId: camDeviceId ?? undefined,
           },
           { videoEncoding: isTeacher ? undefined : VideoPresets.h360.encoding },
@@ -2563,7 +2581,7 @@ export function RoomPage() {
                 resolution: !isTeacher
                   ? deviceProfile?.weak
                     ? WEAK_CAMERA_RESOLUTION
-                    : VideoPresets.h360.resolution
+                    : STUDENT_CAPTURE_RESOLUTION
                   : deviceProfile?.weak
                     ? WEAK_CAMERA_RESOLUTION
                     : clientMediaSettings
@@ -2601,7 +2619,7 @@ export function RoomPage() {
         />
         <VideoSubscriptionManager participants={participants} mode={lessonMode} />
         <PoorLinkMediaAdapter />
-        <CpuLoadAdapter />
+        <CpuLoadAdapter cameraCeiling={isTeacher ? null : STUDENT_CAMERA_CEILING} />
         <NoiseSuppressionController schoolMode={schoolNoiseMode(clientMediaSettings)} />
         <ScreenShareStopSweep />
         <PrefetchStageWhenMediaUp />

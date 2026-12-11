@@ -3,7 +3,14 @@ import { useRoomContext } from "@livekit/components-react";
 
 import { track } from "../../shared/telemetry.js";
 import { deviceProfileNow } from "./device-profile.js";
-import { RECEIVE_LOW_LEVEL, cpuLoadLevel, startCpuLoadAdapter, subscribeCpuLoadLevel } from "./cpu-load-engine.js";
+import {
+  RECEIVE_LOW_LEVEL,
+  cpuLoadLevel,
+  setCameraCeiling,
+  startCpuLoadAdapter,
+  subscribeCpuLoadLevel,
+  type CameraProfile,
+} from "./cpu-load-engine.js";
 
 export { cpuConstrainedRecently } from "./cpu-load-engine.js";
 
@@ -19,8 +26,15 @@ export function useCpuHeavy(): boolean {
  * молча, каждая смена ступени — в лог
  * (`media_cpu_adapt`).
  */
-export function CpuLoadAdapter() {
+export function CpuLoadAdapter({ cameraCeiling = null }: { cameraCeiling?: CameraProfile | null } = {}) {
   const room = useRoomContext();
+
+  // Потолок роли (ученик — не больше 360p в сеть) — без перезапуска автомата:
+  // соведущий получает права посреди урока.
+  useEffect(() => {
+    setCameraCeiling(cameraCeiling);
+    return () => setCameraCeiling(null);
+  }, [cameraCeiling]);
 
   useEffect(() => {
     const base = () => ({ livekitRoom: room.name || null, identity: room.localParticipant.identity || null });

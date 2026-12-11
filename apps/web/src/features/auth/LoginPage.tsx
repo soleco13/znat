@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import type { LoginRequest, MeResponse } from "@school/shared";
+import { emailSchema, type LoginRequest, type MeResponse } from "@school/shared";
 
 import { apiFetch, ApiError, hasStaffSession } from "@/shared/api-client";
 import { useAuthStore } from "@/shared/auth-store";
@@ -9,6 +9,8 @@ import { Input } from "@/shared/ui/input";
 import { FullscreenLoader } from "@/shared/ui/fullscreen-loader";
 import { AuthHeading, AuthLayout, Field, FormError, LobbyAside, PasswordInput, authInput, stagger } from "./AuthLayout.js";
 import { ResendVerificationButton } from "@/features/registration/ResendVerificationButton";
+
+const EMAIL_TYPO = "Похоже, в email опечатка: нужен адрес вида name@mail.ru — латиницей, без пробелов";
 
 export function LoginPage() {
   const [email, setEmail] = useState("");
@@ -41,9 +43,21 @@ export function LoginPage() {
     e.preventDefault();
     setError(null);
     setUnverifiedEmail(null);
+    // Опечатка в адресе (пробел внутри, русская буква, нет «@»): раньше сервер
+    // отвечал ошибкой без текста и форма молчала — учитель четыре раза жал
+    // «Войти» и ушёл в урок гостем (2026-12-11).
+    const parsedEmail = emailSchema.safeParse(email);
+    if (!parsedEmail.success) {
+      setError(EMAIL_TYPO);
+      return;
+    }
+    if (!password) {
+      setError("Введите пароль");
+      return;
+    }
     setSubmitting(true);
     try {
-      const body: LoginRequest = { email, password };
+      const body: LoginRequest = { email: parsedEmail.data, password };
       // Без повтора через /auth/refresh: 401 здесь — неверный пароль, а не протухший токен.
       const data = await apiFetch<{ accessToken: string; user: MeResponse }>(
         "/auth/login",
@@ -53,7 +67,13 @@ export function LoginPage() {
       setAuth(data.accessToken, data.user);
       navigate(target, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Не удалось войти");
+      setError(
+        err instanceof ApiError
+          ? err.code === "validation_error"
+            ? EMAIL_TYPO
+            : err.message
+          : "Не удалось войти",
+      );
       if (err instanceof ApiError && err.code === "email_not_verified") setUnverifiedEmail(email);
     } finally {
       setSubmitting(false);
