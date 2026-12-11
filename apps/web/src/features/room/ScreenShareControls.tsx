@@ -244,15 +244,17 @@ export function SelfScreenShareButton({
   function publish(track: LocalTrack, withLowLayer: boolean): Promise<unknown> {
     const profile = deviceProfileNow();
     const weak = profile?.weak ?? false;
-    // Картинка демонстрации уступает голосу, если ресурсов не хватает.
+    // Картинка демонстрации уступает голосу (у него "high"), но не камере:
+    // раньше было "low" — ниже нижнего слоя камеры ("medium"), и при узкой
+    // отдаче браузер урезал именно демонстрацию (урок 2026-12-12).
     const screenEncoding = weak
       ? {
           ...encoding.encoding,
           maxBitrate: Math.min(encoding.encoding.maxBitrate, WEAK_SCREEN_MAX_BITRATE),
           maxFramerate: WEAK_SCREEN_CAPTURE.frameRate,
-          priority: "low" as const,
+          priority: "medium" as const,
         }
-      : { ...encoding.encoding, priority: "low" as const };
+      : { ...encoding.encoding, priority: "medium" as const };
     const codec = profile?.codec === "h264" ? { videoCodec: "h264" as const, backupCodec: false } : {};
     return localParticipant.publishTrack(
       track,

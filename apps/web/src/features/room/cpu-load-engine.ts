@@ -66,11 +66,27 @@ export function setCameraCeiling(profile: CameraProfile | null): void {
 }
 
 /** Ступень нагрузки и потолок роли — более строгое из двух. */
-function cameraProfileFor(level: number): CameraProfile | null {
-  const byLoad = CAMERA_PROFILES[level] ?? null;
-  if (!cameraCeiling) return byLoad;
-  if (byLoad && byLoad.short <= cameraCeiling.short) return byLoad;
-  return cameraCeiling;
+/**
+ * Камера во время своей демонстрации экрана. Урок 2026-12-12: у учителя
+ * отдача ~1,4 Мбит/с, камера (720p и слои) забирала 0,55–0,9 Мбит/с, и
+ * демонстрация шла 359p при 2–5 кадр/с с пометкой браузера «упёрлась в
+ * канал». Пока идёт показ, собственная плитка — маленькая, главное — экран:
+ * камера 270p (≈300 кбит/с) + нижний слой 135p (100 кбит/с), 15 кадр/с.
+ * Показ закончился — камера возвращается к обычному профилю сама (следующий
+ * такт `tick`).
+ */
+const SHARING_CAMERA_PROFILE: CameraProfile = { short: 270, layers: 2, fps: 15 };
+
+/** Меньший из двух профилей (по короткой стороне); `null` — без ограничения. */
+function smallerProfile(a: CameraProfile | null, b: CameraProfile | null): CameraProfile | null {
+  if (!a) return b;
+  if (!b) return a;
+  return a.short <= b.short ? a : b;
+}
+
+function cameraProfileFor(level: number, sharing = false): CameraProfile | null {
+  const byLoad = smallerProfile(CAMERA_PROFILES[level] ?? null, cameraCeiling);
+  return sharing ? smallerProfile(byLoad, SHARING_CAMERA_PROFILE) : byLoad;
 }
 
 const CAMERA_PROFILES: (CameraProfile | null)[] = [
@@ -555,13 +571,14 @@ export function startCpuLoadAdapter(
       if (mic && cur && prevMic && prevMic.track === mic) audioCapture = micCaptureShare(prevMic, cur);
       prevMic = mic && cur ? { track: mic, ...cur } : null;
 
-      const [cameraCpu, screenCpu] = await Promise.all([videoCpuLimited(camera, cameraProfileFor(governor.level)?.fps || undefined), videoCpuLimited(screen)]);
+      const sharing = !!screen?.sender;
+      const [cameraCpu, screenCpu] = await Promise.all([videoCpuLimited(camera, cameraProfileFor(governor.level, sharing)?.fps || undefined), videoCpuLimited(screen)]);
       const sample: LoadSample = {
         now: Date.now(),
         audioCapture,
         videoCpuLimited: cameraCpu || screenCpu,
         pressure,
-        sharing: !!screen?.sender,
+        sharing,
         hasVideo: (!!camera?.sender && !camera.isMuted) || !!screen?.sender,
         hidden: document.visibilityState === "hidden",
       };
@@ -572,7 +589,7 @@ export function startCpuLoadAdapter(
       // Каждый тик: после переподключения, смены камеры или нового включения
       // трек приходит с исходными параметрами — ступень применяется заново.
       if (camera?.sender && !camera.isMuted) {
-        await applyCamera(camera, cameraProfileFor(governor.level), adjusted);
+        await applyCamera(camera, cameraProfileFor(governor.level, sharing), adjusted);
       }
       if (screen?.sender) {
         const away = document.visibilityState === "hidden" && !room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);

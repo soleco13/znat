@@ -40,6 +40,26 @@ function isBad(quality: ConnectionQuality): boolean {
 }
 
 /**
+ * Последний вывод по приёму (`useMediaPathQuality`): чисто ли приходят чужие
+ * потоки. Оценка LiveKit общая — и отдача, и приём; экономный режим же
+ * облегчает только ПРИЁМ. Урок 2026-12-12: у учителя узкая отдача
+ * (~1,4 Мбит/с, демонстрация упиралась в канал), LiveKit держал «Poor»,
+ * и режим включился и не выключался — учитель смотрел всех учеников нижним
+ * слоем при чистом приёме (потерь 0 %). Отдачу браузер и так подстраивает
+ * сам (оценка канала кодировщика), облегчать ему приём незачем.
+ */
+let recvVerdict: { at: number; clean: boolean } | null = null;
+/** Вывод о приёме свежий: такты раз в 4 с, в скрытой вкладке браузер может реже. */
+const RECV_VERDICT_FRESH_MS = 15_000;
+const RECV_VERDICT_FRESH_HIDDEN_MS = 70_000;
+
+function receiveCleanNow(now = Date.now()): boolean {
+  if (!recvVerdict) return false;
+  const fresh = document.hidden ? RECV_VERDICT_FRESH_HIDDEN_MS : RECV_VERDICT_FRESH_MS;
+  return recvVerdict.clean && now - recvVerdict.at <= fresh;
+}
+
+/**
  * Оценка LiveKit (по потерям и джиттеру) — ещё один источник плохих признаков
  * для общего детектора связи устройства. Пока качество плохое, сообщаем раз в
  * 2 с: событие приходит только при смене значения.
@@ -49,7 +69,11 @@ function useReportLiveKitQuality(): void {
   useEffect(() => {
     const check = () => {
       const quality = room.localParticipant.connectionQuality;
-      if (isBad(quality)) linkQuality.reportBad("livekit_quality");
+      // Приём чистый — «Poor» про отдачу, экономный режим приёма не поможет.
+      // Нет данных о приёме (не от кого принимать) — как раньше.
+      // «Lost» — обрыв, тут не до разбора, что виновато.
+      const uplinkOnly = quality === ConnectionQuality.Poor && receiveCleanNow();
+      if (isBad(quality) && !uplinkOnly) linkQuality.reportBad("livekit_quality");
       linkQuality.reportMediaExcellent(quality === ConnectionQuality.Excellent);
     };
     const onQuality = (_quality: ConnectionQuality, participant: Participant) => {
@@ -94,7 +118,10 @@ function useMediaPathQuality(): void {
     const spikes: boolean[] = [];
     let running = false;
     const tick = async () => {
-      if (running || document.hidden || room.state !== ConnectionState.Connected) return;
+      if (running || room.state !== ConnectionState.Connected) return;
+      // В скрытой вкладке плохие признаки не шлём (как раньше), но вывод о
+      // приёме обновляем: учитель смотрит урок в окне «картинка в картинке».
+      const hidden = document.hidden;
       running = true;
       try {
         const reports = await peerStats(room);
@@ -141,6 +168,10 @@ function useMediaPathQuality(): void {
         let recvBad = false;
         if (measured.size >= 2) recvBad = poor.size / measured.size >= MEDIA_POOR_SHARE;
         else if (measured.size === 1) recvBad = poor.size === 1 && (spike || rttBad);
+        // Чисто — ни одного плохого потока и без скачков RTT; не от кого
+        // принимать — вывода нет (оценка LiveKit учитывается как раньше).
+        recvVerdict = measured.size > 0 ? { at: now, clean: poor.size === 0 && !rttBad } : null;
+        if (hidden) return;
         if (recvBad) linkQuality.reportBad("media_loss");
         else if (rttBad) linkQuality.reportBad("media_rtt");
       } finally {
@@ -148,7 +179,10 @@ function useMediaPathQuality(): void {
       }
     };
     const interval = setInterval(() => void tick(), MEDIA_TICK_MS);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      recvVerdict = null;
+    };
   }, [room]);
 }
 
