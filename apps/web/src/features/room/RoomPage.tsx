@@ -443,6 +443,11 @@ export function RoomPage() {
   useEffect(() => {
     if (lessonId && leftAsGuest) disposeBoardSessions(lessonId);
   }, [lessonId, leftAsGuest]);
+  // То же для удалённого из урока: экран «Вас удалили» остаётся на странице,
+  // а доска переподключалась к уроку весь вечер (8.12: 1 843 раза).
+  useEffect(() => {
+    if (lessonId && blocked) disposeBoardSessions(lessonId);
+  }, [lessonId, blocked]);
   const location = useLocation();
   // Гость уже прошёл проверку устройств на экране входа (`device-check-handoff.ts`).
   const [preChecked] = useState(() => readDeviceCheckHandoff(location.state));

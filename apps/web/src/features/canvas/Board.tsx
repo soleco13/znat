@@ -88,6 +88,15 @@ const MAX_BOARD_PAGES = 3;
 const SYNC_STALL_MS = 5000;
 /** Потолок паузы перед повторной авторизацией доски после временного отказа. */
 const AUTH_RETRY_MAX_MS = 15_000;
+/**
+ * Сколько отказов «нет токена» подряд терпим, прежде чем перестать стучаться.
+ * Без потолка вкладка без доступа (кука гостя пропала, сессия кончилась)
+ * переподключалась к доске раз в ~30 с часами: 8.12 — 1 843 раза за вечер.
+ * Возвращение на вкладку пробует снова.
+ */
+const AUTH_MISSING_TOKEN_MAX = 6;
+/** Сервер закрыл доску, потому что участника удалили из урока (canvas/hocuspocus.ts). */
+const REMOVED_CLOSE_CODE = 4403;
 
 /** Стабильный цвет курсора участника — из userId, без похода на сервер (Э3.9). */
 function cursorColorFor(userId: string): string {
@@ -373,6 +382,22 @@ export function Board({
     let authFailures = 0;
     let authRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let destroyed = false;
+    // Доступа к доске нет и повтор не поможет: закрываем сокет без
+    // автопереподключения провайдера. `parked` — остановились из-за
+    // «нет токена»; такую доску будит возвращение на вкладку.
+    let parked = false;
+    const stopReconnecting = () => {
+      if (authRetryTimer) clearTimeout(authRetryTimer);
+      authRetryTimer = null;
+      nextProvider.configuration.websocketProvider.disconnect();
+    };
+    const onVisible = () => {
+      if (destroyed || !parked || document.visibilityState !== "visible") return;
+      parked = false;
+      authFailures = 0;
+      void nextProvider.configuration.websocketProvider.connect();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     // Hocuspocus после отказа в авторизации оставляет сокет открытым и сам
     // не повторяет: доска висела на «Загружаем доску…» или, хуже, после
     // переподключения посреди урока молча переставала синхронизироваться.
@@ -410,13 +435,23 @@ export function Board({
       },
       onAuthenticationFailed: ({ reason }) => {
         track("whiteboard_sync_failed", { lessonId, stage: "auth", reason, attempt: authFailures });
-        if (!CANVAS_AUTH_RETRYABLE_REASONS.includes(reason) || authRetryTimer) return;
+        if (!CANVAS_AUTH_RETRYABLE_REASONS.includes(reason)) {
+          stopReconnecting();
+          return;
+        }
+        if (reason === "missing_token" && authFailures >= AUTH_MISSING_TOKEN_MAX) {
+          parked = true;
+          stopReconnecting();
+          return;
+        }
+        if (authRetryTimer) return;
         const delay = Math.min(1000 * 2 ** authFailures, AUTH_RETRY_MAX_MS);
         authFailures += 1;
         authRetryTimer = setTimeout(reopenSocket, delay);
       },
       onClose: ({ event }) => {
         track("whiteboard_disconnected", { lessonId, closeCode: event.code, online: navigator.onLine });
+        if (event.code === REMOVED_CLOSE_CODE) stopReconnecting();
       },
     });
     return {
@@ -424,6 +459,7 @@ export function Board({
       // Единственное место, где уничтожаются провайдер и документ доски.
       dispose: () => {
         destroyed = true;
+        document.removeEventListener("visibilitychange", onVisible);
         if (authRetryTimer) clearTimeout(authRetryTimer);
         nextProvider.destroy();
         doc.destroy();
