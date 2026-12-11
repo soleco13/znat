@@ -8,7 +8,7 @@ import {
   useRoomContext,
   useTracks,
 } from "@livekit/components-react";
-import { AudioPresets, ConnectionQuality, ConnectionState, RoomEvent, Track, VideoPreset, VideoPresets, type RoomOptions } from "livekit-client";
+import { AudioPresets, ConnectionQuality, ConnectionState, RoomEvent, Track, VideoPreset, VideoPresets, type LocalParticipant, type RoomOptions } from "livekit-client";
 import {
   ChevronUp,
   ArrowLeft,
@@ -121,7 +121,8 @@ import { useWakeLock } from "./use-wake-lock.js";
 import { RoomHotkeys } from "./RoomHotkeys.js";
 import { useIsNarrowViewport, useIsPhoneLandscape, useMinViewportWidth } from "./use-narrow-viewport.js";
 import { KnockRequests } from "./KnockRequests.js";
-import { MicPrewarm, SelfMicButton } from "./MicControls.js";
+import { MicPrewarm, SelfMicButton, setOwnMicrophone } from "./MicControls.js";
+import { LocalDeviceRecovery } from "./local-device-recovery.js";
 import { MicSync } from "./MicSync.js";
 import { Switch } from "@/shared/ui/switch";
 import { detectDeviceProfile, deviceProfileNow, type DeviceProfile } from "./device-profile.js";
@@ -2502,6 +2503,32 @@ export function RoomPage() {
 
   if (!media) return <TooltipProvider>{content}</TooltipProvider>;
 
+  // Вернуть свою камеру с теми же параметрами, что при входе: после обрыва
+  // (`MediaRecovery`), после пропавшего устройства (`LocalDeviceRecovery`) и
+  // при повторе, если камера на входе была занята (`MediaDeviceErrorNotice`).
+  const restoreOwnCamera = (participant: LocalParticipant) =>
+    isTeacher && clientMediaSettings
+      ? participant.setCameraEnabled(
+          true,
+          {
+            resolution: toVideoResolution(clientMediaSettings.cameraResolution, clientMediaSettings.cameraFps),
+            deviceId: camDeviceId ?? undefined,
+          },
+          { videoEncoding: toVideoEncoding(clientMediaSettings.cameraFps, clientMediaSettings.cameraBitrateKbps) },
+        )
+      : participant.setCameraEnabled(
+          true,
+          {
+            resolution: deviceProfileNow()?.weak
+              ? WEAK_CAMERA_RESOLUTION
+              : isTeacher
+                ? VideoPresets.h720.resolution
+                : VideoPresets.h360.resolution,
+            deviceId: camDeviceId ?? undefined,
+          },
+          { videoEncoding: isTeacher ? undefined : VideoPresets.h360.encoding },
+        );
+
   return (
     <TooltipProvider>
       <LiveKitRoom
@@ -2553,7 +2580,16 @@ export function RoomPage() {
       >
         {lessonId ? <MediaTelemetry lessonId={lessonId} /> : null}
         <ParticipantStatsResponder />
-        <MediaDeviceErrorNotice />
+        <MediaDeviceErrorNotice retryCamera={restoreOwnCamera} />
+        {!selfHidden ? (
+          <LocalDeviceRecovery
+            restoreCamera={restoreOwnCamera}
+            restoreMicrophone={(participant) =>
+              // Говорить сейчас не разрешено — микрофон не возвращаем.
+              self?.permissions.canSpeak ? setOwnMicrophone(participant, true) : Promise.reject(new Error("not allowed"))
+            }
+          />
+        ) : null}
         <RoomHotkeys />
         <ApplyAudioOutput deviceId={spkDeviceId} />
         <ApplyParticipantVolumes />
@@ -2572,29 +2608,7 @@ export function RoomPage() {
         {lessonId && !selfHidden ? (
           <MediaRecovery
             lessonId={lessonId}
-            restoreCamera={(participant) =>
-              isTeacher && clientMediaSettings
-                ? participant.setCameraEnabled(
-                    true,
-                    {
-                      resolution: toVideoResolution(clientMediaSettings.cameraResolution, clientMediaSettings.cameraFps),
-                      deviceId: camDeviceId ?? undefined,
-                    },
-                    { videoEncoding: toVideoEncoding(clientMediaSettings.cameraFps, clientMediaSettings.cameraBitrateKbps) },
-                  )
-                : participant.setCameraEnabled(
-                    true,
-                    {
-                      resolution: deviceProfileNow()?.weak
-                        ? WEAK_CAMERA_RESOLUTION
-                        : isTeacher
-                          ? VideoPresets.h720.resolution
-                          : VideoPresets.h360.resolution,
-                      deviceId: camDeviceId ?? undefined,
-                    },
-                    { videoEncoding: isTeacher ? undefined : VideoPresets.h360.encoding },
-                  )
-            }
+            restoreCamera={restoreOwnCamera}
             onRejoined={(data) => setParticipants(data.participants)}
             onBlocked={(err) => {
               const screen = blockedScreenFor(err);

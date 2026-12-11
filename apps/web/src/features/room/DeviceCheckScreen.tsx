@@ -66,19 +66,37 @@ async function queryPermission(name: "microphone" | "camera"): Promise<BrowserPe
   }
 }
 
-/** Сохранённое устройство пропало (отключили) — берём системное. */
+/**
+ * Сохранённое устройство пропало (отключили) — берём системное. Устройство
+ * занято или не ответило вовремя — один повтор через паузу: на Windows камера
+ * после переподключения USB или чужого захвата часто освобождается через
+ * секунду-другую (урок 2026-12-11: «камера работает через раз»).
+ */
 async function getStreamWithFallback(constraints: { audio: string | null | false; video: string | null | false }): Promise<MediaStream> {
   const build = (id: string | null | false, useId: boolean): MediaTrackConstraints | boolean =>
     id === false ? false : useId && id ? { deviceId: { exact: id } } : true;
+  const open = async (useId: boolean) => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, useId), video: build(constraints.video, useId) });
+    } catch (err) {
+      if (!isDeviceBusy(err)) throw err;
+      await new Promise((r) => setTimeout(r, DEVICE_RETRY_MS));
+      return navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, useId), video: build(constraints.video, useId) });
+    }
+  };
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, true), video: build(constraints.video, true) });
+    return await open(true);
   } catch (err) {
-    if (err instanceof DOMException && err.name === "OverconstrainedError") {
-      return navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, false), video: build(constraints.video, false) });
+    const pinned = Boolean(constraints.audio) || Boolean(constraints.video);
+    if (pinned && err instanceof DOMException && (err.name === "OverconstrainedError" || err.name === "NotFoundError")) {
+      return open(false);
     }
     throw err;
   }
 }
+
+/** Пауза перед повтором захвата занятого/не ответившего устройства. */
+const DEVICE_RETRY_MS = 1_500;
 
 /**
  * Устройство есть и доступ разрешён, но его держит другая программа (Zoom,
@@ -156,7 +174,15 @@ export function DeviceCheckScreen({
 }) {
   const [micPermission, setMicPermission] = useState<PermissionState>("idle");
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  // `micId`/`camId` — что показано в списке (в т.ч. устройство, которое
+  // браузер подставил сам); `micPick`/`camPick` — что человек выбрал руками.
+  // Запоминаем и передаём в урок только выбор: раньше подставленное браузером
+  // устройство записывалось как выбранное, и урок держался за конкретный
+  // микрофон/камеру, а не за «по умолчанию» системы. Сменили устройство по
+  // умолчанию или камера переподключилась (урок 2026-12-11, Windows) —
+  // приходилось каждый раз выбирать «по умолчанию» заново.
   const [micId, setMicId] = useState<string>(saved?.micId ?? "");
+  const [micPick, setMicPick] = useState<string>(saved?.micId ?? "");
   const [micEnabled, setMicEnabled] = useState(defaultMicOn);
   const [micError, setMicError] = useState<string | null>(null);
   const [echoState, setEchoState] = useState<EchoState>("idle");
@@ -165,6 +191,7 @@ export function DeviceCheckScreen({
   const [camPermission, setCamPermission] = useState<PermissionState>("idle");
   const [camDevices, setCamDevices] = useState<MediaDeviceInfo[]>([]);
   const [camId, setCamId] = useState<string>(saved?.camId ?? "");
+  const [camPick, setCamPick] = useState<string>(saved?.camId ?? "");
   const [camEnabled, setCamEnabled] = useState(defaultCameraOn);
   const [camError, setCamError] = useState<string | null>(null);
 
@@ -375,13 +402,13 @@ export function DeviceCheckScreen({
     if (askCam) setCamPermission("requesting");
     let stream: MediaStream | null = null;
     try {
-      stream = await getStreamWithFallback({ audio: askMic ? micId || null : false, video: askCam ? camId || null : false });
+      stream = await getStreamWithFallback({ audio: askMic ? micPick || null : false, video: askCam ? camPick || null : false });
     } catch {
       // Общий запрос не прошёл (нет камеры, отказ в одном из двух) — по
       // отдельности: тогда каждое устройство покажет своё состояние.
       if (cancelled()) return;
       if (askMic) {
-        await openMic(micId || null);
+        await openMic(micPick || null);
         if (!defaultMicOn) {
           stopStream();
           stopMeter();
@@ -389,7 +416,7 @@ export function DeviceCheckScreen({
         }
       }
       if (askCam) {
-        await openCam(camId || null);
+        await openCam(camPick || null);
         if (!defaultCameraOn) {
           stopCamStream();
           setCamEnabled(false);
@@ -444,7 +471,7 @@ export function DeviceCheckScreen({
       stopMeter();
       setMicEnabled(false);
     } else {
-      openMic(micId || null);
+      openMic(micPick || null);
     }
   }
 
@@ -453,18 +480,20 @@ export function DeviceCheckScreen({
       stopCamStream();
       setCamEnabled(false);
     } else {
-      openCam(camId || null);
+      openCam(camPick || null);
     }
   }
 
   function handleMicDeviceChange(deviceId: string) {
     setMicId(deviceId);
+    setMicPick(deviceId);
     setEchoState("idle");
     openMic(deviceId);
   }
 
   function handleCamDeviceChange(deviceId: string) {
     setCamId(deviceId);
+    setCamPick(deviceId);
     openCam(deviceId);
   }
 
@@ -522,15 +551,15 @@ export function DeviceCheckScreen({
     const micOn = micPermission === "granted" && micEnabled;
     const camOn = camPermission === "granted" && camEnabled;
     onContinue({
-      micDeviceId: micOn ? micId || null : null,
-      camDeviceId: camOn ? camId || null : null,
+      micDeviceId: micOn ? micPick || null : null,
+      camDeviceId: camOn ? camPick || null : null,
       spkDeviceId: spkId || null,
       micEnabled: micOn,
       camEnabled: camOn,
       micToggle: micEnabled,
       camToggle: camEnabled,
-      micChoice: micId || null,
-      camChoice: camId || null,
+      micChoice: micPick || null,
+      camChoice: camPick || null,
       micGranted: micPermission === "granted",
       camGranted: camPermission === "granted",
       invisible,

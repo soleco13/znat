@@ -3,6 +3,7 @@ import { useIsSpeaking, useLocalParticipant, useParticipants, useRoomContext } f
 import { ConnectionState, RoomEvent, Track, createLocalAudioTrack, type LocalParticipant } from "livekit-client";
 import { Mic, MicOff } from "lucide-react";
 
+import { clearLostDevice } from "./local-device-recovery.js";
 import { reportMediaDeviceError } from "./media-device-errors.js";
 import { RoomControlButton, type RoomControlVariant } from "./RoomControlButton.js";
 
@@ -65,6 +66,7 @@ export function SelfMicButton({
       onToggle={() => {
         const next = !desired;
         setDesired(next);
+        clearLostDevice("microphone");
         setOwnMicrophone(localParticipant, next).catch((err: unknown) => {
           setDesired(localParticipant.isMicrophoneEnabled);
           if (next) reportMediaDeviceError("microphone", err);

@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRoomContext } from "@livekit/components-react";
-import { RoomEvent } from "livekit-client";
+import { RoomEvent, type LocalParticipant } from "livekit-client";
 import { MicOff, VideoOff } from "lucide-react";
 
 import { errorFields, track } from "@/shared/telemetry";
@@ -55,15 +55,35 @@ function showMediaDeviceError(kind: DeviceKind, err: unknown): void {
  * почему. Плашка та же, что у кнопок (один id — не дублируется); в лог эти
  * ошибки пишет `MediaTelemetry`.
  */
-export function MediaDeviceErrorNotice(): null {
+export function MediaDeviceErrorNotice({
+  retryCamera,
+}: {
+  /** Камера на входе занята/не ответила — один тихий повтор через паузу, плашка только если и он не помог. */
+  retryCamera?: (participant: LocalParticipant) => Promise<unknown>;
+} = {}): null {
   const room = useRoomContext();
+  const retryRef = useRef(retryCamera);
+  retryRef.current = retryCamera;
   useEffect(() => {
+    let retried = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const onError = (err: Error, kind?: MediaDeviceKind) => {
       if (kind === "audioinput") showMediaDeviceError("microphone", err);
-      else if (kind === "videoinput") showMediaDeviceError("camera", err);
+      else if (kind === "videoinput") {
+        const retry = retryRef.current;
+        if (retry && !retried && (err.name === "NotReadableError" || err.name === "AbortError")) {
+          retried = true;
+          timer = setTimeout(() => {
+            retry(room.localParticipant).catch((again: unknown) => reportMediaDeviceError("camera", again));
+          }, 1_500);
+          return;
+        }
+        showMediaDeviceError("camera", err);
+      }
     };
     room.on(RoomEvent.MediaDevicesError, onError);
     return () => {
+      if (timer) clearTimeout(timer);
       room.off(RoomEvent.MediaDevicesError, onError);
     };
   }, [room]);

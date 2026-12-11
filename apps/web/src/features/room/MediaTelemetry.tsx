@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useRoomContext } from "@livekit/components-react";
-import { ConnectionState, DisconnectReason, RoomEvent, Track, type Room } from "livekit-client";
+import { ConnectionState, DisconnectReason, RoomEvent, Track, type LocalTrack, type Room } from "livekit-client";
 import { errorFields, track } from "../../shared/telemetry.js";
 import { currentPressure } from "./cpu-load-engine.js";
 import { receivePressure } from "./receive-pressure.js";
@@ -188,10 +188,11 @@ function selectedPath(report: RTCStatsReport) {
 class MediaStatsSampler {
   private lastPathKey: string | null = null;
   private lastBytesSent: { at: number; bytes: number } | null = null;
+  private lastMic: { at: number; energy: number; duration: number; bytes: number } | null = null;
   private lastFreezes = new Map<string, number>();
   /** Накопительные счётчики соединения с прошлого тика (одним `getStats`). */
   private lastTotals: Record<string, number> | null = null;
-  private lastAudio = new Map<string, { concealed: number; total: number; jbDelay: number; jbTarget: number; jbEmitted: number }>();
+  private lastAudio = new Map<string, { silent: number; concealed: number; total: number; jbDelay: number; jbTarget: number; jbEmitted: number }>();
   private lastVideo = new Map<string, { decoded: number; decodeS: number; dropped: number }>();
   private running = false;
 
@@ -363,18 +364,23 @@ class MediaStatsSampler {
     this.lastVideo = video;
     let concealed = 0;
     let total = 0;
+    // Тишина, которую браузер «дорисовал», потому что собеседник ничего не
+    // слал (DTX/заглушён/микрофон молчит). Сеть тут ни при чём, но если её
+    // много, пока человек говорит, — звук пропадает на его стороне.
+    let silent = 0;
     // Задержка воспроизведения чужого звука (буфер джиттера), мс — худшая из дорожек.
     let recvAudioDelayMs: number | null = null;
     // Сколько буфер сам себе назначил (NetEq: по разбросу прихода пакетов) и джиттер прихода.
     let recvAudioTargetMs: number | null = null;
     let recvAudioJitterMs: number | null = null;
-    const audio = new Map<string, { concealed: number; total: number; jbDelay: number; jbTarget: number; jbEmitted: number }>();
+    const audio = new Map<string, { silent: number; concealed: number; total: number; jbDelay: number; jbTarget: number; jbEmitted: number }>();
     for (const { sid, report } of remoteAudio) {
       for (const i of statsOfType(report, "inbound-rtp")) {
         // Тишину собеседника (DTX: в паузах Opus почти не шлёт пакеты) браузер
         // тоже маскирует — без вычета silentConcealedSamples выключенный или
         // молчащий микрофон давал 50–100% «потерь».
         const cur = {
+          silent: num(i.silentConcealedSamples) ?? 0,
           concealed: Math.max(0, (num(i.concealedSamples) ?? 0) - (num(i.silentConcealedSamples) ?? 0)),
           total: num(i.totalSamplesReceived) ?? 0,
           jbDelay: num(i.jitterBufferDelay) ?? 0,
@@ -390,6 +396,7 @@ class MediaStatsSampler {
         if (prev && cur.total >= prev.total && cur.concealed >= prev.concealed) {
           concealed += cur.concealed - prev.concealed;
           total += cur.total - prev.total;
+          if (cur.silent >= prev.silent) silent += cur.silent - prev.silent;
         }
         if (prev && cur.jbEmitted > prev.jbEmitted && cur.jbDelay >= prev.jbDelay) {
           const ms = Math.round((1000 * (cur.jbDelay - prev.jbDelay)) / (cur.jbEmitted - prev.jbEmitted));
@@ -427,6 +434,7 @@ class MediaStatsSampler {
     track("media_recv", {
       ...base,
       recvAudioConcealedPct: total > 0 ? Math.round((concealed / total) * 1000) / 10 : null,
+      recvAudioSilentPct: total > 0 ? Math.round((silent / (total + silent)) * 1000) / 10 : null,
       recvAudioDelayMs,
       recvAudioTargetMs,
       recvAudioJitterMs,
@@ -434,10 +442,57 @@ class MediaStatsSampler {
       recvFramesDropped,
       receivePressure: receivePressure(),
     });
+    await this.sampleMic(mic, base);
     const health = await this.connectionTotals(camera?.mediaStreamTrack?.getSettings().height ?? null, sendHeight);
     track("media_health", { ...base, ...health });
   }
+  /**
+   * Свой микрофон за минуту: средний уровень (RMS, дБFS) по `media-source`,
+   * отправленные килобиты, заглушён ли и жива ли дорожка. Уровень ниже
+   * −60 дБ при включённом микрофоне — устройство отдаёт тишину (отвалилось,
+   * не тот вход, шумодав «съел» голос).
+   */
+  private async sampleMic(
+    mic: LocalTrack | undefined,
+    base: { lessonId: string; livekitRoom: string | null; identity: string | null },
+  ): Promise<void> {
+    if (!mic) {
+      this.lastMic = null;
+      return;
+    }
+    const report = mic.isMuted ? undefined : await mic.getRTCStatsReport();
+    let energy: number | null = null;
+    let duration: number | null = null;
+    let bytes = 0;
+    if (report) {
+      for (const m of statsOfType(report, "media-source")) {
+        if (m.kind !== "audio") continue;
+        energy = num(m.totalAudioEnergy);
+        duration = num(m.totalSamplesDuration);
+      }
+      for (const o of statsOfType(report, "outbound-rtp")) bytes += num(o.bytesSent) ?? 0;
+    }
+    const now = Date.now();
+    const prev = this.lastMic;
+    let micDbfs: number | null = null;
+    let micKbps: number | null = null;
+    if (prev && energy !== null && duration !== null && duration > prev.duration && energy >= prev.energy) {
+      const meanSquare = (energy - prev.energy) / (duration - prev.duration);
+      micDbfs = meanSquare > 0 ? Math.round(10 * Math.log10(meanSquare)) : -100;
+    }
+    if (prev && bytes >= prev.bytes && now > prev.at) micKbps = Math.round(((bytes - prev.bytes) * 8) / (now - prev.at));
+    this.lastMic = report && energy !== null && duration !== null ? { at: now, energy, duration, bytes } : null;
+    track("media_mic", {
+      ...base,
+      micMuted: mic.isMuted,
+      micState: mic.mediaStreamTrack?.readyState ?? null,
+      micDbfs,
+      micKbps,
+      micLabel: (mic.mediaStreamTrack?.label ?? "").slice(0, 80) || null,
+    });
+  }
 }
+
 
 /**
  * Поля по образцу «Метрик здоровья» Контур Толка (2026-10-17): потери вверх и

@@ -155,17 +155,26 @@ const JOIN_DEFAULTS_KEY = "matis.room.join-defaults";
 
 const optId = (v: unknown) => (typeof v === "string" && v ? v : null);
 
+/**
+ * До 2026-12-11 в `micId`/`camId` попадало и устройство, которое браузер
+ * подставил сам, — урок держался за конкретный микрофон/камеру вместо
+ * «по умолчанию». Такие записи без отметки `picks` не доверяем: устройства
+ * снова берутся системные, пока человек не выберет руками.
+ */
+const PICKS_VERSION = 2;
+
 export function readJoinDefaults(): JoinDefaults | null {
   try {
     const raw = window.localStorage.getItem(JOIN_DEFAULTS_KEY);
     if (!raw) return null;
-    const v = JSON.parse(raw) as Partial<JoinDefaults>;
+    const v = JSON.parse(raw) as Partial<JoinDefaults> & { picks?: unknown };
     if (typeof v.mic !== "boolean" || typeof v.cam !== "boolean") return null;
+    const picksTrusted = v.picks === PICKS_VERSION;
     return {
       mic: v.mic,
       cam: v.cam,
-      micId: optId(v.micId),
-      camId: optId(v.camId),
+      micId: picksTrusted ? optId(v.micId) : null,
+      camId: picksTrusted ? optId(v.camId) : null,
       spkId: optId(v.spkId),
       micGranted: v.micGranted === true,
       camGranted: v.camGranted === true,
@@ -183,6 +192,7 @@ export function writeJoinDefaults(defaults: JoinDefaults) {
       JOIN_DEFAULTS_KEY,
       JSON.stringify({
         ...defaults,
+        picks: PICKS_VERSION,
         micGranted: defaults.micGranted || prev?.micGranted || false,
         camGranted: defaults.camGranted || prev?.camGranted || false,
       }),
