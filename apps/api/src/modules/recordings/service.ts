@@ -27,7 +27,7 @@ import * as rawService from "./raw-service.js";
 import * as repo from "./repo.js";
 import { enqueuePoster, posterExists, posterKeyFor, removePoster } from "./poster.js";
 import type { RecordingRow } from "./repo.js";
-import { logTaskFailure } from "../../plugins/logger.js";
+import { logEvent, logTaskFailure } from "../../plugins/logger.js";
 
 /**
  * Э10 — запись уроков (§10.4 ТЗ). Оркестрация: кто может нажать «Запись»,
@@ -295,6 +295,12 @@ export async function stopLessonRecording(
     return toSummary(row);
   }
 
+  return stopRecordingRow(row);
+}
+
+/** Остановить идущую запись (кнопкой или автоостановкой) — общая часть. */
+async function stopRecordingRow(row: RecordingRow): Promise<RecordingSummary> {
+  const lessonId = row.lessonId;
   let status: RecordingStatus;
   try {
     status = await egress.stopRecording(row.egressId);
@@ -725,6 +731,76 @@ export function stopRecordingRetentionSweep(): void {
     clearInterval(reconcileTimer);
     reconcileTimer = null;
   }
+}
+
+// --- Автоостановка: запись без того, кто может её остановить ---
+
+/**
+ * Сколько запись может идти без учителя/админа/соведущего на связи.
+ * Урок 2026-12-12: админ запустил запись и вышел из аккаунта, запись шла
+ * дальше без конца — остановить её было некому (ученикам кнопка не
+ * положена), а egress сам заканчивает только когда комната пуста.
+ * 3 минуты — чтобы не обрывать запись, пока учитель обновляет страницу,
+ * перезаходит или у него переподключается сеть.
+ */
+export const RECORDING_NO_STAFF_STOP_MS = 3 * 60 * 1000;
+const AUTO_STOP_INTERVAL_MS = 30 * 1000;
+
+/**
+ * С какого момента у записи нет персонала на связи. Кеш, который можно
+ * потерять: после рестарта API отсчёт начнётся заново (на 3 минуты позже).
+ */
+const noStaffSince = new Map<string, number>();
+
+/** Один проход автоостановки; возвращает, сколько записей остановлено. */
+export async function runRecordingAutoStopOnce(now = Date.now()): Promise<number> {
+  const active = await repo.listAllActiveRecordings();
+  const activeIds = new Set(active.map((r) => r.id));
+  for (const id of noStaffSince.keys()) if (!activeIds.has(id)) noStaffSince.delete(id);
+  let stopped = 0;
+  for (const row of active) {
+    try {
+      if (await roomsService.hasConnectedStaff(row.lessonId)) {
+        noStaffSince.delete(row.id);
+        continue;
+      }
+      const since = noStaffSince.get(row.id);
+      if (since === undefined) {
+        noStaffSince.set(row.id, now);
+        continue;
+      }
+      if (now - since < RECORDING_NO_STAFF_STOP_MS) continue;
+      await stopRecordingRow(row);
+      noStaffSince.delete(row.id);
+      stopped += 1;
+      logEvent("recording_auto_stopped", {
+        lessonId: row.lessonId,
+        recordingId: row.id,
+        startedBy: row.startedBy,
+        noStaffMs: now - since,
+      });
+    } catch (err) {
+      logTaskFailure("recordings.auto_stop", err, { recordingId: row.id, lessonId: row.lessonId });
+    }
+  }
+  return stopped;
+}
+
+let autoStopTimer: ReturnType<typeof setInterval> | null = null;
+
+export function startRecordingAutoStopSweep(): void {
+  if (autoStopTimer) return;
+  const sweep = () => runRecordingAutoStopOnce().catch((err: unknown) => logTaskFailure("recordings.auto_stop_sweep", err));
+  autoStopTimer = setInterval(() => void sweep(), AUTO_STOP_INTERVAL_MS);
+  autoStopTimer.unref?.();
+}
+
+export function stopRecordingAutoStopSweep(): void {
+  if (autoStopTimer) {
+    clearInterval(autoStopTimer);
+    autoStopTimer = null;
+  }
+  noStaffSince.clear();
 }
 
 // --- Сверка зависших записей с egress — тот же приём, раз в 2 минуты:

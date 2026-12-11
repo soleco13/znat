@@ -170,6 +170,19 @@ export async function countConnected(lessonId: string): Promise<number> {
   return n;
 }
 
+/**
+ * На связи ли кто-то, кто может остановить запись: персонал (учитель урока,
+ * админ — в том числе невидимка) или соведущий. Права на сам урок здесь не
+ * проверяются: персонал попадает в урок только через проверку доступа.
+ */
+export async function hasConnectedStaff(lessonId: string): Promise<boolean> {
+  const all = await listParticipants(lessonId);
+  for (const entry of all.values()) {
+    if (entry.connected && (entry.kind === "staff" || entry.cohost === true)) return true;
+  }
+  return false;
+}
+
 function grantsKey(lessonId: string): string {
   return `room:${lessonId}:grants`;
 }

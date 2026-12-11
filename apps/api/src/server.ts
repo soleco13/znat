@@ -47,6 +47,7 @@ import { admitClientEvent } from "./modules/telemetry/service.js";
 import {
   startRawRecordingBackground,
   startRecordingReconcileSweep,
+  startRecordingAutoStopSweep,
   startRecordingRetentionSweep,
   stopRawRecordingBackground,
   stopRecordingRetentionSweep,
@@ -267,6 +268,7 @@ async function main() {
   startDeckReconcileSweep();
   startRecordingRetentionSweep();
   startRecordingReconcileSweep();
+  startRecordingAutoStopSweep();
   // Экспериментальная запись (docs/experimental-recording.md): журнал и
   // сверка — только если метод включён (RAW_RECORDER_SECRET), иначе no-op.
   startRawRecordingBackground();

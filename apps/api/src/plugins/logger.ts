@@ -210,6 +210,7 @@ export type LogEventName =
   | "process_uncaught_exception"
   // Экспериментальная запись (docs/experimental-recording.md).
   | "recording_mode_changed"
+  | "recording_auto_stopped"
   | "raw_recording_requested"
   | "raw_recording_stop_requested"
   | "raw_recording_claimed"

@@ -17,6 +17,7 @@ const { repoMock, egressMock, lessonsMock, roomsMock, storageMock, schoolSetting
   roomsMock: {
     broadcastToLesson: vi.fn(),
     countConnectedParticipants: vi.fn(),
+    hasConnectedStaff: vi.fn(),
   },
   egressMock: {
     startRoomRecording: vi.fn(),
@@ -476,5 +477,50 @@ describe("runRecordingReconcileOnce — сверка зависших запис
     expect(checked).toBe(1);
     // egress о записи не знает, а у нас она всё ещё «идёт» — прерванная.
     expect(repoMock.updateRecording).toHaveBeenCalledWith("rec-b", expect.objectContaining({ status: "aborted" }));
+  });
+});
+
+describe("runRecordingAutoStopOnce — запись без учителя/админа на связи", () => {
+  const T0 = Date.parse("2026-12-12T10:00:00Z");
+  beforeEach(() => {
+    service.stopRecordingAutoStopSweep(); // сбросить отсчёт между кейсами
+    repoMock.listAllActiveRecordings.mockResolvedValue([row({ id: "auto-1" })]);
+    egressMock.stopRecording.mockResolvedValue("processing");
+    repoMock.updateRecording.mockImplementation(async (_id: string, patch: Record<string, unknown>) => row({ id: "auto-1", ...patch }));
+  });
+
+  it("персонал на связи — запись не трогаем", async () => {
+    roomsMock.hasConnectedStaff.mockResolvedValue(true);
+    await service.runRecordingAutoStopOnce(T0);
+    await expect(service.runRecordingAutoStopOnce(T0 + 10 * 60_000)).resolves.toBe(0);
+    expect(egressMock.stopRecording).not.toHaveBeenCalled();
+  });
+
+  it("персонала нет 3 минуты — запись останавливается, баннер снят", async () => {
+    roomsMock.hasConnectedStaff.mockResolvedValue(false);
+    await expect(service.runRecordingAutoStopOnce(T0)).resolves.toBe(0);
+    await expect(service.runRecordingAutoStopOnce(T0 + service.RECORDING_NO_STAFF_STOP_MS - 1)).resolves.toBe(0);
+    await expect(service.runRecordingAutoStopOnce(T0 + service.RECORDING_NO_STAFF_STOP_MS)).resolves.toBe(1);
+    expect(egressMock.stopRecording).toHaveBeenCalledWith("EG_1");
+    expect(repoMock.updateRecording).toHaveBeenCalledWith("auto-1", { status: "processing" });
+    expect(roomsMock.broadcastToLesson).toHaveBeenCalledWith(LESSON, { type: "recording_status", active: false });
+  });
+
+  it("учитель вернулся до 3 минут (обновил страницу) — отсчёт сброшен", async () => {
+    roomsMock.hasConnectedStaff.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValue(false);
+    await service.runRecordingAutoStopOnce(T0);
+    await service.runRecordingAutoStopOnce(T0 + 60_000);
+    await service.runRecordingAutoStopOnce(T0 + 2 * 60_000);
+    await expect(service.runRecordingAutoStopOnce(T0 + 4 * 60_000)).resolves.toBe(0);
+    expect(egressMock.stopRecording).not.toHaveBeenCalled();
+    await expect(service.runRecordingAutoStopOnce(T0 + 5 * 60_000)).resolves.toBe(1);
+  });
+
+  it("сбой egress — запись остаётся, следующий проход попробует снова", async () => {
+    roomsMock.hasConnectedStaff.mockResolvedValue(false);
+    egressMock.stopRecording.mockRejectedValueOnce(new Error("down"));
+    await service.runRecordingAutoStopOnce(T0);
+    await expect(service.runRecordingAutoStopOnce(T0 + service.RECORDING_NO_STAFF_STOP_MS)).resolves.toBe(0);
+    await expect(service.runRecordingAutoStopOnce(T0 + service.RECORDING_NO_STAFF_STOP_MS + 30_000)).resolves.toBe(1);
   });
 });

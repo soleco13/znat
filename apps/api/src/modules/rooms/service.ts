@@ -313,6 +313,11 @@ export async function countConnectedParticipants(lessonId: string): Promise<numb
   return presence.countConnected(lessonId);
 }
 
+/** Есть ли на связи учитель, админ или соведущий — для автоостановки записи. */
+export async function hasConnectedStaff(lessonId: string): Promise<boolean> {
+  return presence.hasConnectedStaff(lessonId);
+}
+
 /**
  * Сколько человек сейчас в каждом из перечисленных уроков (Э12 полировка —
  * список уроков в админке/учителя показывает присутствие, не только
