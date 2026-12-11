@@ -205,6 +205,7 @@ export type LogEventName =
   | "client_event"
   | "client_events_dropped"
   | "background_task_failed"
+  | "feedback_answered"
   | "process_unhandled_rejection"
   | "process_uncaught_exception"
   // Экспериментальная запись (docs/experimental-recording.md).

@@ -10,6 +10,7 @@ import { UserAvatar } from "@/shared/ui/avatar";
 import { markRoleOf } from "@/shared/ui/role-mark";
 import { SimpleTooltip, TooltipProvider } from "@/shared/ui/tooltip";
 import { BrandMark } from "@/shared/ui/brand-mark";
+import { FeedbackPromptMount } from "@/features/feedback/FeedbackPromptMount";
 
 /**
  * Каркас кабинета учителя (макет «ЛК учителя»). У админа и методиста —
@@ -172,6 +173,7 @@ export function TeacherShell({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
+      <FeedbackPromptMount />
     </TooltipProvider>
   );
 }

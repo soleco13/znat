@@ -146,6 +146,26 @@ export const emailVerificationTokens = pgTable(
  * Одноразовая ссылка сброса пароля («Забыли пароль?»). Как и у
  * подтверждения почты, хранится только хэш; живёт час.
  */
+/**
+ * Разовое окно «Как вам Матис?» (11.12.2026): строку заводит владелец для
+ * конкретного учителя; `answered_at` — окно больше не показывать. Ответ
+ * хранится здесь же и уходит письмом в поддержку.
+ */
+export const feedbackPrompts = pgTable("feedback_prompts", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  variant: text("variant").notNull(),
+  firstName: text("first_name").notNull(),
+  students: integer("students"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  shownAt: timestamp("shown_at", { withTimezone: true }),
+  answeredAt: timestamp("answered_at", { withTimezone: true }),
+  choice: text("choice"),
+  chips: jsonb("chips"),
+  comment: text("comment"),
+});
+
 export const passwordResetTokens = pgTable(
   "password_reset_tokens",
   {
