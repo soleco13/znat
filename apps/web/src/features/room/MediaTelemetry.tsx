@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useRoomContext } from "@livekit/components-react";
-import { ConnectionState, DisconnectReason, RoomEvent, Track, type LocalTrack, type Room } from "livekit-client";
+import { ConnectionState, DisconnectReason, ParticipantEvent, RoomEvent, Track, TrackEvent, type LocalTrack, type LocalTrackPublication, type Room } from "livekit-client";
 import { errorFields, track } from "../../shared/telemetry.js";
 import { currentPressure } from "./cpu-load-engine.js";
 import { receivePressure } from "./receive-pressure.js";
@@ -14,6 +14,47 @@ import { peerStats, statsEntries } from "./peer-stats.js";
  */
 export function MediaTelemetry({ lessonId }: { lessonId: string }) {
   const room = useRoomContext();
+
+  // Что на самом деле отдала камера: размер, пропорции, режим масштабирования,
+  // название. Урок 2026-12-11: у учителя картинка в Матисе была сплющена, а в
+  // Толке/Телемосте — нет; без этих полей не понять, какой режим выбрал браузер.
+  useEffect(() => {
+    const local = room.localParticipant;
+    const report = (t: LocalTrack) => {
+      const st = t.mediaStreamTrack?.getSettings();
+      if (!st) return;
+      const asked = t.mediaStreamTrack.getConstraints();
+      const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "object" && v && "ideal" in v && typeof v.ideal === "number" ? v.ideal : null);
+      track("media_camera", {
+        lessonId,
+        livekitRoom: room.name || null,
+        identity: local.identity || null,
+        width: st.width ?? null,
+        height: st.height ?? null,
+        aspect: st.aspectRatio ? Math.round(st.aspectRatio * 1000) / 1000 : null,
+        fps: st.frameRate ? Math.round(st.frameRate) : null,
+        resizeMode: (st as MediaTrackSettings & { resizeMode?: string }).resizeMode ?? null,
+        askedWidth: num(asked.width),
+        askedHeight: num(asked.height),
+        label: (t.mediaStreamTrack.label ?? "").slice(0, 80) || null,
+      });
+    };
+    const watched = new Map<LocalTrack, () => void>();
+    const watch = (t: LocalTrack | undefined) => {
+      if (!t || t.source !== Track.Source.Camera || watched.has(t)) return;
+      const onRestarted = () => report(t);
+      watched.set(t, onRestarted);
+      report(t);
+      t.on(TrackEvent.Restarted, onRestarted);
+    };
+    const onPublished = (pub: LocalTrackPublication) => watch(pub.track);
+    for (const pub of local.trackPublications.values()) watch(pub.track as LocalTrack | undefined);
+    local.on(ParticipantEvent.LocalTrackPublished, onPublished);
+    return () => {
+      local.off(ParticipantEvent.LocalTrackPublished, onPublished);
+      for (const [t, onRestarted] of watched) t.off(TrackEvent.Restarted, onRestarted);
+    };
+  }, [room, lessonId]);
 
   useEffect(() => {
     let attempt = 0;
