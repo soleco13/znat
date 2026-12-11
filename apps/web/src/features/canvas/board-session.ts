@@ -56,8 +56,26 @@ export function releaseBoardSession(key: string, keepAlive: boolean): void {
   session.dispose();
 }
 
+/**
+ * Масштаб и положение каждой страницы доски на время урока (только память
+ * вкладки). Доска пересоздаётся при каждом «Камеры ↔ Доска», и Excalidraw
+ * стартовал со 100 % и начала координат — учитель видел, что «зум слетел»
+ * после показа презентации (2026-12-11).
+ */
+export type BoardViewport = { scrollX: number; scrollY: number; zoom: number };
+const viewports = new Map<string, BoardViewport>();
+
+export function rememberViewport(lessonId: string, pageId: string, viewport: BoardViewport): void {
+  viewports.set(`${lessonId}|${pageId}`, viewport);
+}
+
+export function recalledViewport(lessonId: string, pageId: string): BoardViewport | undefined {
+  return viewports.get(`${lessonId}|${pageId}`);
+}
+
 /** Выход из урока — уничтожить все его доски. */
 export function disposeBoardSessions(lessonId: string): void {
+  for (const key of viewports.keys()) if (key.startsWith(`${lessonId}|`)) viewports.delete(key);
   for (const [key, session] of sessions) {
     if (!key.startsWith(`${lessonId}|`)) continue;
     sessions.delete(key);

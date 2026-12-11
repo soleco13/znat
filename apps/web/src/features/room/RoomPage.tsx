@@ -11,7 +11,6 @@ import {
 import { AudioPresets, ConnectionState, RoomEvent, Track, VideoPreset, VideoPresets, type LocalParticipant, type RoomOptions } from "livekit-client";
 import {
   ChevronUp,
-  Check,
   ClipboardList,
   Clock,
   Disc,
@@ -75,10 +74,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuPortal,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import { SimpleTooltip, TooltipProvider } from "@/shared/ui/tooltip";
@@ -293,16 +288,10 @@ const STATUS_TONE: Record<SocketStatusLike, string> = {
 };
 
 /** Э6.4, §5.3 ТЗ. */
-const LESSON_MODE_LABEL: Record<LessonMode, string> = {
-  lecture: "Лекция",
-  discussion: "Обсуждение",
-  assignment: "Работа над заданием",
-  spotlight: "У доски",
-};
-
 /** Связь доски с боковой панелью (см. пропсы `Board`). */
+type DeckRequest = { deckId: string; nonce: number; action: "show" | "remove" };
 type BoardPanelLink = {
-  deckRequest: { deckId: string; nonce: number } | null;
+  deckRequest: DeckRequest | null;
   onDeckRequestDone: () => void;
   onImportedDecksChange: (deckIds: string[]) => void;
 };
@@ -376,7 +365,9 @@ export function RoomPage() {
   const [sharedStage, setSharedStage] = useState<"people" | "board">("people");
   const toggleDrawer = (mode: DrawerMode) => setDrawer((cur) => (cur === mode ? null : mode));
   // Боковая панель ↔ доска: «показать презентацию» и какие уже на холсте.
-  const [deckRequest, setDeckRequest] = useState<{ deckId: string; nonce: number } | null>(null);
+  // Очередь: «убрать» могло прийти, пока доска закрыта, и не должно потеряться из-за следующего «показать».
+  const [deckRequests, setDeckRequests] = useState<DeckRequest[]>([]);
+  const deckNonce = useRef(0);
   const [decksOnBoard, setDecksOnBoard] = useState<ReadonlySet<string>>(new Set());
   const panelNotice = usePanelNotice();
 
@@ -1102,20 +1093,11 @@ export function RoomPage() {
     }).catch(() => showRoomError("Не удалось закрепить участника"));
   }
 
-  /** Э6.4, §5.3 ТЗ. */
-  async function changeLessonMode(mode: LessonMode) {
-    if (!lessonId) return;
-    await apiFetch(`/lessons/${lessonId}/mode`, {
-      method: "PATCH",
-      body: JSON.stringify({ mode }),
-    }).catch(() => showRoomError("Не удалось изменить режим урока"));
-  }
-
   /**
    * Э12 полировка — учитель переключает доску/плитки для всего класса разом.
-   * Как и `changeLessonMode`: не выставляем стейдж локально сразу, ждём
-   * своего же эхо `stage_changed` по WS — так self и остальные участники
-   * обновляются одинаково, без риска разойтись с сервером.
+   * Остальные участники получают эхо `stage_changed` по WS. Боковая панель
+   * сама выставляет вид у учителя сразу: из «Материала» эхо вид не
+   * перебивает, и переключатель «зависал» (2026-12-11).
    */
   async function changeLessonStage(stage: "people" | "board") {
     if (!lessonId) return;
@@ -1248,13 +1230,25 @@ export function RoomPage() {
 
   // ── Боковая панель (макет одобрен 2026-12-11) ───────────────────────
   const boardLink: BoardPanelLink = {
-    deckRequest,
-    onDeckRequestDone: () => setDeckRequest(null),
+    deckRequest: deckRequests[0] ?? null,
+    onDeckRequestDone: () => setDeckRequests((q) => q.slice(1)),
     onImportedDecksChange: (ids) => setDecksOnBoard(new Set(ids)),
   };
   const showDeck = (deckId: string) => {
-    setDeckRequest({ deckId, nonce: Date.now() });
-    if (stageView !== "board") void changeLessonStage("board");
+    setDeckRequests((q) => [...q, { deckId, nonce: ++deckNonce.current, action: "show" }]);
+    if (stageView !== "board") {
+      setStageView("board");
+      void changeLessonStage("board");
+    }
+  };
+  // Слайды убираем из документа доски: она сама применит, как только откроется (или сразу, если открыта).
+  const removeDeckFromBoard = (deckId: string) => {
+    setDeckRequests((q) => [...q, { deckId, nonce: ++deckNonce.current, action: "remove" }]);
+    setDecksOnBoard((s) => {
+      const next = new Set(s);
+      next.delete(deckId);
+      return next;
+    });
   };
   const studentsWithHands = raisedHands.filter((p) => !p.permissions.canSpeak);
 
@@ -1359,7 +1353,6 @@ export function RoomPage() {
           isTeacher={isTeacher}
           participants={participants}
           stageView={stageView}
-          lessonMode={lessonMode}
           decks={decks}
           deckStatuses={deckStatuses}
           decksOnBoard={decksOnBoard}
@@ -1367,15 +1360,16 @@ export function RoomPage() {
           recordingActive={recordingActive}
           onRecordingActiveChange={setRecordingActive}
           onStage={(stage) => {
+            // Вид меняем сразу: из «Материала» эхо `stage_changed` вид не
+            // перебивает (см. обработчик), и переключатель «зависал» (2026-12-11).
+            setStageView(stage);
             if (stage === "activity") {
-              setStageView("activity");
               if (sheet) setDrawer(null);
             } else if (isTeacher) void changeLessonStage(stage);
-            else setStageView(stage);
           }}
           onShowDeck={showDeck}
+          onRemoveDeckFromBoard={removeDeckFromBoard}
           onDecksChanged={refreshDecks}
-          onMode={(mode) => void changeLessonMode(mode)}
           onDrawAll={(v) => void toggleDrawForAll(v)}
           onNotice={panelNotice.show}
           onError={showRoomError}
@@ -1488,29 +1482,6 @@ export function RoomPage() {
   );
 
   // ── Меню ──────────────────────────────────────────────────────────────
-  const lessonModeSub = (
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger className={MENU_ITEM}>
-        <SlidersHorizontal aria-hidden />
-        Режим урока
-      </DropdownMenuSubTrigger>
-      <DropdownMenuPortal>
-        <DropdownMenuSubContent className="w-56 rounded-lg p-1.5 shadow-lg">
-          {Object.entries(LESSON_MODE_LABEL).map(([value, label]) => (
-            <DropdownMenuItem
-              key={value}
-              className={MENU_ITEM}
-              onSelect={() => changeLessonMode(value as LessonMode)}
-            >
-              <Check className={cn(lessonMode === value ? "opacity-100" : "opacity-0")} aria-hidden />
-              {label}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuSubContent>
-      </DropdownMenuPortal>
-    </DropdownMenuSub>
-  );
-
   const recordingItem = (
     <DropdownMenuItem className={MENU_ITEM} onSelect={openRecording}>
       <Disc aria-hidden />
@@ -1532,7 +1503,6 @@ export function RoomPage() {
           Заглушить всех
         </DropdownMenuItem>
       ) : null}
-      {lessonModeSub}
       <DropdownMenuItem className={MENU_ITEM} onSelect={() => toggleDrawForAll(true)}>
         <PenLine aria-hidden />
         Разрешить рисовать всем
@@ -1961,9 +1931,6 @@ export function RoomPage() {
             <span className="inline-flex h-8 shrink-0 items-center gap-[7px] text-[12.5px] font-semibold tabular-nums text-text-2">
               <Clock className="size-3.5" aria-hidden />
               <ElapsedClock since={sessionStartedAt} />
-            </span>
-            <span className="truncate text-[12.5px] text-text-2">
-              Режим: {LESSON_MODE_LABEL[lessonMode].toLowerCase()}
             </span>
           </div>
           <Button

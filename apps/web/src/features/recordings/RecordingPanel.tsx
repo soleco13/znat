@@ -57,9 +57,8 @@ export function RecordingPanel({
   const [busyMode, setBusyMode] = useState<"normal" | "test" | null>(null);
   // «Остановить» появляется на месте «Начать запись»: повторный клик сразу
   // после старта останавливал запись за секунду (2026-10-12, дважды) — Egress
-  // при этом прерывается без файла. Первые секунды кнопка неактивна.
+  // при этом прерывается без файла. Остановка в первые секунды ждёт конца запуска.
   const [stopLockedUntil, setStopLockedUntil] = useState(0);
-  const [, forceTick] = useState(0);
 
   const disabledRef = useRef(false);
   disabledRef.current = disabled;
@@ -96,7 +95,6 @@ export function RecordingPanel({
     try {
       const rec = await startLessonRecording(lessonId, { test });
       setStopLockedUntil(Date.now() + STOP_LOCK_MS);
-      setTimeout(() => forceTick((n) => n + 1), STOP_LOCK_MS + 50);
       setActiveId(rec.id);
       setActiveSince(rec.startedAt);
       onActiveChange(true);
@@ -116,10 +114,15 @@ export function RecordingPanel({
   }
 
   async function handleStop() {
-    if (!activeId) return;
+    if (!activeId || busy) return;
     setBusy(true);
     setError(null);
     try {
+      // Сразу после старта запись ещё запускается — остановка в этот момент
+      // прерывала её без файла. Кнопка не блокируется (серая выглядела
+      // некликабельной, 2026-12-11): нажатие ждёт конца запуска.
+      const wait = stopLockedUntil - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       await stopLessonRecording(lessonId, activeId);
       onActiveChange(false);
       setActiveId(null);
@@ -131,7 +134,6 @@ export function RecordingPanel({
     }
   }
 
-  const stopLocked = Date.now() < stopLockedUntil;
   const past = recordings.filter((r) => r.id !== activeId);
 
   return (
@@ -168,8 +170,8 @@ export function RecordingPanel({
             <button
               type="button"
               onClick={() => void handleStop()}
-              disabled={busy || stopLocked}
-              className="h-10 shrink-0 rounded-full bg-card px-4 text-[13.5px] font-semibold text-destructive transition-colors hover:bg-destructive hover:text-white disabled:opacity-50 disabled:hover:bg-card disabled:hover:text-destructive"
+              disabled={busy}
+              className="h-10 shrink-0 rounded-full bg-destructive px-4 text-[13.5px] font-semibold text-white transition-colors hover:bg-destructive/90 active:scale-[.97] disabled:cursor-wait"
             >
               {busy ? "Останавливаем…" : "Остановить"}
             </button>

@@ -48,7 +48,7 @@ import { MobileToolRail, type RailTool } from "./MobileToolRail.js";
 import { SlideSearch } from "./SlideSearch.js";
 import { MediaLoader } from "@/shared/ui/media-loader";
 import { createCoalescingApi, paceUpstream, throttleWhen, useBoardLinkPoor } from "./board-link.js";
-import { acquireBoardSession, releaseBoardSession } from "./board-session.js";
+import { acquireBoardSession, recalledViewport, releaseBoardSession, rememberViewport } from "./board-session.js";
 import { undoManagerFor } from "./board-undo.js";
 import "@excalidraw/excalidraw/index.css";
 import "./Board.css";
@@ -153,6 +153,9 @@ function centerScrollFor(
     zoom: fitZoom,
   };
 }
+
+/** Ширина слайда в координатах доски — как `SLIDE_WORLD_WIDTH` в PageBackground.tsx. */
+const SLIDE_FIT_WIDTH = 1000;
 
 /** Диапазон зума самого Excalidraw — за его пределами `updateScene` молча не применится. */
 function clampZoom(value: number): number {
@@ -263,12 +266,12 @@ export function Board({
    */
   followUserId?: string;
   /**
-   * Боковая панель урока (2026-12-11): учитель нажал презентацию — показать
-   * её на доске. Не на холсте — импортировать слайды (как пункт меню доски),
-   * уже на холсте — перейти к её первому слайду. `nonce` — повторное нажатие
-   * той же презентации тоже срабатывает.
+   * Боковая панель урока (2026-12-11): `show` — показать презентацию на
+   * доске (не на холсте — импортировать слайды, как пункт меню доски; уже
+   * на холсте — перейти к её первому слайду); `remove` — убрать её слайды
+   * с доски. `nonce` — повторное нажатие той же презентации тоже срабатывает.
    */
-  deckRequest?: { deckId: string; nonce: number } | null;
+  deckRequest?: { deckId: string; nonce: number; action: "show" | "remove" } | null;
   onDeckRequestDone?: () => void;
   /** Какие презентации сейчас на холсте — для отметки «На доске» в панели. */
   onImportedDecksChange?: (deckIds: string[]) => void;
@@ -997,6 +1000,36 @@ export function Board({
     return () => awareness.off("change", applyFollowedViewport);
   }, [followUserId, excalidrawAPI, provider]);
 
+  // Масштаб и положение — свои у каждой страницы и переживают пересоздание
+  // доски (board-session.ts). Новый слайд без сохранённого вида — целиком в
+  // окне. Кто следует за чужим видом (ученик, запись), тот не запоминает.
+  useEffect(() => {
+    if (!excalidrawAPI || !excalidrawReady || !ydoc || !activePageId || followTeacher || followUserId) return;
+    const pageId = activePageId;
+    const saved = recalledViewport(lessonId, pageId);
+    const container = boardContainerRef.current;
+    const slide = ydoc.getMap<PageMeta>("pages").get(pageId)?.slide;
+    if (saved) {
+      excalidrawAPI.updateScene({
+        appState: { scrollX: saved.scrollX, scrollY: saved.scrollY, zoom: { value: saved.zoom as NormalizedZoomValue } },
+      });
+    } else if (slide && container && container.clientWidth > 0 && container.clientHeight > 0) {
+      const w = SLIDE_FIT_WIDTH;
+      const h = SLIDE_FIT_WIDTH * (slide.width > 0 ? slide.height / slide.width : 0.75);
+      const zoom = clampZoom(Math.min(container.clientWidth / w, container.clientHeight / h) * 0.92);
+      excalidrawAPI.updateScene({
+        appState: {
+          scrollX: (container.clientWidth / zoom - w) / 2,
+          scrollY: (container.clientHeight / zoom - h) / 2,
+          zoom: { value: zoom as NormalizedZoomValue },
+        },
+      });
+    }
+    return excalidrawAPI.onScrollChange((scrollX, scrollY, zoom) =>
+      rememberViewport(lessonId, pageId, { scrollX, scrollY, zoom: zoom.value }),
+    );
+  }, [excalidrawAPI, excalidrawReady, ydoc, activePageId, followTeacher, followUserId, lessonId]);
+
   function switchPage(pageId: string) {
     ydoc?.getMap("meta").set("activePageId", pageId);
   }
@@ -1144,6 +1177,12 @@ export function Board({
   useEffect(() => {
     if (!deckRequest || !ydoc || !boardSynced) return;
     if (handledDeckNonce.current === deckRequest.nonce) return;
+    if (deckRequest.action === "remove") {
+      handledDeckNonce.current = deckRequest.nonce;
+      removeDeckSlides(deckRequest.deckId);
+      onDeckRequestDone?.();
+      return;
+    }
     const pagesMap = ydoc.getMap<PageMeta>("pages");
     const existing = sortedPageEntries(pagesMap).find(([, m]) => m.slide?.deckId === deckRequest.deckId);
     if (existing) {
@@ -1154,10 +1193,14 @@ export function Board({
     }
     // Презентация только что готова, а её слайды ещё грузятся в список —
     // ждём следующего `decks`, а не теряем нажатие.
-    const deck = decks.find(
-      (d) => d.id === deckRequest.deckId && d.status === "ready" && (d.slides.length > 0 || (d.renderMode === "pdf" && !!d.pdfUrl)),
-    );
-    if (!deck) return;
+    const deck = decks.find((d) => d.id === deckRequest.deckId);
+    if (!deck) {
+      // Удалили, пока ждали, — запрос больше не нужен (иначе очередь встанет).
+      handledDeckNonce.current = deckRequest.nonce;
+      onDeckRequestDone?.();
+      return;
+    }
+    if (deck.status !== "ready" || (deck.slides.length === 0 && !(deck.renderMode === "pdf" && deck.pdfUrl))) return;
     handledDeckNonce.current = deckRequest.nonce;
     void importDeckSlides(deck).finally(() => onDeckRequestDone?.());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- срабатываем на новый запрос, синхронизацию и подгрузку слайдов

@@ -51,6 +51,7 @@ export function DeckPanel({
   statuses,
   onBoard,
   onShow,
+  onRemoveFromBoard,
   onChanged,
   onNotice,
 }: {
@@ -60,6 +61,8 @@ export function DeckPanel({
   /** Презентации, чьи слайды уже на доске. */
   onBoard: ReadonlySet<string>;
   onShow: (deckId: string) => void;
+  /** Убрать слайды презентации с доски, сама презентация остаётся в списке. */
+  onRemoveFromBoard: (deckId: string) => void;
   onChanged: () => void;
   onNotice: (text: string, undo?: () => void) => void;
 }) {
@@ -137,6 +140,8 @@ export function DeckPanel({
   }
 
   function remove(deckId: string) {
+    // Слайды удалённой презентации — сразу с доски: иначе она «удалена», а у класса на экране осталась.
+    if (onBoard.has(deckId)) onRemoveFromBoard(deckId);
     setHidden((prev) => new Set(prev).add(deckId));
     const timer = setTimeout(() => {
       pendingDeletes.current.delete(deckId);
@@ -154,7 +159,7 @@ export function DeckPanel({
         });
     }, DELETE_DELAY_MS);
     pendingDeletes.current.set(deckId, timer);
-    onNotice("Презентация удалена", () => {
+    onNotice(onBoard.has(deckId) ? "Презентация удалена и убрана с доски" : "Презентация удалена", () => {
       clearTimeout(timer);
       pendingDeletes.current.delete(deckId);
       setHidden((prev) => {
@@ -266,7 +271,7 @@ export function DeckPanel({
                   ? `Слайды · ${d.progress} из ${d.slideCount}`
                   : "Готовим слайды…"
                 : shown
-                  ? "Сейчас на доске"
+                  ? "На доске"
                   : `${d.slideCount} ${plural(d.slideCount, "слайд", "слайда", "слайдов")}`;
           return (
             <li key={d.deckId} className="sp-row flex items-center rounded-[18px] transition-colors hover:bg-surface-2">
@@ -298,6 +303,19 @@ export function DeckPanel({
                   </span>
                 </span>
               </button>
+              {shown ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRemoveFromBoard(d.deckId);
+                    onNotice("Презентация убрана с доски");
+                  }}
+                  aria-label={`Убрать с доски «${d.title}»`}
+                  className="mr-1 h-9 shrink-0 rounded-full px-3 text-[13px] font-semibold text-primary transition-colors hover:bg-primary-light"
+                >
+                  Убрать
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => remove(d.deckId)}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BookOpen, ChevronRight } from "lucide-react";
-import type { Deck, DeckProgressEvent, LessonMode, ParticipantSnapshot } from "@school/shared";
+import type { Deck, DeckProgressEvent, ParticipantSnapshot } from "@school/shared";
 
 import { cn } from "@/lib/utils";
 import { Switch } from "@/shared/ui/switch";
@@ -9,14 +9,6 @@ import { getActivityProgress, listLessonActivities, startActivityReview } from "
 import { getMaterial } from "../../materials/materials-api.js";
 import { RecordingPanel } from "../../recordings/RecordingPanel.js";
 import { MaterialLibraryDialog } from "../lazy-stage.js";
-
-/** Режимы урока — как их видит учитель: что произойдёт, а не термин. */
-const MODES: { mode: LessonMode; label: string; hint: string }[] = [
-  { mode: "lecture", label: "Лекция", hint: "говорит учитель" },
-  { mode: "discussion", label: "Обсуждение", hint: "видно всех" },
-  { mode: "spotlight", label: "У доски", hint: "учитель и ученик" },
-  { mode: "assignment", label: "Задание", hint: "класс решает" },
-];
 
 /** Как часто обновлять «Сдали X из N», пока вкладка открыта. */
 const PROGRESS_POLL_MS = 5000;
@@ -28,7 +20,6 @@ export type MaterialsPanelProps = {
   isTeacher: boolean;
   participants: ParticipantSnapshot[];
   stageView: Stage;
-  lessonMode: LessonMode;
   decks: Deck[];
   deckStatuses: Record<string, DeckProgressEvent>;
   decksOnBoard: ReadonlySet<string>;
@@ -37,8 +28,8 @@ export type MaterialsPanelProps = {
   onRecordingActiveChange: (active: boolean) => void;
   onStage: (stage: Stage) => void;
   onShowDeck: (deckId: string) => void;
+  onRemoveDeckFromBoard: (deckId: string) => void;
   onDecksChanged: () => void;
-  onMode: (mode: LessonMode) => void;
   onDrawAll: (canDraw: boolean) => void;
   onNotice: (text: string, undo?: () => void) => void;
   onError: (text: string) => void;
@@ -81,7 +72,6 @@ function TeacherMaterials({
   lessonId,
   participants,
   stageView,
-  lessonMode,
   decks,
   deckStatuses,
   decksOnBoard,
@@ -90,8 +80,8 @@ function TeacherMaterials({
   onRecordingActiveChange,
   onStage,
   onShowDeck,
+  onRemoveDeckFromBoard,
   onDecksChanged,
-  onMode,
   onDrawAll,
   onNotice,
   onError,
@@ -160,6 +150,7 @@ function TeacherMaterials({
         statuses={deckStatuses}
         onBoard={decksOnBoard}
         onShow={onShowDeck}
+        onRemoveFromBoard={onRemoveDeckFromBoard}
         onChanged={onDecksChanged}
         onNotice={onNotice}
       />
@@ -221,44 +212,18 @@ function TeacherMaterials({
         )}
       </section>
 
-      <section aria-labelledby="sp-mode" className="flex flex-col gap-2">
-        <h3 id="sp-mode" className="px-1 text-[13px] font-semibold text-text-2">
-          Режим урока
-        </h3>
-        <div role="radiogroup" aria-labelledby="sp-mode" className="grid grid-cols-2 gap-1.5">
-          {MODES.map((m) => {
-            const on = lessonMode === m.mode;
-            return (
-              <button
-                key={m.mode}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => onMode(m.mode)}
-                className={cn(
-                  "flex min-h-[60px] flex-col justify-center rounded-[18px] px-3.5 py-2 text-left transition-colors",
-                  on ? "bg-primary text-primary-foreground" : "bg-surface-2 text-foreground hover:bg-surface-3",
-                )}
-              >
-                <span className="text-[14px] font-semibold">{m.label}</span>
-                <span className={cn("text-[12.5px]", on ? "text-white/80" : "text-text-2")}>{m.hint}</span>
-              </button>
-            );
-          })}
-        </div>
-        <label className="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[18px] px-1">
-          <span className="min-w-0 flex-1 text-[14.5px] text-foreground">Ученики рисуют на доске</span>
-          <Switch
-            checked={drawAll}
-            disabled={students.length === 0}
-            onCheckedChange={(v) => {
-              onDrawAll(v);
-              onNotice(v ? "Все ученики могут рисовать" : "Рисовать может только учитель");
-            }}
-            aria-label="Ученики рисуют на доске"
-          />
-        </label>
-      </section>
+      <label className="-mt-3 flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[18px] px-1">
+        <span className="min-w-0 flex-1 text-[14.5px] text-foreground">Ученики рисуют на доске</span>
+        <Switch
+          checked={drawAll}
+          disabled={students.length === 0}
+          onCheckedChange={(v) => {
+            onDrawAll(v);
+            onNotice(v ? "Все ученики могут рисовать" : "Рисовать может только учитель");
+          }}
+          aria-label="Ученики рисуют на доске"
+        />
+      </label>
 
       <RecordingPanel lessonId={lessonId} recordingActive={recordingActive} onActiveChange={onRecordingActiveChange} />
 
