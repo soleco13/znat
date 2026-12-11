@@ -1287,10 +1287,9 @@ export function Board({
   const boardChrome = ydoc ? (
     <div
       className={cn(
-        "board-chrome pointer-events-none absolute right-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5",
-        // Лента слайдов теперь тоже сверху (см. ниже) — уступаем ей верхнюю
-        // строку, только когда она реально есть.
-        slidePages.length > 0 ? "top-16" : "top-3",
+        // Лента слайдов — над доской, а не поверх неё (2026-12-11), поэтому
+        // шапка всегда на своём месте.
+        "board-chrome pointer-events-none absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5",
       )}
     >
       {/* Страницы — компактная лента */}
@@ -1526,20 +1525,44 @@ export function Board({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {ydoc && isTeacher && slidePages.length > 0 && (
-        <SlideSearch
-          slides={slidePages.map(([pageId, meta], i) => ({
-            pageId,
-            slideNumber: i + 1,
-            ref: {
-              deckId: meta.slide!.deckId,
-              index: meta.slide!.index,
-              pdfUrl: meta.slide!.pdfUrl,
-            },
-          }))}
-          decks={decks}
-          onJump={switchPage}
-        />
+      {/* Лента слайдов — отдельной строкой над доской (2026-12-11). Раньше
+          она лежала поверх доски и закрывала шапку страниц и верхние
+          инструменты (учебник на 353 страницы — «всё перекрыто»). Слева —
+          поиск по слайдам (только учителю), справа — миниатюры. */}
+      {ydoc && slidePages.length > 0 && (
+        <div className="mb-2 flex shrink-0 items-start gap-2">
+          {isTeacher && (
+            <SlideSearch
+              className="max-w-[40%] shrink-0"
+              slides={slidePages.map(([pageId, meta], i) => ({
+                pageId,
+                slideNumber: i + 1,
+                ref: {
+                  deckId: meta.slide!.deckId,
+                  index: meta.slide!.index,
+                  pdfUrl: meta.slide!.pdfUrl,
+                },
+              }))}
+              decks={decks}
+              onJump={switchPage}
+            />
+          )}
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto rounded-lg bg-card p-1.5 shadow-sm">
+            {slidePages.map(([pageId, meta], i) => (
+              <button
+                key={pageId}
+                onClick={() => isTeacher && switchPage(pageId)}
+                disabled={!isTeacher}
+                title={`Слайд ${i + 1}`}
+                className={`shrink-0 overflow-hidden rounded border ${
+                  pageId === activePageId ? "border-primary ring-2 ring-primary/30" : "border-border"
+                } ${isTeacher ? "" : "cursor-default"}`}
+              >
+                <SlideThumb slide={meta.slide!} alt={`Слайд ${i + 1}`} />
+              </button>
+            ))}
+          </div>
+        </div>
       )}
       <div
         ref={boardContainerRef}
@@ -1606,29 +1629,6 @@ export function Board({
                   : `Объектов: ${pageElementCount} / ${PAGE_ELEMENT_LIMIT}`}
               </span>
             )}
-          </div>
-        )}
-        {/* Лента слайдов — сверху, а не снизу (запрос пользователя,
-            2026-09-24): снизу она соседствовала с панелью свойств фигуры
-            (`.App-menu__left`, тоже низ-центр) и уводила внимание от
-            только что открытого инструмента. Шапка доски (boardChrome)
-            подвинута ниже (`top-16` вместо `top-3`) РОВНО когда лента
-            слайдов есть — незачем сдвигать её всегда, когда слайдов нет. */}
-        {ydoc && slidePages.length > 0 && (
-          <div className="pointer-events-auto absolute inset-x-3 top-3 z-10 flex gap-1.5 overflow-x-auto rounded-lg bg-card p-1.5 shadow-sm">
-            {slidePages.map(([pageId, meta], i) => (
-              <button
-                key={pageId}
-                onClick={() => isTeacher && switchPage(pageId)}
-                disabled={!isTeacher}
-                title={`Слайд ${i + 1}`}
-                className={`shrink-0 overflow-hidden rounded border ${
-                  pageId === activePageId ? "border-primary ring-2 ring-primary/30" : "border-border"
-                } ${isTeacher ? "" : "cursor-default"}`}
-              >
-                <SlideThumb slide={meta.slide!} alt={`Слайд ${i + 1}`} />
-              </button>
-            ))}
           </div>
         )}
         <div ref={excalidrawWrapperRef} style={{ position: "absolute", inset: 0, zIndex: 1 }}>

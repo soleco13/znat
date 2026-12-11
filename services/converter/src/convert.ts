@@ -32,6 +32,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { ConvertJobData, ConvertJobResult, ConvertedSlide, SlideTextBox } from "./contract.js";
+import { CLAMD_CONFIG, clamdReady } from "./clamd.js";
 import { extractSpeakerNotes } from "./notes.js";
 import * as storage from "./storage.js";
 
@@ -64,11 +65,28 @@ function pngSize(buf: Buffer): { width: number; height: number } {
 }
 
 async function clamScan(filePath: string): Promise<void> {
+  const startedAt = Date.now();
+  if (clamdReady()) {
+    try {
+      await execFileAsync("clamdscan", [`--config-file=${CLAMD_CONFIG}`, "--no-summary", "--stdout", "--fdpass", filePath], {
+        timeout: CLAMSCAN_TIMEOUT_MS,
+      });
+      log("info", "clamscan clean", { filePath, via: "clamd", ms: Date.now() - startedAt });
+      return;
+    } catch (err) {
+      const e = err as { code?: number | string; stdout?: string };
+      if (e.code === 1) {
+        throw new Error(`Файл не прошёл антивирусную проверку: ${(e.stdout ?? "").trim()}`);
+      }
+      // Демон не ответил — проверяем старым путём, файл без проверки не пропускаем.
+      log("warn", "clamd не проверил файл — проверка через clamscan", { code: e.code });
+    }
+  }
   try {
     await execFileAsync("clamscan", ["--no-summary", "--stdout", filePath], {
       timeout: CLAMSCAN_TIMEOUT_MS,
     });
-    log("info", "clamscan clean", { filePath });
+    log("info", "clamscan clean", { filePath, via: "clamscan", ms: Date.now() - startedAt });
   } catch (err) {
     const e = err as { code?: number | string; stdout?: string };
     // clamscan: код 1 = найден вирус, код 2 = ошибка сканирования.

@@ -13,6 +13,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Worker } from "bullmq";
 import { CONVERT_QUEUE_NAME, type ConvertJobData } from "./contract.js";
+import { startClamd, stopClamd } from "./clamd.js";
 import { runConversion } from "./convert.js";
 
 const execFileAsync = promisify(execFile);
@@ -80,6 +81,8 @@ async function main(): Promise<void> {
 
   await checkBinaries();
   await assertNoInternet();
+  // Базу грузит в фоне: первые файлы, пока она грузится, проверит clamscan.
+  void startClamd(log);
 
   // connection объектом опций — BullMQ сам создаёт и закрывает соединения.
   const worker = new Worker<ConvertJobData>(
@@ -106,6 +109,7 @@ async function main(): Promise<void> {
   await new Promise<void>((resolve) => {
     const shutdown = (signal: string) => {
       log("info", "shutting down", { signal });
+      stopClamd();
       void worker.close().finally(resolve);
     };
     process.on("SIGTERM", () => shutdown("SIGTERM"));

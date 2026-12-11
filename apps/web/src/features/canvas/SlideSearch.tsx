@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Deck } from "@school/shared";
 import { getPdfPageTexts } from "./pdf.js";
+import { cn } from "@/lib/utils";
 
 /**
  * Э4.8, §3.5 ТЗ: «текстовый слой из pdftotext -bbox: поиск по презентации».
@@ -36,11 +37,14 @@ export function SlideSearch({
   slides,
   decks,
   onJump,
+  className,
 }: {
   /** Страницы-слайды сейчас на холсте, в порядке ленты миниатюр. */
   slides: Array<{ pageId: string; slideNumber: number; ref: SlideRef }>;
   decks: Deck[];
   onJump: (pageId: string) => void;
+  /** Классы корня; по умолчанию — отступ снизу. */
+  className?: string;
 }) {
   const [query, setQuery] = useState("");
   const [pdfTextCache, setPdfTextCache] = useState<Record<string, string>>({});
@@ -78,7 +82,7 @@ export function SlideSearch({
       : slides.filter((s) => slideText(s.ref, decks, pdfTextCache).toLocaleLowerCase("ru").includes(q));
 
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2">
+    <div className={cn("flex flex-wrap items-center gap-2", className ?? "mb-2")}>
       <input
         type="text"
         value={query}

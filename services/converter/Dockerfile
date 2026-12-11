@@ -56,6 +56,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libreoffice-writer \
       poppler-utils \
       clamav \
+      clamav-daemon \
       fonts-liberation2 \
       fonts-dejavu \
       fonts-noto-core \
