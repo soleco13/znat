@@ -298,6 +298,8 @@ export function Board({
   const isTeacher = teacher ?? (role === "teacher" || role === "admin");
   const [followTeacher, setFollowTeacher] = useState(false);
   const boardContainerRef = useRef<HTMLDivElement>(null);
+  /** Колонка миниатюр слайдов — прокрутить к текущему слайду. */
+  const slideRailRef = useRef<HTMLDivElement>(null);
   // Обёртка непосредственно вокруг <Excalidraw> — нужна `y-excalidraw` для
   // перехвата Ctrl+Z/Ctrl+Shift+Z (capture-слушатель keydown) и для поиска
   // кнопок «Undo»/«Redo» в тулбаре по `[aria-label]` (Э3.11).
@@ -320,6 +322,9 @@ export function Board({
   const [provider, setProvider] = useState<HocuspocusProvider | null>(null);
   const [pages, setPages] = useState<Array<[string, PageMeta]>>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
+  useEffect(() => {
+    slideRailRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [activePageId]);
   const ydoc = provider?.document ?? null;
 
   // Слабая связь у ЭТОГО участника — доска переходит в экономный режим
@@ -1525,48 +1530,9 @@ export function Board({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Лента слайдов — отдельной строкой над доской (2026-12-11). Раньше
-          она лежала поверх доски и закрывала шапку страниц и верхние
-          инструменты (учебник на 353 страницы — «всё перекрыто»). Слева —
-          поиск по слайдам (только учителю), справа — миниатюры. */}
-      {ydoc && slidePages.length > 0 && (
-        <div className="mb-2 flex shrink-0 items-start gap-2">
-          {isTeacher && (
-            <SlideSearch
-              className="max-w-[40%] shrink-0"
-              slides={slidePages.map(([pageId, meta], i) => ({
-                pageId,
-                slideNumber: i + 1,
-                ref: {
-                  deckId: meta.slide!.deckId,
-                  index: meta.slide!.index,
-                  pdfUrl: meta.slide!.pdfUrl,
-                },
-              }))}
-              decks={decks}
-              onJump={switchPage}
-            />
-          )}
-          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto rounded-lg bg-card p-1.5 shadow-sm">
-            {slidePages.map(([pageId, meta], i) => (
-              <button
-                key={pageId}
-                onClick={() => isTeacher && switchPage(pageId)}
-                disabled={!isTeacher}
-                title={`Слайд ${i + 1}`}
-                className={`shrink-0 overflow-hidden rounded border ${
-                  pageId === activePageId ? "border-primary ring-2 ring-primary/30" : "border-border"
-                } ${isTeacher ? "" : "cursor-default"}`}
-              >
-                <SlideThumb slide={meta.slide!} alt={`Слайд ${i + 1}`} />
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
       <div
         ref={boardContainerRef}
-        className="canvas-board relative min-h-0 flex-1"
+        className={cn("canvas-board relative min-h-0 flex-1", ydoc && slidePages.length > 0 && "has-slide-rail")}
         style={{ position: "relative" }}
         onDragOverCapture={handleDragOverCapture}
         onDropCapture={handleDropCapture}
@@ -1578,6 +1544,55 @@ export function Board({
           slide={activeMeta?.slide ?? null}
         />
         {!readOnlyChrome && boardChrome}
+        {/* Слайды — колонкой справа под шапкой доски (2026-12-11, по эскизу
+            владельца). Раньше лента лежала поверх доски сверху и закрывала
+            шапку страниц и инструменты. Холст Excalidraw ужат справа на
+            ширину колонки (`.has-slide-rail` в Board.css) — колонка ничего
+            не закрывает, рисовать под ней нельзя. Сверху — поиск по тексту
+            слайдов (только учителю). */}
+        {ydoc && slidePages.length > 0 && (
+          <div className="board-slide-rail pointer-events-auto absolute bottom-3 right-3 top-16 z-10 flex flex-col gap-1.5 rounded-xl border border-border bg-card p-1.5 shadow-sm">
+            {isTeacher && (
+              <SlideSearch
+                className="shrink-0"
+                slides={slidePages.map(([pageId, meta], i) => ({
+                  pageId,
+                  slideNumber: i + 1,
+                  ref: {
+                    deckId: meta.slide!.deckId,
+                    index: meta.slide!.index,
+                    pdfUrl: meta.slide!.pdfUrl,
+                  },
+                }))}
+                decks={decks}
+                onJump={switchPage}
+              />
+            )}
+            <div ref={slideRailRef} className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain pr-0.5">
+              {slidePages.map(([pageId, meta], i) => (
+                <button
+                  key={pageId}
+                  type="button"
+                  onClick={() => isTeacher && switchPage(pageId)}
+                  disabled={!isTeacher}
+                  data-active={pageId === activePageId || undefined}
+                  aria-current={pageId === activePageId ? "true" : undefined}
+                  title={`Слайд ${i + 1}`}
+                  className={cn(
+                    "relative shrink-0 overflow-hidden rounded-md border bg-white",
+                    pageId === activePageId ? "border-primary ring-2 ring-primary/30" : "border-border hover:border-primary/50",
+                    !isTeacher && "cursor-default",
+                  )}
+                >
+                  <SlideThumb slide={meta.slide!} alt={`Слайд ${i + 1}`} fill />
+                  <span className="absolute bottom-0.5 left-0.5 rounded bg-card/90 px-1 text-[11px] font-semibold tabular-nums text-foreground">
+                    {i + 1}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {!boardSynced || !excalidrawAPI ? (
           <MediaLoader label="Загружаем доску…" tone="light" size="lg" className="z-30" />
         ) : null}
@@ -1592,7 +1607,7 @@ export function Board({
           </div>
         )}
         {offscreenEdit && !readOnlyChrome && (
-          <div className="absolute inset-x-3 top-16 z-20 flex justify-center">
+          <div className="absolute left-3 right-[calc(var(--slide-rail-reserve,0px)+0.75rem)] top-16 z-20 flex justify-center">
             <button
               type="button"
               onClick={showAll}
@@ -1604,7 +1619,7 @@ export function Board({
           </div>
         )}
         {(importNote || uploadError || pageElementCount >= PAGE_ELEMENT_WARN_AT) && (
-          <div className="pointer-events-none absolute inset-x-3 top-16 z-10 flex flex-col items-center gap-1 text-center">
+          <div className="pointer-events-none absolute left-3 right-[calc(var(--slide-rail-reserve,0px)+0.75rem)] top-16 z-10 flex flex-col items-center gap-1 text-center">
             {importNote && (
               <span className="rounded-md bg-card px-2 py-1 text-xs text-muted-foreground shadow-sm">
                 {importNote}
@@ -1631,7 +1646,7 @@ export function Board({
             )}
           </div>
         )}
-        <div ref={excalidrawWrapperRef} style={{ position: "absolute", inset: 0, zIndex: 1 }}>
+        <div ref={excalidrawWrapperRef} style={{ position: "absolute", top: 0, left: 0, bottom: 0, right: "var(--slide-rail-reserve, 0px)", zIndex: 1 }}>
           {/* Э12.7 §6.5: y-excalidraw 2.0.12 в setupUndoRedo хардкодит
               querySelector('[aria-label="Undo"]') / "Redo" по родным кнопкам
               Excalidraw. С langCode="ru-RU" их подписи локализованы

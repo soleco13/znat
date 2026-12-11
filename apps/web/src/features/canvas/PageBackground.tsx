@@ -29,7 +29,8 @@ const PDF_SLIDE_RENDER_WIDTH_PX = 1600;
 const PDF_THUMB_RENDER_WIDTH_PX = 200;
 
 /** Миниатюра слайда для ленты (Э4.6): серверный JPEG либо pdf.js-рендер (Э4.7). */
-export function SlideThumb({ slide, alt }: { slide: SlidePageRef; alt: string }) {
+/** `fill` — по ширине колонки слайдов (лента справа на доске); иначе высота 64px. */
+export function SlideThumb({ slide, alt, fill = false }: { slide: SlidePageRef; alt: string; fill?: boolean }) {
   const [src, setSrc] = useState<string | undefined>(slide.thumbUrl);
 
   useEffect(() => {
@@ -47,8 +48,16 @@ export function SlideThumb({ slide, alt }: { slide: SlidePageRef; alt: string })
     };
   }, [slide.thumbUrl, slide.pdfUrl, slide.index]);
 
-  if (!src) return <div className="h-16 w-24 bg-surface-3" />;
-  return <img src={src} alt={alt} className="h-16 w-auto" draggable={false} />;
+  if (!src) return <div className={fill ? "aspect-[4/3] w-full bg-surface-3" : "h-16 w-24 bg-surface-3"} />;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      className={fill ? "block h-auto w-full" : "h-16 w-auto"}
+      draggable={false}
+    />
+  );
 }
 
 /**
@@ -206,7 +215,8 @@ export function PageBackground({
   const { backgroundImage } = patternFor(kind);
 
   return (
-    <div style={{ position: "absolute", inset: 0, zIndex: 0, overflow: "hidden", pointerEvents: "none" }}>
+    // Справа — место под колонку слайдов (`--slide-rail-reserve`, Board.css).
+    <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, right: "var(--slide-rail-reserve, 0px)", zIndex: 0, overflow: "hidden", pointerEvents: "none" }}>
       <div ref={patternRef} style={{ position: "absolute", inset: 0, backgroundImage }} />
       {kind === "image" && slide && slideSrc && (
         <img

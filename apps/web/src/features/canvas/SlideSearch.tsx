@@ -82,13 +82,14 @@ export function SlideSearch({
       : slides.filter((s) => slideText(s.ref, decks, pdfTextCache).toLocaleLowerCase("ru").includes(q));
 
   return (
-    <div className={cn("flex flex-wrap items-center gap-2", className ?? "mb-2")}>
+    <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       <input
-        type="text"
+        type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Поиск по слайдам…"
-        className="h-9 rounded-md border border-border bg-card px-3 text-sm outline-none focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15"
+        placeholder="Найти слайд"
+        aria-label="Поиск по тексту слайдов"
+        className="h-8 w-full min-w-0 rounded-md border border-border bg-card px-2 text-[13px] outline-none focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15"
       />
       {q.length >= 2 && (
         <span className="text-xs text-muted-foreground">
@@ -97,15 +98,23 @@ export function SlideSearch({
             : `${matches.length} ${plural(matches.length, "совпадение", "совпадения", "совпадений")}:`}
         </span>
       )}
-      {matches.map((m) => (
-        <button
-          key={m.pageId}
-          onClick={() => onJump(m.pageId)}
-          className="rounded-md border border-border bg-card px-2 py-1 text-xs font-medium transition-colors hover:bg-secondary"
-        >
-          Слайд {m.slideNumber}
-        </button>
-      ))}
+      {matches.length > 0 && (
+        // В учебнике на 350 страниц совпадений бывают десятки — свой скролл,
+        // чтобы не выдавить миниатюры из колонки.
+        <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+          {matches.map((m) => (
+            <button
+              key={m.pageId}
+              onClick={() => onJump(m.pageId)}
+              aria-label={`Слайд ${m.slideNumber}`}
+              title={`Слайд ${m.slideNumber}`}
+              className="rounded-md border border-border bg-card px-1.5 py-0.5 text-xs font-medium tabular-nums transition-colors hover:bg-secondary"
+            >
+              {m.slideNumber}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

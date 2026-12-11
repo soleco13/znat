@@ -402,3 +402,21 @@
 .canvas-board .excalidraw a[href*="youtube.com/@excalidraw"] {
   display: none !important;
 }
+
+/* Колонка слайдов справа (2026-12-11). Холст и фон страницы ужаты на её
+   ширину + отступы (right-3 = 12px, зазор 8px), поэтому она ничего не
+   закрывает. На узком экране колонка уже. */
+.canvas-board .board-slide-rail {
+  width: 136px;
+}
+.canvas-board.has-slide-rail {
+  --slide-rail-reserve: 156px;
+}
+@media (max-width: 640px) {
+  .canvas-board .board-slide-rail {
+    width: 84px;
+  }
+  .canvas-board.has-slide-rail {
+    --slide-rail-reserve: 104px;
+  }
+}
