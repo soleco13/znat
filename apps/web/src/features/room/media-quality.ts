@@ -16,8 +16,23 @@ const RESOLUTION_BASE: Record<MediaQualityPreset, VideoResolution> = {
   "1080p": VideoPresets.h1080.resolution,
 };
 
+/**
+ * Потолок качества (решение владельца 2026-12-12): камера не больше 720p и
+ * 24 кадр/с, демонстрация не чаще 24 кадр/с — даже если в настройках школы
+ * выбрано 1080p или 30 кадр/с. Выше на уроке разницы не видно, а канал и
+ * процессор (особенно у телефонов учеников) платят за неё заметно.
+ * Демонстрация остаётся до 1080p: на 720p мелкий текст документа нечитаем.
+ */
+const MAX_FPS = 24;
+const MAX_CAMERA_PRESET: MediaQualityPreset = "720p";
+
+function cappedFps(fps: Framerate): number {
+  return Math.min(fps, MAX_FPS);
+}
+
 export function toVideoResolution(preset: MediaQualityPreset, fps: Framerate): VideoResolution {
-  return { ...RESOLUTION_BASE[preset], frameRate: fps };
+  const base = preset === "1080p" ? RESOLUTION_BASE[MAX_CAMERA_PRESET] : RESOLUTION_BASE[preset];
+  return { ...base, frameRate: cappedFps(fps) };
 }
 
 /**
@@ -26,7 +41,7 @@ export function toVideoResolution(preset: MediaQualityPreset, fps: Framerate): V
  * в одном месте.
  */
 export function toVideoEncoding(fps: Framerate, bitrateKbps: number): { maxBitrate: number; maxFramerate: number } {
-  return { maxBitrate: bitrateKbps * 1000, maxFramerate: fps };
+  return { maxBitrate: bitrateKbps * 1000, maxFramerate: cappedFps(fps) };
 }
 
 /**
@@ -45,5 +60,5 @@ export function toScreenShareEncoding(
   bitrateKbps: number,
 ): VideoPreset {
   const { width, height } = RESOLUTION_BASE[preset];
-  return new VideoPreset(width, height, bitrateKbps * 1000, fps, "medium");
+  return new VideoPreset(width, height, bitrateKbps * 1000, cappedFps(fps), "medium");
 }

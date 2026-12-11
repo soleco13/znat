@@ -233,7 +233,14 @@ const TEACHER_VOICE_PRESET = { maxBitrate: 32_000 };
  * кадр). В сеть ученик всё равно отдаёт не больше 360p: потолок держит
  * `cpu-load-engine` (`STUDENT_CAMERA_CEILING`), уменьшая кадр кодировщиком.
  */
-const STUDENT_CAPTURE_RESOLUTION = VideoPresets.h720.resolution;
+/*
+ * 20 кадр/с — уже при захвате: iPhone (Safari 18) не соблюдает потолок
+ * частоты в кодировщике (`maxFramerate` 20 у `h360`) и отдавал 30 кадр/с —
+ * на мобильном канале 70–150 кбит/с это втрое меньше бит на кадр, каша
+ * вместо лица (урок 2026-12-12, ученик 1). Задаётся при открытии камеры,
+ * а не `applyConstraints` посреди урока (на iPhone тот ломал ориентацию).
+ */
+const STUDENT_CAPTURE_RESOLUTION = { ...VideoPresets.h720.resolution, frameRate: 20 };
 
 /** Камера на слабом процессоре: 360p, 15 кадр/с — дальше её ведёт `cpu-load-engine`. */
 const WEAK_CAMERA_RESOLUTION = { ...VideoPresets.h360.resolution, frameRate: 15 };

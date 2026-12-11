@@ -77,7 +77,7 @@ async function getStreamWithFallback(constraints: { audio: string | null | false
   // в RoomPage): превью не должно выглядеть иначе, чем потом видят другие.
   const build = (id: string | null | false, useId: boolean, video = false): MediaTrackConstraints | boolean => {
     if (id === false) return false;
-    const base: MediaTrackConstraints = video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : {};
+    const base: MediaTrackConstraints = video ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 20 } } : {};
     if (useId && id) return { ...base, deviceId: { exact: id } };
     return video ? base : true;
   };
