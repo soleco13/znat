@@ -67,6 +67,11 @@ export async function filesRoutes(app: FastifyInstance) {
         }
         return reply.header("X-Accel-Redirect", proxyPath).status(200).send();
       }
+      // Файла может уже не быть (удалённая презентация, слайды которой ещё
+      // на доске): без проверки поток падал с ENOENT и ответ был 500.
+      if (!(await storageService.statFile(storageKey))) {
+        throw new AppError(404, "not_found", "Файл не найден");
+      }
       const stream = await storageService.openFile(storageKey);
       const contentType = CONTENT_TYPES[path.extname(storageKey).toLowerCase()];
       if (contentType) reply.header("Content-Type", contentType);

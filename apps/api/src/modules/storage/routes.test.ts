@@ -7,6 +7,7 @@ vi.mock("./service.js", () => ({
   verifyFileSignature: () => true,
   getProxyFilePath: (key: string) => `/${key}`,
   openFile: async () => Readable.from([Buffer.from("IMAGE-BYTES")]),
+  statFile: async (key: string) => (key.includes("gone") ? null : { sizeBytes: 11 }),
 }));
 
 const { filesRoutes } = await import("./routes.js");
@@ -33,5 +34,10 @@ describe("GET /files/* — отдача через Caddy или напрямую
     expect(res.headers["x-accel-redirect"]).toBeUndefined();
     expect(res.body).toBe("IMAGE-BYTES");
     expect(res.headers["content-type"]).toBe("image/webp");
+  });
+
+  it("напрямую, а файла уже нет — 404, а не 500", async () => {
+    const res = await (await app()).inject({ method: "GET", url: "/files/school%2Fgone.pdf?exp=9999999999&sig=s" });
+    expect(res.statusCode).toBe(404);
   });
 });
