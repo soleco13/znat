@@ -75,7 +75,8 @@ async function assertNoInternet(): Promise<void> {
 async function main(): Promise<void> {
   const redisUrl = process.env.REDIS_URL ?? "redis://redis:6379";
   const storageRoot = process.env.STORAGE_ROOT ?? "/data/assets";
-  log("info", "converter starting", { redisUrl, storageRoot, node: process.version });
+  // Пароль из адреса Redis в журнал не пишем (до 2026-12-11 он попадал в docker logs).
+  log("info", "converter starting", { redisUrl: redisUrl.replace(/\/\/([^:@/]*):[^@/]*@/, "//$1:***@"), storageRoot, node: process.version });
 
   await checkBinaries();
   await assertNoInternet();
