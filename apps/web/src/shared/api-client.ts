@@ -161,6 +161,60 @@ function humanMessage(status: number, code: string, message: string): string {
   return message;
 }
 
+/**
+ * Загрузка файла с прогрессом отправки (полоса «Загрузка» у презентаций).
+ * `fetch` не отдаёт прогресс отправки тела — поэтому XHR; авторизация,
+ * обновление токена на 401 и разбор ошибок — как у `apiFetch`.
+ */
+export function apiUpload<T>(
+  path: string,
+  form: FormData,
+  { onProgress, signal }: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+  _retry = true,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}${path}`);
+    xhr.withCredentials = true;
+    const accessToken = guestMode ? null : useAuthStore.getState().accessToken;
+    correlationHeaders(new Headers()).forEach((value, key) => xhr.setRequestHeader(key, value));
+    if (accessToken) xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress?.(e.loaded / e.total);
+    };
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    xhr.onabort = () => reject(new DOMException("Загрузка отменена", "AbortError"));
+    xhr.onerror = () => reject(new ApiError(0, "network_error", "Нет связи с сервером — проверьте интернет"));
+    xhr.onload = () => {
+      signal?.removeEventListener("abort", onAbort);
+      if (xhr.status === 401 && _retry && !guestMode) {
+        void refreshAccessToken().then((ok) =>
+          ok
+            ? apiUpload<T>(path, form, { onProgress, signal }, false).then(resolve, reject)
+            : reject(new ApiError(401, "unauthorized", "Сессия истекла — войдите снова")),
+        );
+        return;
+      }
+      type Body = { error?: string; message?: string };
+      const body = ((): Body | null => {
+        try {
+          return xhr.responseText ? (JSON.parse(xhr.responseText) as Body) : null;
+        } catch {
+          return null;
+        }
+      })();
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const code = body?.error ?? "unknown_error";
+        reject(new ApiError(xhr.status, code, humanMessage(xhr.status, code, body?.message ?? xhr.statusText)));
+        return;
+      }
+      resolve(body as T);
+    };
+    xhr.send(form);
+  });
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},

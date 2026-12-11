@@ -23,16 +23,16 @@ import { MediaLoader } from "@/shared/ui/media-loader";
  */
 
 const BOARD = "src/features/canvas/Board.tsx";
-const ACTIVITY_PANEL = "src/features/materials/LessonActivityPanel.tsx";
+const LIBRARY_DIALOG = "src/features/materials/MaterialLibraryDialog.tsx";
 const ACTIVITY_STAGE = "src/features/room/ActivityStage.tsx";
 
 async function loadBoard() {
   await warmChunk(BOARD);
   return import("../canvas/Board.js");
 }
-async function loadActivityPanel() {
-  await warmChunk(ACTIVITY_PANEL);
-  return import("../materials/LessonActivityPanel.js");
+async function loadLibraryDialog() {
+  await warmChunk(LIBRARY_DIALOG);
+  return import("../materials/MaterialLibraryDialog.js");
 }
 async function loadActivityStage() {
   await warmChunk(ACTIVITY_STAGE);
@@ -40,7 +40,7 @@ async function loadActivityStage() {
 }
 
 const LazyBoard = lazyNamed(loadBoard, "Board");
-const LazyActivityPanel = lazyNamed(loadActivityPanel, "LessonActivityPanel");
+const LazyLibraryDialog = lazyNamed(loadLibraryDialog, "MaterialLibraryDialog");
 const LazyActivityStage = lazyNamed(loadActivityStage, "ActivityStage");
 
 /**
@@ -48,7 +48,7 @@ const LazyActivityStage = lazyNamed(loadActivityStage, "ActivityStage");
  * здесь `import()` сломал бы кусок до перезагрузки страницы.
  */
 export function prefetchLessonStage(): void {
-  for (const module of [BOARD, ACTIVITY_STAGE, ACTIVITY_PANEL]) void warmChunk(module);
+  for (const module of [BOARD, ACTIVITY_STAGE, LIBRARY_DIALOG]) void warmChunk(module);
 }
 
 function StageFallback({ label }: { label: string }) {
@@ -60,7 +60,7 @@ function StageFallback({ label }: { label: string }) {
 }
 
 type BoardProps = ComponentProps<typeof import("../canvas/Board.js").Board>;
-type ActivityPanelProps = ComponentProps<typeof import("../materials/LessonActivityPanel.js").LessonActivityPanel>;
+type LibraryDialogProps = ComponentProps<typeof import("../materials/MaterialLibraryDialog.js").MaterialLibraryDialog>;
 type ActivityStageProps = ComponentProps<typeof import("./ActivityStage.js").ActivityStage>;
 
 export function Board(props: BoardProps) {
@@ -73,11 +73,13 @@ export function Board(props: BoardProps) {
   );
 }
 
-export function LessonActivityPanel(props: ActivityPanelProps) {
+/** Окно библиотеки: грузится при первом открытии, до этого — ничего (диалог вне потока). */
+export function MaterialLibraryDialog(props: LibraryDialogProps) {
+  if (!props.open) return null;
   return (
     <ErrorBoundary>
-      <Suspense fallback={<StageFallback label="Загружаем задания…" />}>
-        <LazyActivityPanel {...props} />
+      <Suspense fallback={null}>
+        <LazyLibraryDialog {...props} />
       </Suspense>
     </ErrorBoundary>
   );

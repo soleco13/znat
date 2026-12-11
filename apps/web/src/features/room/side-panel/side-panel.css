@@ -1,0 +1,25 @@
+/* Боковая панель урока (2026-12-11): анимации в духе кабинета учителя
+   (account.css) — свои копии, чтобы урок не тянул стили кабинета. */
+@keyframes sp-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sp-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes sp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.sp-fade { animation: sp-fade 0.25s both cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sp-rise { animation: sp-rise 0.35s both cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sp-pulse { animation: sp-pulse 1.2s infinite; }
+
+/* Корзина у строки — только при наведении/фокусе и не занимает места до этого:
+   иначе обычные названия обрезались многоточием (проверка макета 2026-12-11).
+   На сенсорных экранах наведения нет — там она видна всегда. */
+.sp-row-action { width: 0; margin-right: 0; opacity: 0; overflow: hidden; transition: opacity 0.15s; }
+.sp-row:focus-within .sp-row-action { width: 36px; margin-right: 8px; opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .sp-row:hover .sp-row-action { width: 36px; margin-right: 8px; opacity: 1; }
+}
+@media (hover: none) {
+  .sp-row-action { width: 36px; margin-right: 8px; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-fade, .sp-rise, .sp-pulse { animation: none; }
+}

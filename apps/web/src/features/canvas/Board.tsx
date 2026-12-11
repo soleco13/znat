@@ -222,6 +222,9 @@ export function Board({
   teacher,
   keepAlive = false,
   invisible = false,
+  deckRequest = null,
+  onDeckRequestDone,
+  onImportedDecksChange,
 }: {
   lessonId: string;
   canDraw: boolean;
@@ -259,6 +262,16 @@ export function Board({
    * ученика) не передаётся — там матчинг по роли, как и был.
    */
   followUserId?: string;
+  /**
+   * Боковая панель урока (2026-12-11): учитель нажал презентацию — показать
+   * её на доске. Не на холсте — импортировать слайды (как пункт меню доски),
+   * уже на холсте — перейти к её первому слайду. `nonce` — повторное нажатие
+   * той же презентации тоже срабатывает.
+   */
+  deckRequest?: { deckId: string; nonce: number } | null;
+  onDeckRequestDone?: () => void;
+  /** Какие презентации сейчас на холсте — для отметки «На доске» в панели. */
+  onImportedDecksChange?: (deckIds: string[]) => void;
 }) {
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawImperativeAPI | null>(null);
   /**
@@ -1124,6 +1137,40 @@ export function Board({
       }
     });
   }
+
+  // Запрос из боковой панели — после первой синхронизации (иначе холст ещё
+  // пуст и проверка «уже на холсте» ошиблась бы, задвоив слайды).
+  const handledDeckNonce = useRef<number | null>(null);
+  useEffect(() => {
+    if (!deckRequest || !ydoc || !boardSynced) return;
+    if (handledDeckNonce.current === deckRequest.nonce) return;
+    const pagesMap = ydoc.getMap<PageMeta>("pages");
+    const existing = sortedPageEntries(pagesMap).find(([, m]) => m.slide?.deckId === deckRequest.deckId);
+    if (existing) {
+      handledDeckNonce.current = deckRequest.nonce;
+      ydoc.getMap("meta").set("activePageId", existing[0]);
+      onDeckRequestDone?.();
+      return;
+    }
+    // Презентация только что готова, а её слайды ещё грузятся в список —
+    // ждём следующего `decks`, а не теряем нажатие.
+    const deck = decks.find(
+      (d) => d.id === deckRequest.deckId && d.status === "ready" && (d.slides.length > 0 || (d.renderMode === "pdf" && !!d.pdfUrl)),
+    );
+    if (!deck) return;
+    handledDeckNonce.current = deckRequest.nonce;
+    void importDeckSlides(deck).finally(() => onDeckRequestDone?.());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- срабатываем на новый запрос, синхронизацию и подгрузку слайдов
+  }, [deckRequest, ydoc, boardSynced, decks]);
+
+  const importedDeckKey = [...new Set(pages.map(([, m]) => m.slide?.deckId).filter((v): v is string => !!v))]
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (!boardSynced) return;
+    onImportedDecksChange?.(importedDeckKey ? importedDeckKey.split(",") : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- сообщаем только смену набора
+  }, [importedDeckKey, boardSynced]);
 
   /**
    * Э3.10, §3.3 ТЗ: «drag&drop, вставка из буфера, с камеры телефона».

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, Circle, Download, Disc } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import type { RecordingStatus, RecordingWithDownload } from "@school/shared";
 
 import { cn } from "@/lib/utils";
@@ -14,9 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog";
-import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Card } from "@/shared/ui/card";
 import { formatBytes, formatDate, formatDuration } from "./format.js";
 import {
   getLessonRecordings,
@@ -34,16 +32,6 @@ const STATUS_LABEL: Record<RecordingStatus, string> = {
   deleted: "удалена по сроку хранения",
 };
 
-const STATUS_VARIANT: Record<RecordingStatus, "blue" | "green" | "yellow" | "red" | "gray"> = {
-  starting: "yellow",
-  recording: "red",
-  processing: "yellow",
-  ready: "green",
-  failed: "red",
-  aborted: "gray",
-  deleted: "gray",
-};
-
 /** Сколько после старта нельзя нажать «Остановить» (защита от двойного клика). */
 const STOP_LOCK_MS = 5000;
 
@@ -58,6 +46,7 @@ export function RecordingPanel({
 }) {
   const [recordings, setRecordings] = useState<RecordingWithDownload[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeSince, setActiveSince] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -81,6 +70,7 @@ export function RecordingPanel({
       const res = await getLessonRecordings(lessonId);
       setRecordings(res.recordings);
       setActiveId(res.active?.id ?? null);
+      setActiveSince(res.active?.startedAt ?? null);
       setExperimentalAvailable(res.experimentalAvailable === true);
       onActiveChange(res.active != null);
     } catch (e) {
@@ -108,6 +98,7 @@ export function RecordingPanel({
       setStopLockedUntil(Date.now() + STOP_LOCK_MS);
       setTimeout(() => forceTick((n) => n + 1), STOP_LOCK_MS + 50);
       setActiveId(rec.id);
+      setActiveSince(rec.startedAt);
       onActiveChange(true);
       setConfirming(false);
     } catch (e) {
@@ -140,78 +131,96 @@ export function RecordingPanel({
     }
   }
 
+  const stopLocked = Date.now() < stopLockedUntil;
+  const past = recordings.filter((r) => r.id !== activeId);
+
   return (
-    <Card className="p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="ds-label flex items-center gap-2">
-          <Disc className="size-3.5" aria-hidden /> Запись урока
-          {recordingActive ? (
-            <Badge variant="red">
-              <Circle className="size-2 fill-current" aria-hidden /> идёт
-            </Badge>
-          ) : null}
-        </h2>
-        <Button variant="ghost" size="sm" onClick={() => setExpanded((v) => !v)}>
-          Записи ({recordings.length})
-          <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} aria-hidden />
-        </Button>
-      </div>
-
-      <div className="mt-3">
-        {disabled ? (
-          <p className="text-sm text-muted-foreground">
-            Запись урока пока недоступна — сервис записи не подключён.
-          </p>
-        ) : recordingActive ? (
-          <Button
-            key="stop"
-            variant="destructive"
-            size="sm"
-            onClick={handleStop}
-            loading={busy}
-            disabled={Date.now() < stopLockedUntil}
-          >
-            {busy ? "Останавливаем…" : Date.now() < stopLockedUntil ? "Запись запускается…" : "Остановить запись"}
-          </Button>
-        ) : (
-          <Button key="start" variant="outline" size="sm" onClick={() => setConfirming(true)}>
-            <Circle className="fill-destructive text-destructive" aria-hidden />
-            Начать запись
-          </Button>
-        )}
-      </div>
-
-      {error ? <p className="mt-2 text-sm font-medium text-destructive">{error}</p> : null}
-
-      {expanded ? (
-        <ul className="mt-3 flex flex-col gap-1.5">
-          {recordings.length === 0 ? (
-            <li className="text-sm text-muted-foreground">Записей ещё нет</li>
-          ) : null}
-          {recordings.map((r) => (
-            <li
-              key={r.id}
-              className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2 text-sm"
-            >
-              <span className="min-w-0 text-muted-foreground">
-                <span className="text-foreground">{formatDate(r.startedAt)}</span>{" "}
-                <Badge variant={STATUS_VARIANT[r.status]}>{STATUS_LABEL[r.status]}</Badge>{" "}
-                {r.method === "experimental" ? <Badge variant="blue">эксперимент</Badge> : null}{" "}
-                · {formatDuration(r.durationSec)} · {formatBytes(r.sizeBytes)}
-                {r.expiresAt ? (
-                  <span className="text-text-3"> · хранится до {formatDate(r.expiresAt)}</span>
+    <section aria-labelledby="sp-recording" className="flex flex-col gap-2">
+      <h3 id="sp-recording" className="px-1 text-[13px] font-semibold text-text-2">
+        Запись урока
+      </h3>
+      {disabled ? (
+        <p className="px-1 text-[13px] text-text-3">Запись пока недоступна — сервис записи не подключён</p>
+      ) : (
+        <div
+          className={cn(
+            "flex min-h-[60px] items-center gap-3 rounded-[20px] py-2 pl-4 pr-2",
+            recordingActive ? "bg-destructive/[.07]" : "bg-surface-2",
+          )}
+        >
+          {recordingActive ? <span className="sp-pulse size-2.5 shrink-0 rounded-full bg-destructive" aria-hidden /> : null}
+          <span className="min-w-0 flex-1 whitespace-nowrap text-[14.5px] font-semibold text-foreground">
+            {recordingActive ? (
+              <>
+                Идёт запись
+                {activeSince ? (
+                  <span className="font-normal tabular-nums text-text-2">
+                    {" · "}
+                    <Elapsed since={activeSince} />
+                  </span>
                 ) : null}
+              </>
+            ) : (
+              "Записывать урок"
+            )}
+          </span>
+          {recordingActive ? (
+            <button
+              type="button"
+              onClick={() => void handleStop()}
+              disabled={busy || stopLocked}
+              className="h-10 shrink-0 rounded-full bg-card px-4 text-[13.5px] font-semibold text-destructive transition-colors hover:bg-destructive hover:text-white disabled:opacity-50 disabled:hover:bg-card disabled:hover:text-destructive"
+            >
+              {busy ? "Останавливаем…" : "Остановить"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              className="h-10 shrink-0 rounded-full bg-card px-4 text-[13.5px] font-semibold text-foreground transition-colors hover:bg-border"
+            >
+              Начать
+            </button>
+          )}
+        </div>
+      )}
+      {error ? <p className="px-1 text-[13px] font-medium text-destructive">{error}</p> : null}
+
+      {past.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="flex h-9 items-center gap-1 self-start rounded-full px-1 text-[13px] font-semibold text-text-2 transition-colors hover:text-foreground"
+        >
+          Записи этого урока · {past.length}
+          <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} aria-hidden />
+        </button>
+      ) : null}
+      {expanded && past.length > 0 ? (
+        <ul className="sp-fade flex flex-col gap-1">
+          {past.map((r) => (
+            <li key={r.id} className="flex min-h-[52px] items-center gap-3 rounded-[16px] px-3 hover:bg-surface-2">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-[14px] font-semibold text-foreground">
+                  {formatDate(r.startedAt)}
+                  {r.method === "experimental" ? <span className="font-normal text-text-3"> · эксперимент</span> : null}
+                </span>
+                <span className="text-[12.5px] text-text-2">
+                  {r.status === "ready" ? `${formatDuration(r.durationSec)} · ${formatBytes(r.sizeBytes)}` : STATUS_LABEL[r.status]}
+                </span>
               </span>
               {r.url ? (
-                <Button asChild variant="outline" size="sm" className="shrink-0">
-                  <a href={r.url} target="_blank" rel="noreferrer">
-                    <Download aria-hidden />
-                    Скачать
-                  </a>
-                </Button>
-              ) : (
-                <span className="text-text-3">—</span>
-              )}
+                <a
+                  href={r.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Скачать запись от ${formatDate(r.startedAt)}`}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-primary transition-colors hover:bg-primary-light"
+                >
+                  <Download className="size-4" aria-hidden />
+                </a>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -256,6 +265,19 @@ export function RecordingPanel({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </section>
   );
+}
+
+function Elapsed({ since }: { since: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const sec = Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 1000));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const ss = String(sec % 60).padStart(2, "0");
+  return <>{h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`}</>;
 }

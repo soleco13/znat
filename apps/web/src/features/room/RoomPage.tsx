@@ -8,12 +8,10 @@ import {
   useRoomContext,
   useTracks,
 } from "@livekit/components-react";
-import { AudioPresets, ConnectionQuality, ConnectionState, RoomEvent, Track, VideoPreset, VideoPresets, type LocalParticipant, type RoomOptions } from "livekit-client";
+import { AudioPresets, ConnectionState, RoomEvent, Track, VideoPreset, VideoPresets, type LocalParticipant, type RoomOptions } from "livekit-client";
 import {
   ChevronUp,
-  ArrowLeft,
   Check,
-  ChevronRight,
   ClipboardList,
   Clock,
   Disc,
@@ -31,17 +29,11 @@ import {
   Minimize,
   MoreHorizontal,
   PenLine,
-  Pin,
-  Presentation,
-  Search,
-  Send,
   Settings,
-  SignalLow,
   SlidersHorizontal,
   Users,
   WifiOff,
   EyeOff,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import type {
@@ -72,21 +64,11 @@ import {
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog";
 import { useGuestSessionStore } from "@/features/guest/guest-session-store";
-import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Input } from "@/shared/ui/input";
-import { ScrollArea } from "@/shared/ui/scroll-area";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/shared/ui/empty";
 import { StatusScreen } from "@/shared/ui/status-screen";
 import { notify, useNoticeOffset } from "@/shared/ui/notify";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
 import { Sheet, SheetContent, SheetTitle } from "@/shared/ui/sheet";
 import {
   DropdownMenu,
@@ -99,13 +81,13 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
-import { UserAvatar } from "@/shared/ui/avatar";
-import { markRoleOf, participantColorKey } from "@/shared/ui/role-mark";
 import { SimpleTooltip, TooltipProvider } from "@/shared/ui/tooltip";
-import { DeckPanel } from "../decks/DeckPanel.js";
 import { listLessonActivities } from "../materials/activity-api.js";
-import { ActivityStage, Board, LessonActivityPanel, prefetchLessonStage } from "./lazy-stage.js";
-import { RecordingPanel } from "../recordings/RecordingPanel.js";
+import { ActivityStage, Board, prefetchLessonStage } from "./lazy-stage.js";
+import { PanelNotice, PanelShell, usePanelNotice } from "./side-panel/PanelShell.js";
+import { LivePeoplePanel, PeoplePanel, type PeoplePanelProps } from "./side-panel/PeoplePanel.js";
+import { ChatPanel } from "./side-panel/ChatPanel.js";
+import { MaterialsPanel } from "./side-panel/MaterialsPanel.js";
 import { playRecordingSound } from "./recording-sound.js";
 import { playParticipantSound } from "./participant-sound.js";
 import { SelfCameraButton } from "./CameraControls.js";
@@ -113,7 +95,7 @@ import { toScreenShareEncoding, toVideoEncoding, toVideoResolution } from "./med
 import { DeviceCheckScreen, type DeviceCheckResult } from "./DeviceCheckScreen.js";
 import { readDeviceCheckHandoff } from "./device-check-handoff.js";
 import { DeviceSettingsModal } from "./DeviceSettingsModal.js";
-import { formatClock, participantsCount } from "./format.js";
+import { participantsCount } from "./format.js";
 import { ScreenShareAutoPip, type ScreenShareAutoPipHandle } from "./ScreenShareAutoPip.js";
 import { FLOATING_SHADOW, RoomControlButton, type RoomControlVariant } from "./RoomControlButton.js";
 import { useRoomIdentity } from "./use-room-identity.js";
@@ -124,7 +106,6 @@ import { KnockRequests } from "./KnockRequests.js";
 import { MicPrewarm, SelfMicButton, setOwnMicrophone } from "./MicControls.js";
 import { LocalDeviceRecovery } from "./local-device-recovery.js";
 import { MicSync } from "./MicSync.js";
-import { Switch } from "@/shared/ui/switch";
 import { detectDeviceProfile, deviceProfileNow, type DeviceProfile } from "./device-profile.js";
 import { disposeBoardSessions } from "../canvas/board-session.js";
 import { ParticipantMenu } from "./ParticipantMenu.js";
@@ -319,17 +300,12 @@ const LESSON_MODE_LABEL: Record<LessonMode, string> = {
   spotlight: "У доски",
 };
 
-const ROLE_LABEL: Record<string, string> = {
-  teacher: "учитель",
-  admin: "админ",
-  methodist: "методист",
+/** Связь доски с боковой панелью (см. пропсы `Board`). */
+type BoardPanelLink = {
+  deckRequest: { deckId: string; nonce: number } | null;
+  onDeckRequestDone: () => void;
+  onImportedDecksChange: (deckIds: string[]) => void;
 };
-
-const DRAWER_TABS: { key: DrawerMode; label: string }[] = [
-  { key: "people", label: "Участники" },
-  { key: "chat", label: "Чат" },
-  { key: "tools", label: "Материалы" },
-];
 
 const MENU_CONTENT = "w-[280px] rounded-lg p-1.5 shadow-lg";
 const MENU_ITEM = "h-9 gap-2.5 rounded-md px-2.5 text-sm [&>svg]:text-muted-foreground";
@@ -398,14 +374,11 @@ export function RoomPage() {
   // Э12 полировка: авторитетное «людям/доска» с сервера — держим отдельно от
   // `stageView`, чтобы закрытие задания знало, куда вернуться (не всегда «people»).
   const [sharedStage, setSharedStage] = useState<"people" | "board">("people");
-  const [activeTool, setActiveTool] = useState<null | "deck" | "activity" | "recording" | "class">(
-    null,
-  );
   const toggleDrawer = (mode: DrawerMode) => setDrawer((cur) => (cur === mode ? null : mode));
-
-  useEffect(() => {
-    if (drawer !== "tools") setActiveTool(null);
-  }, [drawer]);
+  // Боковая панель ↔ доска: «показать презентацию» и какие уже на холсте.
+  const [deckRequest, setDeckRequest] = useState<{ deckId: string; nonce: number } | null>(null);
+  const [decksOnBoard, setDecksOnBoard] = useState<ReadonlySet<string>>(new Set());
+  const panelNotice = usePanelNotice();
 
   const [participants, setParticipants] = useState<ParticipantSnapshot[]>([]);
   const [lessonMode, setLessonMode] = useState<LessonMode>("lecture");
@@ -415,7 +388,6 @@ export function RoomPage() {
   /** Свои сообщения в пути; `failed` — не ушло, ждёт «Повторить» или «Удалить». */
   const [chatPending, setChatPending] = useState<{ id: string; body: string; failed?: boolean }[]>([]);
   const [chatSeen, setChatSeen] = useState(0);
-  const [peopleQuery, setPeopleQuery] = useState("");
   const [deckStatuses, setDeckStatuses] = useState<Record<string, DeckProgressEvent>>({});
   const [decks, setDecks] = useState<Deck[]>([]);
   const [activeActivityId, setActiveActivityId] = useState<string | null>(null);
@@ -1205,10 +1177,7 @@ export function RoomPage() {
   }
 
   const openSettings = () => setSettingsOpen(true);
-  const openRecording = () => {
-    setDrawer("tools");
-    setActiveTool("recording");
-  };
+  const openRecording = () => setDrawer("tools");
 
   // Короткий разрыв канала урока у ученика не убирает его из шапки, сетки и
   // списка — см. `usePresenceGrace`.
@@ -1258,22 +1227,6 @@ export function RoomPage() {
     clientMediaSettings?.screenShareEnabled !== false &&
     canShareScreenHere();
 
-  // ── Панель «Участники» ────────────────────────────────────────────────
-  const peopleListProps: PeopleListProps = {
-    participants: presence.participants,
-    reconnectingIds: presence.reconnectingIds,
-    selfId,
-    isTeacher,
-    isAdmin,
-    hasMedia: media !== null,
-    query: peopleQuery,
-    onTogglePermission: togglePermission,
-    onMute: muteParticipant,
-    onTogglePin: togglePin,
-    onRemove: setRemoveTarget,
-    onSetCohost: setCohost,
-  };
-
   // Кнопка «⋯» на плитке камеры: громкость — всем для чужих плиток,
   // управление — учителю, права учителя — админу (`ParticipantMenu`).
   const tileMenu = (p: ParticipantSnapshot) =>
@@ -1293,429 +1246,142 @@ export function RoomPage() {
       />
     );
 
-  const peoplePanel = (sheet: boolean) => (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className={cn("flex shrink-0 flex-col gap-2 border-b border-border py-2.5", sheet ? "px-4" : "px-3")}>
-        <label className="relative block">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-3"
-            aria-hidden
-          />
-          <Input
-            value={peopleQuery}
-            onChange={(e) => setPeopleQuery(e.target.value)}
-            placeholder="Найти участника"
-            aria-label="Найти участника"
-            className="h-9 pl-9 text-sm"
-          />
-        </label>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-text-3">
-            В уроке · {connectedCount}
-          </span>
-          {isTeacher && media ? (
-            <button
-              type="button"
-              onClick={muteAll}
-              className="h-7 rounded-full border border-border bg-card px-2.5 text-[12.5px] font-semibold text-text-2 transition-colors hover:bg-surface-2"
-            >
-              Заглушить всех
-            </button>
-          ) : null}
-        </div>
-      </div>
-      <ScrollArea className="min-h-0 flex-1">
-        {isTeacher && raisedHands.length > 0 ? (
-          <HandsQueue
-            hands={raisedHands}
-            onGiveWord={(id) => void togglePermission(id, "canSpeak", true)}
-            onLower={(id) => void lowerHands(id)}
-            onLowerAll={() => void lowerHands()}
-          />
-        ) : null}
-        {media ? <LivePeopleList {...peopleListProps} /> : <PeopleList {...peopleListProps} />}
-      </ScrollArea>
-    </div>
-  );
+  // ── Боковая панель (макет одобрен 2026-12-11) ───────────────────────
+  const boardLink: BoardPanelLink = {
+    deckRequest,
+    onDeckRequestDone: () => setDeckRequest(null),
+    onImportedDecksChange: (ids) => setDecksOnBoard(new Set(ids)),
+  };
+  const showDeck = (deckId: string) => {
+    setDeckRequest({ deckId, nonce: Date.now() });
+    if (stageView !== "board") void changeLessonStage("board");
+  };
+  const studentsWithHands = raisedHands.filter((p) => !p.permissions.canSpeak);
 
-  // ── Панель «Чат» ──────────────────────────────────────────────────────
-  const chatPanel = (sheet: boolean) => (
-    <div className="flex h-full min-h-0 flex-col">
-      {isTeacher ? (
-        <label
-          className={cn(
-            "flex shrink-0 cursor-pointer items-center gap-2.5 border-b border-border py-2.5 text-[13.5px] text-text-2",
-            sheet ? "px-4" : "px-3",
-          )}
-        >
-          <span className="min-w-0 flex-1">Ученики могут писать</span>
-          <Switch checked={!chatLocked} onCheckedChange={() => void toggleChatLocked()} aria-label="Ученики могут писать в чат" />
-        </label>
-      ) : null}
-      {chat.length === 0 && chatPending.length === 0 ? (
-        <Empty className="min-h-0 px-7 py-8 md:px-7 md:py-8">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <MessageSquare aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle className="text-[15px] font-semibold">Сообщений пока нет</EmptyTitle>
-            <EmptyDescription className="text-[13px]">
-              Напишите вопрос — его увидит весь класс. Учитель отвечает, не прерывая объяснение.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <ScrollArea className="min-h-0 flex-1">
-          <div className={cn("flex flex-col gap-3 py-3.5", sheet ? "px-4" : "px-3")}>
-            {chat.map((m, i) => {
-              const prev = chat[i - 1];
-              const continued = prev !== undefined && prev.authorName === m.authorName && prev.userId === m.userId;
-              return (
-                <div key={m.id} className={cn("flex flex-col gap-[3px]", continued && "-mt-2")}>
-                  {continued ? null : (
-                    <span className="flex items-baseline gap-2">
-                      <span className="truncate text-[13px] font-semibold text-foreground">{m.authorName}</span>
-                      <span className="shrink-0 text-[11.5px] text-text-3">{formatClock(m.createdAt)}</span>
-                    </span>
-                  )}
-                  <span
-                    className={cn(
-                      "self-start whitespace-pre-wrap break-words bg-surface-2 text-sm text-foreground [text-wrap:pretty]",
-                      sheet ? "rounded-xl px-[11px] py-[9px]" : "rounded-[10px] px-2.5 py-2",
-                    )}
-                  >
-                    {m.body}
-                  </span>
-                </div>
-              );
-            })}
-            {chatPending.map((m) => (
-              <div key={m.id} className="flex flex-col items-start gap-[3px]">
-                <span
-                  className={cn(
-                    "whitespace-pre-wrap break-words bg-surface-2 text-sm text-foreground [text-wrap:pretty]",
-                    m.failed ? "ring-1 ring-inset ring-destructive/40" : "opacity-60",
-                    sheet ? "rounded-xl px-[11px] py-[9px]" : "rounded-[10px] px-2.5 py-2",
-                  )}
-                >
-                  {m.body}
-                </span>
-                {m.failed ? (
-                  <span className="flex items-center gap-2 text-[11.5px]">
-                    <span className="text-destructive">Не отправлено</span>
-                    <button
-                      type="button"
-                      onClick={() => void deliverChat(m.id, m.body)}
-                      className="font-semibold text-primary hover:underline"
-                    >
-                      Повторить
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setChatPending((prev) => prev.filter((x) => x.id !== m.id))}
-                      className="text-text-3 hover:text-foreground hover:underline"
-                    >
-                      Удалить
-                    </button>
-                  </span>
-                ) : (
-                  <span className="text-[11.5px] text-text-3">Отправляется…</span>
-                )}
-              </div>
-            ))}
-            <div ref={chatEndRef} />
-          </div>
-        </ScrollArea>
-      )}
-      {chatLocked && !isTeacher ? (
-        <p
-          role="status"
-          className={cn(
-            "flex shrink-0 items-center gap-2 border-t border-border text-[13.5px] text-text-2",
-            sheet ? "px-4 pb-[max(22px,env(safe-area-inset-bottom))] pt-3" : "p-3",
-          )}
-        >
-          <MessageSquareOff className="size-4 shrink-0 text-text-3" aria-hidden />
-          Учитель закрыл чат — сообщения можно только читать
-        </p>
-      ) : (
-      <form
-        onSubmit={sendChat}
-        className={cn(
-          "flex shrink-0 gap-2 border-t border-border",
-          sheet ? "px-4 pb-[max(22px,env(safe-area-inset-bottom))] pt-3" : "p-2.5",
-        )}
-      >
-        <Input
-          value={chatDraft}
-          onChange={(e) => setChatDraft(e.target.value)}
-          placeholder="Сообщение классу…"
-          aria-label="Сообщение классу"
-          maxLength={2000}
-          className={cn("text-sm", sheet ? "h-11 rounded-xl" : "h-[38px]")}
-        />
-        <Button
-          type="submit"
-          size="icon"
-          className={cn("shrink-0", sheet ? "size-11 rounded-xl" : "size-[38px] rounded-[10px]")}
-          aria-label="Отправить"
-        >
-          <Send aria-hidden />
-        </Button>
-      </form>
-      )}
-    </div>
-  );
+  const peopleProps: PeoplePanelProps = {
+    participants: presence.participants,
+    reconnectingIds: presence.reconnectingIds,
+    selfId,
+    isTeacher,
+    isAdmin,
+    hasMedia: media !== null,
+    onTogglePermission: (id, key, value) => void togglePermission(id, key, value),
+    onMute: (id) => void muteParticipant(id),
+    onTogglePin: (id, pinned) => void togglePin(id, pinned),
+    onRemove: setRemoveTarget,
+    onSetCohost: (id, cohost) => void setCohost(id, cohost),
+    onLowerHand: (id) => void lowerHands(id),
+    onNotice: (text) => panelNotice.show(text),
+  };
 
-  // ── Панель «Материалы» ────────────────────────────────────────────────
-  // «Доска» — переключатель стейджа для ВСЕГО урока, поэтому только учителю;
-  // ученику из строк ниже доступно только задание.
-  const toolRows: {
-    key: "board" | "deck" | "activity" | "recording" | "class";
-    icon: LucideIcon;
-    label: string;
-    hint?: ReactNode;
-    show: boolean;
-    onClick: () => void;
-    on?: boolean;
-  }[] = [
-    {
-      key: "board",
-      icon: PenLine,
-      label: "Доска",
-      hint: stageView === "board" ? "открыта для класса" : "рисование и слайды",
-      show: isTeacher,
-      onClick: toggleBoard,
-      on: stageView === "board",
-    },
-    {
-      key: "deck",
-      icon: Presentation,
-      label: "Презентация",
-      hint: decks.length > 0 ? `${decks.length} загружено` : "загрузить .pptx / .pdf",
-      show: Boolean(lessonId && isTeacher),
-      onClick: () => setActiveTool("deck"),
-    },
-    {
-      key: "activity",
-      icon: ClipboardList,
-      label: isTeacher ? "Задание классу" : "Задание",
-      hint: activeActivityId
-        ? stageView === "activity"
-          ? "на экране"
-          : "открыть на экране"
-        : isTeacher
-          ? "выдать и проверить"
-          : "выполнить задание урока",
-      show: Boolean(lessonId),
-      onClick: () => {
-        if (activeActivityId && !isTeacher) {
-          setStageView("activity");
-          setDrawer(null);
-        } else {
-          setActiveTool("activity");
-        }
-      },
-      on: Boolean(activeActivityId) && stageView === "activity",
-    },
-    {
-      key: "recording",
-      icon: Disc,
-      label: "Запись урока",
-      hint: recordingActive ? (
-        <>
-          идёт запись · <ElapsedClock since={sessionStartedAt} />
-        </>
-      ) : (
-        "начать запись"
-      ),
-      show: Boolean(lessonId && isTeacher),
-      onClick: () => setActiveTool("recording"),
-      on: recordingActive,
-    },
-    {
-      key: "class",
-      icon: SlidersHorizontal,
-      label: "Управление классом",
-      hint: "режим урока, микрофоны, рисование",
-      show: isTeacher,
-      onClick: () => setActiveTool("class"),
-    },
-  ];
+  const panelMenu =
+    !isTeacher
+      ? []
+      : drawer === "people"
+        ? [
+            ...(media ? [{ label: "Заглушить всех", onSelect: () => { void muteAll(); panelNotice.show("Микрофоны выключены у всех"); } }] : []),
+            ...(raisedHands.length > 0 ? [{ label: "Опустить все руки", onSelect: () => void lowerHands() }] : []),
+          ]
+        : drawer === "chat"
+          ? [
+              {
+                label: chatLocked ? "Разрешить ученикам писать" : "Запретить ученикам писать",
+                onSelect: () => {
+                  void toggleChatLocked();
+                  panelNotice.show(chatLocked ? "Ученики снова могут писать" : "Ученики только читают чат");
+                },
+              },
+            ]
+          : [];
 
-  const toolBody =
-    activeTool === "deck" && lessonId ? (
-      <DeckPanel
-        lessonId={lessonId}
-        isTeacher={isTeacher}
-        decks={decks}
-        statuses={deckStatuses}
-        onChanged={refreshDecks}
-      />
-    ) : activeTool === "activity" && lessonId ? (
-      <LessonActivityPanel
-        lessonId={lessonId}
-        isTeacher={isTeacher}
-        activeActivityId={activeActivityId}
-        onShowOnStage={
-          activeActivityId
-            ? () => {
-                setStageView("activity");
-                setDrawer(null);
-              }
-            : undefined
-        }
-      />
-    ) : activeTool === "recording" && lessonId ? (
-      <RecordingPanel
-        lessonId={lessonId}
-        recordingActive={recordingActive}
-        onActiveChange={setRecordingActive}
-      />
-    ) : activeTool === "class" ? (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-semibold text-text-2">Режим урока</span>
-          <Select value={lessonMode} onValueChange={(v) => changeLessonMode(v as LessonMode)}>
-            <SelectTrigger className="h-10 text-sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(LESSON_MODE_LABEL).map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {media ? (
-          <Button variant="secondary" size="sm" onClick={muteAll}>
-            Заглушить всех
-          </Button>
-        ) : null}
-        <div className="flex gap-1.5">
-          <Button variant="secondary" size="sm" className="flex-1" onClick={() => toggleDrawForAll(true)}>
-            Рисовать всем
-          </Button>
-          <Button variant="secondary" size="sm" className="flex-1" onClick={() => toggleDrawForAll(false)}>
-            Запретить
-          </Button>
-        </div>
-      </div>
-    ) : null;
-
-  const activeToolLabel = toolRows.find((r) => r.key === activeTool)?.label ?? "";
-
-  const toolsPanel = activeTool ? (
-    <div className="flex h-full min-h-0 flex-col">
-      <button
-        type="button"
-        onClick={() => setActiveTool(null)}
-        className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2.5 text-sm font-semibold text-foreground transition-colors hover:bg-surface-2"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        {activeToolLabel}
-      </button>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="p-3">{toolBody}</div>
-      </ScrollArea>
-    </div>
-  ) : (
-    <ScrollArea className="h-full">
-      <div className="flex flex-col gap-1 p-2.5">
-        {toolRows
-          .filter((r) => r.show)
-          .map(({ key, icon: Icon, label, hint, onClick, on }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={onClick}
-              className="flex items-center gap-3 rounded-lg px-2.5 py-[11px] text-left transition-colors hover:bg-surface-2"
-            >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground">
-                <Icon className="size-[18px]" aria-hidden />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-foreground">{label}</span>
-                {hint ? <span className="block truncate text-xs text-muted-foreground">{hint}</span> : null}
-              </span>
-              {on ? (
-                <Badge variant="green" className="shrink-0">
-                  вкл
-                </Badge>
-              ) : (
-                <ChevronRight className="size-4 shrink-0 text-text-3" aria-hidden />
-              )}
-            </button>
-          ))}
-      </div>
-    </ScrollArea>
+  const noticeNode = (
+    <PanelNotice
+      notice={panelNotice.notice}
+      onUndo={() => {
+        panelNotice.notice?.undo?.();
+        panelNotice.clear();
+      }}
+    />
   );
 
   const drawerBody = (sheet: boolean, handle = sheet) => (
-    <div className="flex h-full min-h-0 flex-col">
-      {sheet ? (
-        <>
-          {handle ? (
-            <div className="flex shrink-0 justify-center pb-1 pt-2.5" aria-hidden>
-              <span className="h-1 w-[38px] rounded-full bg-border" />
-            </div>
-          ) : null}
-          <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 pb-2.5 pt-1.5">
-            <SheetTitle className="min-w-0 truncate text-base font-bold">
-              {DRAWER_TABS.find((t) => t.key === drawer)?.label ?? ""}
+    <PanelShell
+      tabs={[
+        { key: "people", label: "Участники", badge: isTeacher && studentsWithHands.length > 0 ? studentsWithHands.length : undefined },
+        { key: "chat", label: "Чат", badge: unreadChat },
+        { key: "tools", label: "Материалы" },
+      ]}
+      active={drawer ?? "people"}
+      onPick={(tab) => {
+        // Уведомление — о действии на прошлой вкладке; на новой оно сбивает с толку.
+        if (tab !== drawer) panelNotice.clear();
+        setDrawer(tab);
+      }}
+      menu={panelMenu}
+      notice={drawer !== "chat" && panelNotice.notice ? <div className="shrink-0 px-3 pb-3">{noticeNode}</div> : null}
+      header={
+        sheet ? (
+          <>
+            {handle ? (
+              <div className="flex shrink-0 justify-center pb-0.5 pt-2.5" aria-hidden>
+                <span className="h-1 w-[38px] rounded-full bg-border" />
+              </div>
+            ) : null}
+            <SheetTitle className="sr-only">
+              {drawer === "chat" ? "Чат" : drawer === "tools" ? "Материалы" : "Участники"}
             </SheetTitle>
-            <div role="tablist" className="ml-auto flex shrink-0 gap-1">
-              {DRAWER_TABS.map(({ key, label }) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={drawer === key}
-                  onClick={() => setDrawer(key)}
-                  className={cn(
-                    "inline-flex h-[30px] items-center rounded-full px-3 text-[12.5px] font-semibold transition-colors",
-                    drawer === key ? "bg-primary text-primary-foreground" : "bg-surface-2 text-text-2",
-                  )}
-                >
-                  {label}
-                  {key === "people" ? ` ${connectedCount}` : ""}
-                </button>
-              ))}
-            </div>
-          </div>
-        </>
-      ) : (
-        <div role="tablist" className="flex shrink-0 gap-1 border-b border-border p-2.5">
-          {DRAWER_TABS.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={drawer === key}
-              onClick={() => setDrawer(key)}
-              className={cn(
-                "inline-flex h-[34px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-[13.5px] font-semibold transition-colors",
-                drawer === key ? "bg-primary-light text-primary" : "text-text-2 hover:bg-surface-2",
-              )}
-            >
-              {label}
-              {key === "chat" && unreadChat > 0 ? (
-                <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-primary-foreground">
-                  {unreadChat}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="min-h-0 flex-1">
-        {drawer === "people" ? peoplePanel(sheet) : null}
-        {drawer === "chat" ? chatPanel(sheet) : null}
-        {drawer === "tools" ? toolsPanel : null}
-      </div>
-    </div>
+          </>
+        ) : null
+      }
+    >
+      {drawer === "people" ? (
+        media ? <LivePeoplePanel {...peopleProps} /> : <PeoplePanel {...peopleProps} />
+      ) : null}
+      {drawer === "chat" ? (
+        <ChatPanel
+          messages={chat}
+          pending={chatPending}
+          selfId={selfId}
+          isTeacher={isTeacher}
+          locked={chatLocked}
+          draft={chatDraft}
+          onDraft={setChatDraft}
+          onSend={sendChat}
+          onRetry={(id, body) => void deliverChat(id, body)}
+          onDiscard={(id) => setChatPending((prev) => prev.filter((x) => x.id !== id))}
+          endRef={chatEndRef}
+          notice={panelNotice.notice ? noticeNode : null}
+        />
+      ) : null}
+      {drawer === "tools" && lessonId ? (
+        <MaterialsPanel
+          lessonId={lessonId}
+          isTeacher={isTeacher}
+          participants={participants}
+          stageView={stageView}
+          lessonMode={lessonMode}
+          decks={decks}
+          deckStatuses={deckStatuses}
+          decksOnBoard={decksOnBoard}
+          activeActivityId={activeActivityId}
+          recordingActive={recordingActive}
+          onRecordingActiveChange={setRecordingActive}
+          onStage={(stage) => {
+            if (stage === "activity") {
+              setStageView("activity");
+              if (sheet) setDrawer(null);
+            } else if (isTeacher) void changeLessonStage(stage);
+            else setStageView(stage);
+          }}
+          onShowDeck={showDeck}
+          onDecksChanged={refreshDecks}
+          onMode={(mode) => void changeLessonMode(mode)}
+          onDrawAll={(v) => void toggleDrawForAll(v)}
+          onNotice={panelNotice.show}
+          onError={showRoomError}
+        />
+      ) : null}
+    </PanelShell>
   );
 
   // ── Стейдж ────────────────────────────────────────────────────────────
@@ -1783,6 +1449,7 @@ export function RoomPage() {
             if (isTeacher) void changeLessonStage(sharedStage);
           }}
           onBoardClose={isTeacher ? () => changeLessonStage("people") : undefined}
+          boardLink={boardLink}
         />
       ) : stageView === "board" && lessonId ? (
         <div className="min-h-0 flex-1">
@@ -1794,6 +1461,7 @@ export function RoomPage() {
             keepAlive
             invisible={selfHidden}
             onClose={isTeacher ? () => changeLessonStage("people") : undefined}
+            {...boardLink}
           />
         </div>
       ) : joinFailed ? (
@@ -2151,7 +1819,7 @@ export function RoomPage() {
 
       <div className="relative flex min-h-0 flex-1">
         {drawer && !phoneLandscape ? (
-          <aside className="hidden w-[340px] shrink-0 flex-col border-r border-border bg-card md:flex">
+          <aside className="my-2 ml-2 hidden w-[330px] shrink-0 flex-col overflow-hidden rounded-[24px] bg-card shadow-[0_1px_3px_rgba(16,24,40,.08)] md:flex">
             {drawerBody(false)}
           </aside>
         ) : null}
@@ -2814,197 +2482,6 @@ function RecordingIcon() {
   );
 }
 
-/**
- * Поднятые руки по порядку: учитель видит, кто первый, кто следующий и кому
- * слово уже дано. Опустить можно одну руку или все сразу.
- */
-function HandsQueue({
-  hands,
-  onGiveWord,
-  onLower,
-  onLowerAll,
-}: {
-  hands: ParticipantSnapshot[];
-  onGiveWord: (userId: string) => void;
-  onLower: (userId: string) => void;
-  onLowerAll: () => void;
-}) {
-  const smallBtn =
-    "h-7 shrink-0 rounded-full border border-border bg-card px-2.5 text-[12.5px] font-semibold text-text-2 transition-colors hover:bg-surface-2";
-  return (
-    <section aria-label="Поднятые руки" className="mx-2 mt-2 flex flex-col gap-1 rounded-[10px] border border-border bg-surface-2 p-2">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-2">
-          <Hand className="size-3.5 text-warning" aria-hidden />
-          Руки · {hands.length}
-        </span>
-        <button type="button" onClick={onLowerAll} className={smallBtn}>
-          Опустить все
-        </button>
-      </div>
-      <ol className="flex flex-col gap-0.5">
-        {hands.map((p, i) => (
-          <li key={p.userId} className="flex items-center gap-2 rounded-lg bg-card px-2 py-1.5">
-            <span className="w-5 shrink-0 text-center text-[13px] font-bold tabular-nums text-text-2">{i + 1}</span>
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{p.fullName}</span>
-            {p.permissions.canSpeak ? (
-              <span className="shrink-0 text-xs text-text-2">слово дано</span>
-            ) : (
-              <button type="button" onClick={() => onGiveWord(p.userId)} className={smallBtn}>
-                Дать слово
-              </button>
-            )}
-            <SimpleTooltip content="Опустить руку">
-              <button
-                type="button"
-                onClick={() => onLower(p.userId)}
-                aria-label={`Опустить руку: ${p.fullName}`}
-                className="flex size-7 shrink-0 items-center justify-center rounded-full text-text-2 transition-colors hover:bg-surface-2 [&_svg]:size-4"
-              >
-                <X aria-hidden />
-              </button>
-            </SimpleTooltip>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-type PeopleListProps = {
-  participants: ParticipantSnapshot[];
-  selfId: string | undefined;
-  isTeacher: boolean;
-  isAdmin: boolean;
-  hasMedia: boolean;
-  query: string;
-  micOffIds?: Set<string>;
-  reconnectingIds?: ReadonlySet<string>;
-  weakIds?: Set<string>;
-  onTogglePermission: (userId: string, key: PermissionKey, value: boolean) => void;
-  onMute: (userId: string) => void;
-  onTogglePin: (userId: string, pinned: boolean) => void;
-  onRemove: (participant: ParticipantSnapshot) => void;
-  onSetCohost: (userId: string, cohost: boolean) => void;
-};
-
-/** Список участников с живым состоянием микрофона/связи из LiveKit (только внутри `<LiveKitRoom>`). */
-function LivePeopleList(props: PeopleListProps) {
-  const roomParticipants = useParticipants();
-  const micOffIds = new Set(
-    roomParticipants.filter((p) => !p.isMicrophoneEnabled).map((p) => p.identity),
-  );
-  const weakIds = new Set(
-    roomParticipants
-      .filter(
-        (p) =>
-          p.connectionQuality === ConnectionQuality.Poor ||
-          p.connectionQuality === ConnectionQuality.Lost,
-      )
-      .map((p) => p.identity),
-  );
-  return <PeopleList {...props} micOffIds={micOffIds} weakIds={weakIds} />;
-}
-
-function PeopleList({
-  participants,
-  selfId,
-  isTeacher,
-  isAdmin,
-  hasMedia,
-  query,
-  micOffIds,
-  reconnectingIds,
-  weakIds,
-  onTogglePermission,
-  onMute,
-  onTogglePin,
-  onRemove,
-  onSetCohost,
-}: PeopleListProps) {
-  const { id: lessonId } = useParams<{ id: string }>();
-  const q = query.trim().toLowerCase();
-  const rows = participants
-    .filter((p) => !q || p.fullName.toLowerCase().includes(q))
-    .sort((a, b) => {
-      if (a.connected !== b.connected) return a.connected ? -1 : 1;
-      if (a.userId === selfId) return -1;
-      if (b.userId === selfId) return 1;
-      if (a.handRaised !== b.handRaised) return a.handRaised ? -1 : 1;
-      return a.joinedAt.localeCompare(b.joinedAt);
-    });
-
-  if (rows.length === 0) {
-    return <p className="px-3 py-8 text-center text-sm text-muted-foreground">Никого не нашли</p>;
-  }
-
-  return (
-    <div className="flex flex-col gap-0.5 px-2 pb-2.5 pt-1.5">
-      {rows.map((p) => {
-        const isSelf = p.userId === selfId;
-        const weak = weakIds?.has(p.userId) ?? false;
-        const roleLabel = p.kind === "staff" && p.role ? ROLE_LABEL[p.role] : p.cohost ? "учитель" : undefined;
-        const hint = isSelf
-          ? isTeacher
-            ? "вы · ведёт урок"
-            : "вы"
-          : !p.connected
-            ? "не в уроке"
-            : reconnectingIds?.has(p.userId)
-              ? "переподключается…"
-              : p.handRaised
-              ? "поднял(а) руку"
-              : weak
-                ? "плохая связь"
-                : null;
-        return (
-          <div
-            key={p.userId}
-            className={cn(
-              "flex items-center gap-2.5 rounded-[10px] p-2 transition-colors hover:bg-surface-2",
-              !p.connected && "opacity-60",
-            )}
-          >
-            <UserAvatar colorKey={participantColorKey(p, lessonId)} role={markRoleOf(p.kind, p.role)} size={32} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate text-sm font-medium text-foreground">{p.fullName}</span>
-                {roleLabel ? (
-                  <span className="inline-flex h-[18px] shrink-0 items-center rounded-full bg-primary-light px-[7px] text-[11px] font-semibold text-primary">
-                    {roleLabel}
-                  </span>
-                ) : null}
-                {p.handRaised ? <Hand className="size-3.5 shrink-0 text-warning" aria-label="Поднята рука" /> : null}
-                {p.pinned ? <Pin className="size-3.5 shrink-0 text-primary" aria-label="Закреплён" /> : null}
-              </span>
-              {hint ? <span className="truncate text-xs text-text-3">{hint}</span> : null}
-            </span>
-            <span className="flex shrink-0 items-center gap-2 text-text-3">
-              {p.connected && micOffIds?.has(p.userId) ? (
-                <MicOff className="size-[15px]" aria-label="Микрофон выключен" />
-              ) : null}
-              {weak ? <SignalLow className="size-[15px] text-warning" aria-label="Плохая связь" /> : null}
-              {!isSelf ? (
-                <ParticipantMenu
-                  participant={p}
-                  hasMedia={hasMedia}
-                  manage={isTeacher}
-                  showVolume
-                  canGrantTeacher={isAdmin}
-                  onTogglePermission={onTogglePermission}
-                  onMute={onMute}
-                  onTogglePin={onTogglePin}
-                  onRemove={onRemove}
-                  onSetCohost={onSetCohost}
-                />
-              ) : null}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 /** С этой ширины окна у ученика с заданием камеры стоят рейлом справа от учебника. */
 const STUDENT_RAIL_MIN_WIDTH = 1360;
@@ -3036,6 +2513,7 @@ function StageContent({
   onScreenShareStopped,
   onActivityClose,
   onBoardClose,
+  boardLink,
 }: {
   view: "people" | "board" | "activity";
   activityId: string | null;
@@ -3058,6 +2536,8 @@ function StageContent({
   onScreenShareStopped: () => void;
   onActivityClose: () => void;
   onBoardClose: (() => void) | undefined;
+  /** Связь доски с боковой панелью: показать презентацию, отметить «На доске». */
+  boardLink?: BoardPanelLink;
 }) {
   // До любых return — правило хуков React.
   const liveParticipants = useParticipants();
@@ -3083,7 +2563,7 @@ function StageContent({
         <ScreenShareTile />
       </div>
     ) : view === "board" && lessonId ? (
-      <Board lessonId={lessonId} canDraw={canDraw} invisible={invisible} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive />
+      <Board lessonId={lessonId} canDraw={canDraw} invisible={invisible} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive {...boardLink} />
     ) : (
       <RoomVideoGrid
         participants={participants}
