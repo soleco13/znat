@@ -117,14 +117,18 @@ export function MaterialDocEditor({
         placeholder: ({ editor, node, pos }) => {
           if (node.type.name === "heading") return "Заголовок";
           try {
+            // `pos` бывает и перед узлом, и внутри него — смотрим всю цепочку родителей.
             const $p = editor.state.doc.resolve(pos);
-            const parent = $p.parent;
-            if (parent.type.name === "questionBlock") return "Текст вопроса";
-            if (parent.type.name === "callout") return "Текст врезки";
-            if (addButton && $p.depth === 0) {
+            for (let d = $p.depth; d >= 0; d--) {
+              const name = $p.node(d).type.name;
+              if (name === "questionBlock") return "Текст вопроса";
+              if (name === "callout") return "Текст врезки";
+            }
+            if (addButton) {
               // Пустая строка листа — подсказка только у строки с курсором или в пустом листе.
+              const top = $p.depth >= 1 ? $p.before(1) : pos;
               const sel = editor.state.selection.$from;
-              const here = sel.depth >= 1 && sel.before(1) === pos;
+              const here = sel.depth >= 1 && sel.before(1) === top;
               if (!here && editor.state.doc.childCount > 1) return "";
             }
           } catch {

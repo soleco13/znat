@@ -81,24 +81,56 @@ export function BlockHandles({ editor, children }: { editor: Editor; children: R
     return () => dom.removeEventListener("drop", onDropDone, true);
   }, [editor]);
 
+  // Блок, выбранный целиком (синяя рамка), — его ручка, когда мышь не над другим блоком.
+  const selected = useCallback(() => {
+    const sel = editor.state.selection;
+    if (!(sel instanceof NodeSelection) || sel.$from.depth !== 0 || !box.current) return null;
+    const dom = editor.view.nodeDOM(sel.from);
+    if (!(dom instanceof HTMLElement)) return null;
+    return { pos: sel.from, top: dom.getBoundingClientRect().top - box.current.getBoundingClientRect().top, index: sel.$from.index(0) };
+  }, [editor]);
+
+  const hideTimer = useRef<number | null>(null);
+  const cancelHide = () => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    hideTimer.current = null;
+  };
+
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const move = (e: MouseEvent) => {
       if (overBar.current) return;
       const hit = locate(e.target);
-      if (hit) setHover(hit);
+      if (hit) {
+        cancelHide();
+        setHover(hit);
+      }
     };
+    // Уходим не сразу: до ручки слева нужно успеть дотянуться мышкой.
     const leave = () => {
-      if (!overBar.current) setHover(null);
+      if (overBar.current) return;
+      cancelHide();
+      hideTimer.current = window.setTimeout(() => {
+        if (!overBar.current) setHover(selected());
+      }, 600);
+    };
+    const onSelect = () => {
+      if (!overBar.current) {
+        const s = selected();
+        if (s) setHover(s);
+      }
     };
     el.addEventListener("mousemove", move);
     el.addEventListener("mouseleave", leave);
+    editor.on("selectionUpdate", onSelect);
     return () => {
       el.removeEventListener("mousemove", move);
       el.removeEventListener("mouseleave", leave);
+      editor.off("selectionUpdate", onSelect);
+      cancelHide();
     };
-  }, [locate]);
+  }, [locate, selected, editor]);
 
   function shift(dir: -1 | 1) {
     if (!hover) return;
@@ -145,12 +177,17 @@ export function BlockHandles({ editor, children }: { editor: Editor; children: R
 
   return (
     <div ref={box} className="relative">
+      {/* Невидимая полоса слева от листа: пока мышь на ней, ручка не пропадает. */}
+      <div aria-hidden className="absolute -left-14 top-0 hidden h-full w-14 sm:block" />
       {children}
       {hover ? (
         <div
           className="absolute -left-12 z-10 hidden flex-col items-center gap-0.5 rounded-full bg-card py-1 shadow-[0_4px_16px_-6px_rgba(16,24,40,0.25)] sm:flex"
           style={{ top: Math.max(0, hover.top) }}
-          onMouseEnter={() => (overBar.current = true)}
+          onMouseEnter={() => {
+            overBar.current = true;
+            cancelHide();
+          }}
           onMouseLeave={() => {
             overBar.current = false;
           }}
