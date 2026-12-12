@@ -323,11 +323,14 @@ const summarySelection = {
   updatedAt: materials.updatedAt,
   archivedAt: materials.archivedAt,
   // Опубликован, а последняя версия новее опубликованной — копятся правки (Э9.8).
-  hasPendingEdits: sql<boolean>`(${materials.status} = 'published' AND ${materials.currentVersionId} IS NOT NULL AND (
-    SELECT max(mv.version) FROM material_versions mv WHERE mv.material_id = ${materials.id}
+  // Имена таблиц — явно: в подзапросе drizzle пишет колонку без таблицы, и
+  // `material_id = "id"` сравнивал версию саму с собой — результат был NULL,
+  // схема ответа отвергала строку, и библиотека не открывалась (2026-12-12).
+  hasPendingEdits: sql<boolean>`COALESCE("materials"."status" = 'published' AND "materials"."current_version_id" IS NOT NULL AND (
+    SELECT max(mv.version) FROM material_versions mv WHERE mv.material_id = "materials"."id"
   ) > (
-    SELECT cv.version FROM material_versions cv WHERE cv.id = ${materials.currentVersionId}
-  ))`.mapWith(Boolean),
+    SELECT cv.version FROM material_versions cv WHERE cv.id = "materials"."current_version_id"
+  ), false)`.mapWith(Boolean),
 };
 
 /** Сводки материалов по набору id в пределах школы (Э12: список материалов урока — «домашка»). */
@@ -404,6 +407,8 @@ export async function setMaterialArchived(schoolId: string, materialId: string, 
  * ответов учеников. Иначе удаление каскадом стёрло бы ответы учеников;
  * такой материал так и остаётся скрытым в архиве. Таблицы чужих модулей
  * читаются только в проверке NOT EXISTS (по имени), без импорта их схем.
+ * `"materials"."id"` — явно: `${materials.id}` drizzle пишет без таблицы,
+ * и внутри подзапроса `"id"` значил бы id строки самого подзапроса.
  */
 export async function purgeArchivedMaterials(before: Date): Promise<number> {
   const rows = await db
@@ -412,9 +417,9 @@ export async function purgeArchivedMaterials(before: Date): Promise<number> {
       and(
         isNotNull(materials.archivedAt),
         lt(materials.archivedAt, before),
-        sql`NOT EXISTS (SELECT 1 FROM lesson_materials lm WHERE lm.material_id = ${materials.id})`,
-        sql`NOT EXISTS (SELECT 1 FROM responses r WHERE r.material_id = ${materials.id})`,
-        sql`NOT EXISTS (SELECT 1 FROM activities a JOIN material_versions v ON v.id = a.material_version_id WHERE v.material_id = ${materials.id})`,
+        sql`NOT EXISTS (SELECT 1 FROM lesson_materials lm WHERE lm.material_id = "materials"."id")`,
+        sql`NOT EXISTS (SELECT 1 FROM responses r WHERE r.material_id = "materials"."id")`,
+        sql`NOT EXISTS (SELECT 1 FROM activities a JOIN material_versions v ON v.id = a.material_version_id WHERE v.material_id = "materials"."id")`,
       ),
     )
     .returning({ id: materials.id });

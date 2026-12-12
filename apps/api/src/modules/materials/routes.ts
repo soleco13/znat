@@ -47,6 +47,7 @@ export default async function materialsRoutes(app: FastifyInstance) {
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
           archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
+          hasPendingEdits: row.hasPendingEdits === true,
         }),
       );
       return reply.send({ items });
