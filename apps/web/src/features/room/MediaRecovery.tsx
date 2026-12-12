@@ -15,6 +15,7 @@ import { reportMediaDeviceError } from "./media-device-errors.js";
 import { setOwnMicrophone } from "./MicControls.js";
 import { reportLiveKitConnectionFailed } from "./MediaTelemetry.js";
 import { currentTabId } from "./tab-id.js";
+import { reconnectDelayCap, useStuckSignal } from "./use-stuck-signal.js";
 
 /**
  * Медиа на плохой связи. Штатно LiveKit ждёт подключения 15 с с одним
@@ -25,7 +26,7 @@ const RECONNECT_WINDOW_MS = 5 * 60_000;
 const RECONNECT_MAX_DELAY_MS = 7000;
 export const MEDIA_RECONNECT_POLICY: ReconnectPolicy = {
   nextRetryDelayInMs: ({ retryCount, elapsedMs }) =>
-    elapsedMs > RECONNECT_WINDOW_MS ? null : Math.min(300 * 2 ** retryCount, RECONNECT_MAX_DELAY_MS),
+    elapsedMs > RECONNECT_WINDOW_MS ? null : Math.min(300 * 2 ** retryCount, reconnectDelayCap(RECONNECT_MAX_DELAY_MS)),
 };
 export const MEDIA_CONNECT_OPTIONS: RoomConnectOptions = {
   // Э6.2, §5.2 ТЗ: автоподписка выключена намеренно — подпиской управляет
@@ -112,6 +113,7 @@ export function MediaRecovery({
   onWantedChange?: (wanted: WantedMedia) => void;
 }) {
   const room = useRoomContext();
+  useStuckSignal(room, lessonId);
   const callbacks = useRef({ restoreCamera, onRejoined, onBlocked, onTakenOver, onWantedChange });
   callbacks.current = { restoreCamera, onRejoined, onBlocked, onTakenOver, onWantedChange };
   // Что было включено — переживает перезапуск эффекта по «Продолжить здесь».

@@ -78,6 +78,13 @@ class LinkQuality {
   private listeners = new Set<Listener>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
+  /** Когда сервер Матиса отвечал последний раз: пинг, доска или канал урока. */
+  aliveAt = 0;
+
+  reportAlive(now = Date.now()): void {
+    this.aliveAt = now;
+  }
+
   get isPoor(): boolean {
     return this.poor;
   }
@@ -102,6 +109,7 @@ class LinkQuality {
 
   /** RTT пинга — материал для «доказательства» хорошей связи и базового RTT. */
   reportRtt(rtt: number, now = Date.now()): void {
+    this.reportAlive(now);
     this.rtts.push({ at: now, rtt });
     if (this.rtts.length > 20) this.rtts.shift();
     this.baseRtts.push({ at: now, rtt });

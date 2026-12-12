@@ -152,6 +152,18 @@ def handle(req):
         return {"ok": True}
     if cmd == "cut":
         return {w: set_cut(pid, req["on"]) for w, pid in targets(req["who"])}
+    if cmd == "pin_stuck":
+        # Сокеты к LiveKit, начатые во время обрыва, остаются без ответа и после возврата
+        # сети (у Windows повторы SYN редкие) — новые соединения при этом работают.
+        out = {}
+        for w, pid in targets(req["who"]):
+            ports = [l.split()[2].rsplit(":", 1)[1] for l in subprocess.run(
+                ["nsenter", "-t", pid, "-n", "ss", "-Htn", "state", "syn-sent"], capture_output=True, text=True).stdout.splitlines()
+                if len(l.split()) >= 4 and l.split()[3].endswith(":7880")]
+            for port in ports:
+                sh(pid, f"iptables -I OUTPUT 1 -p tcp --sport {port} --dport 7880 -j DROP")
+            out[w] = ports
+        return out
     if cmd == "block":
         return {w: set_block(pid, req["mode"]) for w, pid in targets(req["who"])}
     if cmd == "sql":

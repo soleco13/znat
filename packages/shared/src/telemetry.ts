@@ -43,6 +43,8 @@ export const CLIENT_EVENT_NAMES = [
   "media_track_recovered",
   /** Восстановление медиа LiveKit длилось дольше 30 с. */
   "livekit_restore_slow",
+  /** Сеть вернулась, а попытка LiveKit висит — её сокет закрыт, чтобы началась новая (use-stuck-signal.ts). */
+  "livekit_signal_stuck",
   /** Своё устройство не успевает: смена ступени камеры/демонстрации ради звука (cpu-governor.ts). */
   "media_cpu_adapt",
   /** Профиль устройства при входе: аппаратный кодек, слабый процессор (device-profile.ts). */

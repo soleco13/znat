@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ServerRoomMessage } from "@school/shared";
 import { getFreshAccessToken } from "../../shared/api-client.js";
+import { linkQuality } from "../../shared/link-quality.js";
 import { clientSessionId, track } from "../../shared/telemetry.js";
 import { handleStatsMessage, setStatsSocketSender } from "./participant-stats.js";
 
@@ -144,12 +145,14 @@ export function useRoomSocket(
         connectTimeouts = 0;
         openedAt = Date.now();
         lastMessageAt = Date.now();
+        linkQuality.reportAlive();
         setStatus("connected");
       };
       current.onmessage = (event) => {
         // Брошенный сокет (см. staleTimer) мог ожить — его события уже не наши.
         if (current !== socket) return;
         lastMessageAt = Date.now();
+        linkQuality.reportAlive();
         // Бэкофф сбрасываем по первому сообщению, а не по open: сокет, который
         // сервер закрывает сразу после рукопожатия (4003), иначе долбил бы раз
         // в секунду бесконечно.
