@@ -3,8 +3,8 @@ import { AlertTriangle, AudioLines, Check, Image as ImageIcon, RotateCcw, Upload
 import type { MediaAsset, MediaAssetKind } from "@school/shared";
 
 import { cn } from "@/lib/utils";
-import { uploadMediaWithProgress } from "../materials/materials-api.js";
-import { MDialog, Pill, Spinner } from "./kit.js";
+import { listMediaAssets, uploadMediaWithProgress } from "../materials/materials-api.js";
+import { Chip, MDialog, Pill, Spinner } from "./kit.js";
 
 const MB = 1024 * 1024;
 
@@ -46,12 +46,21 @@ export function UploadDialog({
   const k = KIND[kind];
   const [phase, setPhase] = useState<Phase>({ step: "pick" });
   const [over, setOver] = useState(false);
+  const [tab, setTab] = useState<"upload" | "library">("upload");
+  const [library, setLibrary] = useState<MediaAsset[] | null>(null);
   const abort = useRef<AbortController | null>(null);
   const inputId = `upload-${kind}`;
 
   useEffect(() => {
-    if (open) setPhase({ step: "pick" });
-    else abort.current?.abort();
+    if (!open || tab !== "library" || library) return;
+    listMediaAssets(kind).then((r) => setLibrary(r.items), () => setLibrary([]));
+  }, [open, tab, kind, library]);
+
+  useEffect(() => {
+    if (open) {
+      setPhase({ step: "pick" });
+      setTab("upload");
+    } else abort.current?.abort();
   }, [open]);
 
   function check(file: File): string | null {
@@ -145,8 +154,49 @@ export function UploadDialog({
             </Pill>
           </div>
         </div>
+      ) : tab === "library" ? (
+        <>
+          <div role="group" aria-label="Откуда файл" className="flex gap-2">
+            <Chip tone="soft" pressed={false} onClick={() => setTab("upload")}>С компьютера</Chip>
+            <Chip tone="soft" pressed onClick={() => setTab("library")}>Загруженные ранее</Chip>
+          </div>
+          {library === null ? (
+            <p className="flex items-center gap-2 text-[15px] text-muted-foreground"><Spinner className="size-4 border-2" />Загружаем список…</p>
+          ) : library.length === 0 ? (
+            <p className="rounded-[18px] bg-secondary px-4 py-6 text-center text-[15px] text-muted-foreground">Здесь пока пусто — загрузите файл с компьютера.</p>
+          ) : (
+            <ul className={cn("grid max-h-[46vh] gap-2 overflow-y-auto", kind === "image" ? "grid-cols-3 sm:grid-cols-4" : "grid-cols-1")}>
+              {library.map((a) => (
+                <li key={a.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUploaded(a);
+                      onOpenChange(false);
+                    }}
+                    className="flex w-full items-center gap-3 overflow-hidden rounded-[16px] bg-secondary p-2 text-left transition-[background-color,transform] hover:bg-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {kind === "image" ? (
+                      <img src={a.url} alt={a.originalName} className="aspect-square w-full rounded-[12px] object-cover" loading="lazy" />
+                    ) : (
+                      <>
+                        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-card"><k.Icon className="size-[18px]" aria-hidden /></span>
+                        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground">{a.originalName}</span>
+                        <span className="shrink-0 text-[13px] text-muted-foreground">{mb(a.sizeBytes)} МБ</span>
+                      </>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       ) : (
         <>
+          <div role="group" aria-label="Откуда файл" className="flex gap-2">
+            <Chip tone="soft" pressed onClick={() => setTab("upload")}>С компьютера</Chip>
+            <Chip tone="soft" pressed={false} onClick={() => setTab("library")}>Загруженные ранее</Chip>
+          </div>
           {phase.step === "error" ? (
             <div role="alert" className="flex items-start gap-3 rounded-[18px] bg-destructive/10 px-4 py-3.5 text-[14.5px] font-semibold text-destructive">
               <AlertTriangle className="mt-0.5 size-[18px] shrink-0" aria-hidden />

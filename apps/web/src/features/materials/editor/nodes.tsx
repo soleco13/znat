@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Node, mergeAttributes } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import {
@@ -9,7 +9,7 @@ import {
 } from "@tiptap/react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { ChevronDown, LayoutTemplate, Pencil, Trash2, Ungroup } from "lucide-react";
+import { AudioLines, ChevronDown, Image as ImageIcon, LayoutTemplate, Pencil, Plus, RefreshCw, Trash2, Ungroup, Upload, Video as VideoIcon, X } from "lucide-react";
 import type { ContentBlock, MaterialBlock } from "@school/shared";
 
 import { cn } from "@/lib/utils";
@@ -32,6 +32,10 @@ import { CONTENT_BLOCK_LABELS } from "../block-factories.js";
 import { FormulaEditor } from "../LazyFormulaEditor.js";
 import { ContentBlockFields } from "./block-fields.js";
 import { QuestionView } from "./question-view.js";
+import { listMediaAssets } from "../materials-api.js";
+import { TextbookContentBlock } from "../textbook/TextbookBlocks.js";
+import "../textbook/textbook.css";
+import { UploadDialog } from "../../methodist/UploadDialog.js";
 
 const uid = () => crypto.randomUUID();
 
@@ -167,12 +171,13 @@ export const PageBreakBlock = Node.create({
 
 // ─── Медиа / встраивание — компактная рамка, форму рисует ContentBlockFields ─
 
-function MediaView({ node, updateAttributes, deleteNode }: NodeViewProps) {
-  const block = node.attrs.data as Extract<
-    ContentBlock,
-    { type: "image" | "audio" | "video" | "embed" | "table" }
-  >;
+function MediaView(props: NodeViewProps) {
+  const block = props.node.attrs.data as Extract<ContentBlock, { type: "image" | "audio" | "video" | "embed" | "table" }>;
   if (!block) return null;
+  if (block.type === "image" || block.type === "audio" || block.type === "video") {
+    return <FileMediaView {...props} block={block} />;
+  }
+  const { updateAttributes, deleteNode } = props;
   return (
     <NodeViewWrapper className="group/m my-2">
       <div
@@ -196,6 +201,136 @@ function MediaView({ node, updateAttributes, deleteNode }: NodeViewProps) {
           onChange={(patch) => updateAttributes({ data: { ...block, ...patch } })}
         />
       </div>
+    </NodeViewWrapper>
+  );
+}
+
+/** Имена файлов медиатеки — один запрос на страницу (в блоке хранится только id). */
+let mediaNames: Promise<Map<string, string>> | null = null;
+function useMediaName(assetId: string): string | null {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!assetId) return;
+    mediaNames ??= listMediaAssets().then(
+      (r) => new Map(r.items.map((a) => [a.id, a.originalName])),
+      () => new Map(),
+    );
+    let alive = true;
+    void mediaNames.then((m) => alive && setName(m.get(assetId) ?? null));
+    return () => {
+      alive = false;
+    };
+  }, [assetId]);
+  return name;
+}
+
+const FILE_META = {
+  image: { label: "Картинка", Icon: ImageIcon, extra: "Подпись" },
+  audio: { label: "Аудио", Icon: AudioLines, extra: "Расшифровка" },
+  video: { label: "Видео", Icon: VideoIcon, extra: null },
+} as const;
+
+/**
+ * Картинка / аудио / видео в листе методиста (2026-12-12): тот же плеер, что
+ * у ученика, имя файла, «Заменить» и подпись/расшифровка по кнопке — вместо
+ * голого браузерного плеера и форм медиатеки.
+ */
+function FileMediaView({
+  block,
+  updateAttributes,
+  deleteNode,
+}: NodeViewProps & { block: Extract<ContentBlock, { type: "image" | "audio" | "video" }> }) {
+  const meta = FILE_META[block.type];
+  const [upload, setUpload] = useState(false);
+  const extraValue = block.type === "image" ? block.caption ?? "" : block.type === "audio" ? block.transcript ?? "" : "";
+  const [extraOpen, setExtraOpen] = useState(extraValue.length > 0);
+  const name = useMediaName(block.assetId);
+  const set = (patch: Record<string, unknown>) => updateAttributes({ data: { ...block, ...patch } });
+  const iconBtn =
+    "flex size-9 items-center justify-center rounded-full text-text-3 transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+  return (
+    <NodeViewWrapper className="my-3">
+      <div className="rounded-[22px] bg-secondary p-3 sm:p-4" contentEditable={false}>
+        <div className="mb-3 flex items-center gap-2">
+          <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-card pl-2 pr-3 text-[12.5px] font-bold text-muted-foreground">
+            <meta.Icon className="size-3.5" aria-hidden />
+            {meta.label}
+          </span>
+          {name ? <span className="min-w-0 truncate text-[13px] text-text-3">{name}</span> : null}
+          <span className="flex-1" />
+          {block.assetId ? (
+            <button type="button" onClick={() => setUpload(true)} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13.5px] font-semibold text-muted-foreground transition-colors hover:bg-card hover:text-foreground">
+              <RefreshCw className="size-3.5" aria-hidden />
+              Заменить
+            </button>
+          ) : null}
+          <button type="button" onClick={deleteNode} aria-label="Удалить блок" title="Удалить блок" className={cn(iconBtn, "hover:bg-destructive/10 hover:text-destructive")}>
+            <Trash2 className="size-4" aria-hidden />
+          </button>
+        </div>
+
+        {block.assetId ? (
+          <div className="tb overflow-hidden rounded-[16px] bg-card p-2 sm:p-3">
+            <TextbookContentBlock block={block} />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setUpload(true)}
+            className="flex w-full flex-col items-center gap-2 rounded-[16px] bg-card px-4 py-8 text-center transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="flex size-12 items-center justify-center rounded-full bg-secondary">
+              <Upload className="size-5" aria-hidden />
+            </span>
+            <span className="text-[15.5px] font-bold text-foreground">Загрузить: {meta.label.toLowerCase()}</span>
+            <span className="text-[13.5px] text-muted-foreground">файл с компьютера или из загруженных ранее</span>
+          </button>
+        )}
+
+        {meta.extra ? (
+          extraOpen ? (
+            <div className="mt-3 flex items-start gap-2 rounded-[14px] bg-card px-3 py-2">
+              <textarea
+                autoFocus={!extraValue}
+                value={extraValue}
+                onChange={(e) => set(block.type === "image" ? { caption: e.target.value || undefined } : { transcript: e.target.value || undefined })}
+                rows={block.type === "audio" ? 3 : 1}
+                placeholder={block.type === "image" ? "Подпись под картинкой" : "Текст аудио — ученик откроет его по кнопке"}
+                aria-label={meta.extra}
+                className="min-h-8 flex-1 resize-y bg-transparent py-1.5 text-[15px] text-foreground outline-none placeholder:text-text-3"
+              />
+              <button
+                type="button"
+                aria-label={`Убрать: ${meta.extra.toLowerCase()}`}
+                onClick={() => {
+                  set(block.type === "image" ? { caption: undefined } : { transcript: undefined });
+                  setExtraOpen(false);
+                }}
+                className={iconBtn}
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
+          ) : block.assetId ? (
+            <button type="button" onClick={() => setExtraOpen(true)} className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13.5px] font-semibold text-muted-foreground transition-colors hover:bg-card hover:text-foreground">
+              <Plus className="size-3.5" aria-hidden />
+              {meta.extra}
+            </button>
+          ) : null
+        ) : null}
+      </div>
+      {upload ? (
+        <UploadDialog
+          kind={block.type}
+          open={upload}
+          onOpenChange={setUpload}
+          onUploaded={(asset) => {
+            if (mediaNames) void mediaNames.then((m) => m.set(asset.id, asset.originalName));
+            set({ assetId: asset.id });
+          }}
+        />
+      ) : null}
     </NodeViewWrapper>
   );
 }

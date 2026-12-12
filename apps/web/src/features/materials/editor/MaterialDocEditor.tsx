@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { TextSelection } from "@tiptap/pm/state";
 import { BubbleMenu, FloatingMenu } from "@tiptap/react/menus";
 import { Placeholder } from "@tiptap/extensions/placeholder";
 import {
@@ -38,6 +39,7 @@ import { SlashCommand } from "./slash-menu.js";
 import { SlideMarkers } from "./slide-markers.js";
 import { SuggestConstruct } from "./suggest-construct.js";
 import { AddBlockDialog, insertAtEnd } from "../../methodist/AddBlockDialog.js";
+import { BlockHandles } from "./block-handles.js";
 import "./editor.css";
 
 const FONTS = [
@@ -108,12 +110,23 @@ export function MaterialDocEditor({
       ...baseExtensions(),
       Placeholder.configure({
         includeChildren: true,
+        // Лист методиста: подсказки во всех пустых полях (текст вопроса, врезки,
+        // заголовок), а не только там, где курсор, — иначе новый вопрос
+        // выглядел пустой строкой без подписи.
+        showOnlyCurrent: !addButton,
         placeholder: ({ editor, node, pos }) => {
           if (node.type.name === "heading") return "Заголовок";
           try {
-            const parent = editor.state.doc.resolve(pos).parent;
+            const $p = editor.state.doc.resolve(pos);
+            const parent = $p.parent;
             if (parent.type.name === "questionBlock") return "Текст вопроса";
             if (parent.type.name === "callout") return "Текст врезки";
+            if (addButton && $p.depth === 0) {
+              // Пустая строка листа — подсказка только у строки с курсором или в пустом листе.
+              const sel = editor.state.selection.$from;
+              const here = sel.depth >= 1 && sel.before(1) === pos;
+              if (!here && editor.state.doc.childCount > 1) return "";
+            }
           } catch {
             /* позиция могла измениться — не критично */
           }
@@ -179,7 +192,8 @@ export function MaterialDocEditor({
         options={{ placement: "top", offset: 8 }}
         shouldShow={({ editor, state }) => {
           const { from, to, empty } = state.selection;
-          return !empty && from !== to && editor.isEditable;
+          // Выделен блок целиком (видео, вопрос после перестановки) — панель текста не нужна.
+          return !empty && from !== to && editor.isEditable && state.selection instanceof TextSelection;
         }}
       >
         <FormatBar editor={editor} />
@@ -206,7 +220,13 @@ export function MaterialDocEditor({
         </button>
       </FloatingMenu>
 
-      <EditorContent editor={editor} />
+      {addButton ? (
+        <BlockHandles editor={editor}>
+          <EditorContent editor={editor} />
+        </BlockHandles>
+      ) : (
+        <EditorContent editor={editor} />
+      )}
 
       {addButton ? (
         <AddBlockArea editor={editor} onOpen={(tab) => openAddRef.current(tab, "end")} />
