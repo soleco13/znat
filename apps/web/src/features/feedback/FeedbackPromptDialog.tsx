@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, DoorOpen, Gift, MessageSquareText, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Disc, DoorOpen, Gift, MessageSquareText, Share2, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/shared/ui/brand-mark";
@@ -105,6 +105,37 @@ function Choice({
   );
 }
 
+/**
+ * Вместо вариантов ответа у окна-подарка: как включить запись (просто строка)
+ * и просьба рассказать о Матисе — нажатие копирует ссылку.
+ */
+function GiftRows({ copied, onShare }: { copied: boolean; onShare: () => void }) {
+  return (
+    <>
+      <div className="pf-ease flex items-center gap-3 rounded-[22px] bg-secondary p-2.5 pr-3.5 sm:gap-4 sm:p-3 sm:pr-4" style={anim("pf-slide-x", 0.7, 0.7)}>
+        <span className={cn(dot, "size-10 bg-card text-foreground sm:size-12")}>
+          <Disc className="size-5" aria-hidden />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[16px] font-bold leading-snug tracking-[-0.02em] text-foreground sm:text-[16.5px]">10 часов записи в месяц</span>
+          <span className="text-[13.5px] leading-snug text-muted-foreground sm:text-sm">Включается в меню урока: «Запись урока»</span>
+        </span>
+      </div>
+      <Choice
+        accent
+        icon={copied ? <Check className="size-5" aria-hidden /> : <Share2 className="size-5" aria-hidden />}
+        title={copied ? "Ссылка скопирована" : "Расскажите о Матисе друзьям"}
+        note={copied ? "Отправьте её тем, кто тоже преподаёт" : "Нажмите, и мы скопируем ссылку"}
+        onClick={onShare}
+        delay={0.8}
+      />
+      <span className="sr-only" role="status">
+        {copied ? "Ссылка скопирована" : ""}
+      </span>
+    </>
+  );
+}
+
 function Chips({ options, value, onChange, label }: { options: string[]; value: string[]; onChange: (v: string[]) => void; label: string }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-2">
@@ -145,6 +176,8 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
   const [comment, setComment] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<"review" | "leaving" | null>(initialChoice ?? null);
+  const [copied, setCopied] = useState(false);
+  const isGift = prompt.variant === "gift_recording";
   const commentId = useId();
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -161,6 +194,15 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
     }
     setSent(choice);
     setStep("thanks");
+  };
+
+  const share = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.origin);
+      setCopied(true);
+    } catch {
+      /* буфер недоступен — оставляем строку как есть, окно не мешаем закрыть */
+    }
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -209,21 +251,27 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
                       {copy.lead}
                     </p>
                     <div className="mt-6 flex flex-col gap-2.5">
-                      <Choice
-                        accent
-                        icon={<MessageSquareText className="size-5" aria-hidden />}
-                        title="Оставить отзыв"
-                        note="Пара минут, читаю каждый сам"
-                        onClick={() => setStep("review")}
-                        delay={0.7}
-                      />
-                      <Choice
-                        icon={<DoorOpen className="size-5" aria-hidden />}
-                        title="Больше не пользуюсь Матисом"
-                        note="Подскажите почему — это тоже ответ"
-                        onClick={() => setStep("leaving")}
-                        delay={0.8}
-                      />
+                      {isGift ? (
+                        <GiftRows copied={copied} onShare={() => void share()} />
+                      ) : (
+                        <>
+                          <Choice
+                            accent
+                            icon={<MessageSquareText className="size-5" aria-hidden />}
+                            title="Оставить отзыв"
+                            note="Пара минут, читаю каждый сам"
+                            onClick={() => setStep("review")}
+                            delay={0.7}
+                          />
+                          <Choice
+                            icon={<DoorOpen className="size-5" aria-hidden />}
+                            title="Больше не пользуюсь Матисом"
+                            note="Подскажите почему — это тоже ответ"
+                            onClick={() => setStep("leaving")}
+                            delay={0.8}
+                          />
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -247,7 +295,7 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
                       disabled={sending}
                       className="h-11 w-full shrink-0 rounded-full bg-secondary px-4 text-sm font-semibold text-muted-foreground sm:h-auto sm:w-auto sm:bg-transparent sm:px-3 sm:py-2 transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                     >
-                      Пропустить
+                      {isGift ? "Закрыть" : "Пропустить"}
                     </button>
                   </div>
                 </>

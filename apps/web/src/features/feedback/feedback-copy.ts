@@ -85,5 +85,15 @@ export function feedbackCopy(prompt: FeedbackPrompt): FeedbackCopy {
         reviewChips: ["Не разобрался(ась)", "Не хватило функций", "Не было времени", "Нет учеников"],
         reviewPlaceholder: "Что помешало начать? Чего не хватило?",
       };
+    case "gift_recording":
+      return {
+        title: `${name},`,
+        question: "спасибо, что вы с нами!",
+        giftTitle: "Месяц «Репетитора»",
+        giftNote: "Уже включён, карта не нужна",
+        lead: "Вы недавно в Матисе, а уже ведёте урок за уроком. Нам очень приятно! В благодарность дарим вам запись занятий.",
+        reviewChips: [],
+        reviewPlaceholder: "",
+      };
   }
 }

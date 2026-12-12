@@ -8,9 +8,11 @@ import { z } from "zod";
  * Вариант определяет текст (`apps/web/src/features/feedback/feedback-copy.ts`):
  * active — ведёт уроки; active_payment — ведёт и бросил оплату; payment —
  * бросил оплату; tried — заходил, уроков нет или был один; tried_gifted — то
- * же, но подарок уже включён и за ответ его продлевают.
+ * же, но подарок уже включён и за ответ его продлевают; gift_recording — не
+ * вопрос, а благодарность: «Репетитор» с записью уроков уже подарен, просим
+ * рассказать о Матисе (12.12.2026). Тариф включить ДО показа окна.
  */
-export const feedbackVariantSchema = z.enum(["active", "active_payment", "payment", "tried", "tried_gifted"]);
+export const feedbackVariantSchema = z.enum(["active", "active_payment", "payment", "tried", "tried_gifted", "gift_recording"]);
 export type FeedbackVariant = z.infer<typeof feedbackVariantSchema>;
 
 export const feedbackPromptSchema = z.object({
