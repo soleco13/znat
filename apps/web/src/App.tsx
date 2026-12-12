@@ -5,6 +5,7 @@ import { GuestJoinPage, ShortJoinPage } from "./features/guest/GuestJoinPage.js"
 import { AppShell } from "./shared/AppShell.js";
 import { TeacherShell } from "./shared/TeacherShell.js";
 import { MethodistShell } from "./features/methodist/MethodistShell.js";
+import { AppUpdateWatcher } from "./shared/app-update.js";
 import { useAuthStore } from "./shared/auth-store.js";
 import { ErrorBoundary } from "./shared/ErrorBoundary.js";
 import { RequireAuth } from "./shared/RequireAuth.js";
@@ -104,6 +105,7 @@ function CreateRoute() {
 export function App() {
   return (
     <BrowserRouter>
+      <AppUpdateWatcher />
       <Suspense fallback={<FullscreenLoader label="Загрузка…" />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
