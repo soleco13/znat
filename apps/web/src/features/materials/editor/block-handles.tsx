@@ -28,6 +28,8 @@ export function BlockHandles({ editor, children }: { editor: Editor; children: R
       const root = editor.view.dom;
       const el = target instanceof Element ? target.closest(".ProseMirror > *") : null;
       if (!el || el.parentElement !== root || !box.current) return null;
+      // Пустая строка: двигать нечего, а слева у неё своя кнопка «+» — ручка её закрывала.
+      if (el.tagName === "P" && !(el.textContent ?? "").trim()) return null;
       let pos = 0;
       let index = 0;
       for (const child of editor.state.doc.content.content) {

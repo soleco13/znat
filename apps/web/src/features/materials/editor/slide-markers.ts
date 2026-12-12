@@ -2,7 +2,9 @@ import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { assignSlides, type SlideUnit } from "@school/shared";
+import { assignSlides, blockWeight, type SlideUnit } from "@school/shared";
+import { buildBlankMaterial } from "../material-templates.js";
+import { docToMaterial } from "./serialize.js";
 
 /**
  * Метки границ слайдов прямо в редакторе-«листе» (доп. Э13). Материал в
@@ -46,11 +48,27 @@ function unitForNode(node: ProseMirrorNode): SlideUnit {
   return { isPageBreak: false, breakBefore: false, blockCount: 1, questionCount: 0 };
 }
 
+let BASE: ReturnType<typeof buildBlankMaterial> | null = null;
+
+/** Объём узла на слайде — тем же правилом, что у ученика (`blockWeight`). */
+function weightOf(node: ProseMirrorNode): number {
+  try {
+    BASE ??= buildBlankMaterial({ title: "", subject: "", grades: [1] });
+    const blocks = docToMaterial({ type: "doc", content: [node.toJSON()] }, BASE).blocks;
+    return blocks.reduce((sum, b) => sum + blockWeight(b), 0);
+  } catch {
+    return 2;
+  }
+}
+
 function buildDecorations(doc: ProseMirrorNode): DecorationSet {
   const units: SlideUnit[] = [];
   const positions: number[] = [];
   doc.forEach((node, offset) => {
-    units.push(unitForNode(node));
+    const unit = unitForNode(node);
+    // Пустая строка в конце листа места не занимает.
+    const empty = node.type.name === "paragraph" && node.content.size === 0;
+    units.push(unit.isPageBreak ? unit : { ...unit, weight: empty ? 0 : weightOf(node) });
     positions.push(offset);
   });
 

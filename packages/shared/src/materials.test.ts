@@ -916,3 +916,15 @@ describe("listMaterialsQuerySchema (Э9.1, §8 ТЗ: GET /materials?subject=&gra
     expect(() => listMaterialsQuerySchema.parse({ status: "archived" })).toThrow();
   });
 });
+
+describe("слайд — не длиннее экрана (blockWeight, 2026-12-12)", () => {
+  it("шесть картинок подряд — по две на слайд", () => {
+    const blocks = Array.from({ length: 6 }, (_, i) => ({ type: "image", id: `i${i}` }));
+    expect(paginateMaterial({ blocks }).map((s) => s.blockIds.length)).toEqual([2, 2, 2]);
+  });
+  it("длинный текст не делит слайд с картинкой", () => {
+    const long = { type: "rich_text", id: "t", html: `<p>${"слово ".repeat(250)}</p>` };
+    const slides = paginateMaterial({ blocks: [long, { type: "image", id: "img" }] });
+    expect(slides.length).toBe(2);
+  });
+});

@@ -1,4 +1,5 @@
 import { type MaterialLayout, type QuestionResponse } from "@school/shared";
+import { blockWeight, paginateMaterial } from "@school/shared";
 
 /**
  * Структура учебника поверх ПЛОСКОГО списка блоков материала. Ничего не
@@ -9,11 +10,7 @@ import { type MaterialLayout, type QuestionResponse } from "@school/shared";
  * идёт одной страницей. Позиция ученика и пометки учителя привязаны к id
  * блоков, а не к номеру страницы.
  */
-export interface TextbookBlockLike {
-  type: string;
-  id: string;
-  html?: string;
-}
+export type TextbookBlockLike = { type: string; id: string; html?: string } & Parameters<typeof blockWeight>[0];
 
 export interface TextbookPage {
   id: string;
@@ -52,7 +49,9 @@ export function buildTextbook(
   const byId = new Map(blocks.map((b) => [b.id, b]));
   const raw =
     layout === "slides"
-      ? splitSections(blocks)
+      ? // Слайды — те же, что метки «Слайд N» в листе методиста: разрыв, большой
+        // заголовок или полный экран (`paginateMaterial`, 2026-12-12).
+        paginateMaterial({ blocks }).map((s) => s.blockIds)
       : [blocks.filter((b) => b.type !== "page_break").map((b) => b.id)];
 
   const pageOfBlock = new Map<string, number>();
@@ -72,29 +71,6 @@ export function buildTextbook(
     });
 
   return { pages, taskNumber, figureNumber, formulaNumber, pageOfBlock };
-}
-
-/**
- * Страница учебника — раздел: граница там, где методист поставил разрыв
- * страницы, или перед заголовком h1/h2. Лимиты слайдов (`paginateMaterial`:
- * 8 блоков, 3 вопроса) здесь не нужны: страница прокручивается, и задание
- * не отрывается от текста, к которому относится.
- */
-function splitSections(blocks: readonly TextbookBlockLike[]): string[][] {
-  const pages: string[][] = [[]];
-  for (const b of blocks) {
-    const current = pages[pages.length - 1]!;
-    if (b.type === "page_break") {
-      if (current.length > 0) pages.push([]);
-      continue;
-    }
-    if (current.length > 0 && b.type === "rich_text" && /^\s*<h[12][\s/>]/i.test(b.html ?? "")) {
-      pages.push([b.id]);
-      continue;
-    }
-    current.push(b.id);
-  }
-  return pages;
 }
 
 /**

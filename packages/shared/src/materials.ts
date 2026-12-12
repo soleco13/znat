@@ -1008,6 +1008,86 @@ export function validateMaterialContent(material: Material): MaterialValidationI
 export const SLIDE_SOFT_QUESTION_CAP = 3;
 /** Жёсткий потолок блоков на авто-слайд. */
 export const SLIDE_HARD_BLOCK_CAP = 8;
+/**
+ * Объём слайда в условных строках (~45 px каждая): примерно один экран
+ * ноутбука. Слайд, который не влезает, — это прокрутка вместо слайда
+ * (решение владельца 2026-12-12: «слайд не должен быть длинным»).
+ */
+export const SLIDE_MAX_WEIGHT = 16;
+
+const plainText = (html: string | undefined) => (html ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const textLines = (html: string | undefined, perLine = 75) => Math.max(1, Math.ceil(plainText(html).length / perLine));
+
+/**
+ * Сколько места блок займёт на слайде, в условных строках. Оценка, не
+ * вёрстка: важно, чтобы длинный текст, картинка и вопрос с шестью вариантами
+ * не оказывались вместе на одном «экране».
+ */
+export function blockWeight(block: {
+  type: string;
+  html?: string;
+  rows?: readonly unknown[];
+  prompt?: { html?: string };
+  interaction?: { type: string; options?: readonly unknown[]; left?: readonly unknown[]; items?: readonly unknown[]; rows?: readonly unknown[]; tokens?: readonly unknown[] };
+}): number {
+  switch (block.type) {
+    case "rich_text": {
+      const html = block.html ?? "";
+      if (/^\s*<h[1-3][\s/>]/i.test(html)) return 1.5;
+      const items = (html.match(/<li[\s>]/gi) ?? []).length;
+      return Math.max(1, textLines(html) * 0.75 + items * 0.3 + 0.3);
+    }
+    case "callout":
+      return 1.2 + textLines(block.html, 65) * 0.75;
+    case "spoiler":
+      return 1.5;
+    case "formula":
+      return 2;
+    case "image":
+    case "video":
+      return 7;
+    case "embed":
+      return 7;
+    case "audio":
+      return 2.5;
+    case "table":
+      return 1 + (block.rows?.length ?? 2) * 0.9;
+    case "page_break":
+      return 0;
+    case "question": {
+      const it = block.interaction;
+      const prompt = 1 + textLines(block.prompt?.html, 70) * 0.6;
+      switch (it?.type) {
+        case "single_choice":
+        case "multiple_choice":
+          return prompt + (it.options?.length ?? 3) * 1.25;
+        case "true_false":
+        case "text_input":
+        case "numeric_input":
+          return prompt + 1.5;
+        case "open_answer":
+          return prompt + 3;
+        case "cloze_dropdown":
+        case "cloze_text":
+          return prompt + 2.5;
+        case "matching":
+          return prompt + (it.left?.length ?? 3) * 1.6;
+        case "ordering":
+          return prompt + (it.items?.length ?? 3) * 1.3;
+        case "categorize":
+          return prompt + 3 + (it.items?.length ?? 4) * 0.4;
+        case "highlight_text":
+          return prompt + 2;
+        case "table_fill":
+          return prompt + (it.rows?.length ?? 3) * 1.2;
+        default:
+          return prompt + 3;
+      }
+    }
+    default:
+      return 2;
+  }
+}
 
 /**
  * Единица разбивки — либо один блок, либо целая группа-конструкция
@@ -1025,6 +1105,8 @@ export interface SlideUnit {
   blockCount: number;
   /** Сколько в единице вопросов (для мягкого потолка). */
   questionCount: number;
+  /** Объём на экране, условные строки (`blockWeight`); нет — считаем по числу блоков. */
+  weight?: number;
 }
 
 /**
@@ -1039,12 +1121,14 @@ export function assignSlides(units: readonly SlideUnit[]): number[] {
   let slide = 0;
   let blocksInSlide = 0;
   let questionsInSlide = 0;
+  let weightInSlide = 0;
   let slideHasContent = false;
 
   const nextSlide = () => {
     slide += 1;
     blocksInSlide = 0;
     questionsInSlide = 0;
+    weightInSlide = 0;
     slideHasContent = false;
   };
 
@@ -1060,12 +1144,14 @@ export function assignSlides(units: readonly SlideUnit[]): number[] {
       if (u.breakBefore) breakNow = true;
       else if (questionsInSlide >= SLIDE_SOFT_QUESTION_CAP && u.questionCount > 0) breakNow = true;
       else if (blocksInSlide + u.blockCount > SLIDE_HARD_BLOCK_CAP) breakNow = true;
+      else if (u.weight !== undefined && weightInSlide + u.weight > SLIDE_MAX_WEIGHT) breakNow = true;
     }
     if (breakNow) nextSlide();
 
     out.push(slide);
     blocksInSlide += u.blockCount;
     questionsInSlide += u.questionCount;
+    weightInSlide += u.weight ?? 0;
     slideHasContent = true;
   }
 
@@ -1090,7 +1176,7 @@ function isHeadingBlock(block: { type: string; html?: string }): boolean {
  * разрыва, что для превью без ключей ответов не важно).
  */
 export function paginateMaterial(input: {
-  blocks: readonly { type: string; id: string; html?: string }[];
+  blocks: readonly ({ type: string; id: string; html?: string } & Parameters<typeof blockWeight>[0])[];
   groups?: readonly { blockIds: readonly string[] }[];
 }): MaterialSlide[] {
   const groupIdxByBlock = new Map<string, number>();
@@ -1117,11 +1203,13 @@ export function paginateMaterial(input: {
     if (gi !== undefined) {
       const ids: string[] = [];
       let questionCount = 0;
+      let weight = 0;
       const first = block;
       while (i < blocks.length && groupIdxByBlock.get(blocks[i]!.id) === gi) {
         const b = blocks[i]!;
         ids.push(b.id);
         if (b.type === "question") questionCount += 1;
+        weight += blockWeight(b);
         i += 1;
       }
       units.push({
@@ -1129,6 +1217,7 @@ export function paginateMaterial(input: {
         breakBefore: isHeadingBlock(first),
         blockCount: ids.length,
         questionCount,
+        weight,
       });
       unitBlockIds.push(ids);
       continue;
@@ -1139,6 +1228,7 @@ export function paginateMaterial(input: {
       breakBefore: isHeadingBlock(block),
       blockCount: 1,
       questionCount: block.type === "question" ? 1 : 0,
+      weight: blockWeight(block),
     });
     unitBlockIds.push([block.id]);
     i += 1;
