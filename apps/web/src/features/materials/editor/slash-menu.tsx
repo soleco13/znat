@@ -11,7 +11,6 @@ import { ReactRenderer } from "@tiptap/react";
 import { Suggestion } from "@tiptap/suggestion";
 import {
   AlignLeft,
-  AppWindow,
   ArrowLeftRight,
   ArrowUpDown,
   AudioLines,
@@ -160,19 +159,30 @@ const CONTENT_ITEMS: SlashItem[] = [
     icon: Video,
     run: (e, r) => insertBlockNode(e, r, "video"),
   },
-  {
-    title: "Встраивание",
-    group: "Контент",
-    icon: AppWindow,
-    keywords: "geogebra desmos",
-    run: (e, r) => insertBlockNode(e, r, "embed"),
-  },
+  // «Встраивание» внешних сайтов убрано (решение владельца 2026-12-12):
+  // чужой сервис перестанет отвечать — материал сломается. Только свои файлы.
   {
     title: "Разрыв страницы",
     group: "Контент",
     icon: SeparatorHorizontal,
     run: (e, r) => insertBlockNode(e, r, "page_break"),
   },
+];
+
+export const QUESTION_KINDS: [QuestionInteraction["type"], string, LucideIcon, string][] = [
+    ["single_choice", "Один ответ", CircleDot, "выбрать один вариант"],
+    ["multiple_choice", "Несколько ответов", ListChecks, "отметить все верные"],
+    ["true_false", "Верно или неверно", ToggleLeft, "два варианта"],
+    ["text_input", "Короткий ответ", TextCursorInput, "слово или фраза"],
+    ["numeric_input", "Число", Hash, "с допуском"],
+    ["open_answer", "Развёрнутый ответ", AlignLeft, "проверяет учитель"],
+    ["cloze_dropdown", "Пропуски — выбор", SquareChevronDown, "список в тексте"],
+    ["cloze_text", "Пропуски — ввод", Baseline, "вписать в текст"],
+    ["matching", "Соединить пары", ArrowLeftRight, "слева и справа"],
+    ["ordering", "Расставить по порядку", ArrowUpDown, "перетаскивание"],
+    ["categorize", "Разложить по группам", Rows3, "корзины"],
+    ["highlight_text", "Выделить в тексте", Highlighter, "клик по словам"],
+    ["table_fill", "Заполнить таблицу", TableIcon, "поля в ячейках"],
 ];
 
 const QUESTION_ITEMS: SlashItem[] = (

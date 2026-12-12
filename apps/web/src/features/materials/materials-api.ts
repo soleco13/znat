@@ -1,6 +1,7 @@
 import type {
   AssetUrl,
   CreateMaterialResult,
+  MaterialArchiveResult,
   ImportedQuestionsResult,
   ListMaterialsQuery,
   Material,
@@ -15,7 +16,7 @@ import type {
   PublishMaterialResult,
   UpdateMaterialResult,
 } from "@school/shared";
-import { apiFetch } from "../../shared/api-client.js";
+import { apiFetch, apiUpload } from "../../shared/api-client.js";
 
 /** Библиотека материалов (Э9.1, §8 ТЗ). admin/methodist/teacher — ученик библиотеку не листает. */
 export function listMaterials(query: ListMaterialsQuery = {}): Promise<{ items: MaterialSummary[] }> {
@@ -125,4 +126,31 @@ export function importQuestionsFromDocument(file: File): Promise<ImportedQuestio
  */
 export function getAssetUrl(assetId: string): Promise<AssetUrl> {
   return apiFetch<AssetUrl>(`/assets/${assetId}/url`);
+}
+
+/** Убрать материал в архив (2026-12-12): учителя его больше не видят. */
+export function archiveMaterial(id: string): Promise<MaterialArchiveResult> {
+  return apiFetch<MaterialArchiveResult>(`/materials/${id}/archive`, { method: "POST" });
+}
+
+/** Вернуть материал из архива в библиотеку. */
+export function restoreMaterial(id: string): Promise<MaterialArchiveResult> {
+  return apiFetch<MaterialArchiveResult>(`/materials/${id}/restore`, { method: "POST" });
+}
+
+/** Копия материала своего пространства — новым черновиком (последняя версия, с ключами ответов). */
+export async function duplicateMaterial(id: string): Promise<CreateMaterialResult> {
+  const { material } = await getMaterial(id);
+  return createMaterial({ ...material, id: crypto.randomUUID(), title: `${material.title} (копия)` });
+}
+
+/** Файл в медиатеку с прогрессом отправки. Видео — отдельным маршрутом, потоком на сервер. */
+export function uploadMediaWithProgress(
+  file: File,
+  opts: { onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+): Promise<MediaAsset> {
+  const form = new FormData();
+  form.append("file", file);
+  const path = file.type.startsWith("video/") ? "/materials/media/video" : "/materials/media";
+  return apiUpload<MediaAsset>(path, form, opts);
 }

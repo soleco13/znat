@@ -437,6 +437,12 @@ export const materials = pgTable(
     topic: text("topic"),
     status: materialStatusEnum("status").notNull().default("draft"),
     /**
+     * Архив методиста (2026-12-12): не `null` — материал убран из библиотеки,
+     * учителя его не видят. Через `MATERIAL_ARCHIVE_DAYS` уборка удаляет его,
+     * если он ни разу не выдавался на уроках; выданный остаётся скрытым.
+     */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
      * Версия, которую реально видит школа/выдаёт учитель (Э9.8) — НЕ то же,
      * что «последняя версия» (`material_versions`, `ORDER BY version DESC`):
      * после первой публикации методист может копить правку в НОВОЙ версии

@@ -60,6 +60,7 @@ import {
   validateMaterial,
 } from "./materials-api.js";
 import { type AutosaveStatus, useMaterialAutosave } from "./useMaterialAutosave.js";
+import { EditorBar, SheetHead } from "../methodist/EditorBar.js";
 
 const STATUS_META: Record<MaterialStatus, { label: string; variant: "gray" | "yellow" | "green" }> = {
   draft: { label: "Черновик", variant: "gray" },
@@ -96,6 +97,8 @@ export function MaterialEditorPage() {
   const justLoaded = useRef(false);
 
   const autosave = useMaterialAutosave(id ?? null, canEdit);
+  // Кабинет методиста (макет 2026-12-12) — своя шапка, лист-плитка и «Добавить блок».
+  const methodistUi = canEdit && currentUser?.role === "methodist";
 
   async function runValidation(): Promise<MaterialValidationIssue[]> {
     if (!id) return [];
@@ -111,6 +114,7 @@ export function MaterialEditorPage() {
     getMaterial(id)
       .then((detail) => {
         if (cancelled) return;
+        autosave.prime(detail.material);
         setMaterial(detail.material);
         setStatus(detail.status);
         setIsCurrent(detail.isCurrent);
@@ -134,6 +138,11 @@ export function MaterialEditorPage() {
     autosave.queue(material);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [material]);
+
+  // Первая сохранённая правка опубликованного — это уже «неопубликованные правки».
+  useEffect(() => {
+    if (autosave.status === "saved" && status === "published") setIsCurrent(false);
+  }, [autosave.status, status]);
 
   // Прокрутка к блоку, на который кликнули в «Проверке» или который только
   // что вставили.
@@ -179,6 +188,49 @@ export function MaterialEditorPage() {
   }
 
   const readOnly = !canEdit;
+
+  if (methodistUi && id && status) {
+    return (
+      <div className={cn("mx-auto flex min-h-dvh flex-col", mode === "preview" ? "max-w-[1440px]" : "max-w-[1240px]")}>
+        <EditorBar
+          material={material}
+          materialId={id}
+          status={status}
+          isCurrent={isCurrent}
+          mode={mode}
+          onModeChange={setMode}
+          autosaveStatus={autosave.status}
+          onFlushPending={() => autosave.flush()}
+          onValidate={runValidation}
+          onStatusChange={setStatus}
+          onPublished={() => setIsCurrent(true)}
+          onLayoutChange={(layout) => updateSettings({ layout })}
+          onSelectBlock={(blockId) => {
+            setMode("edit");
+            setFocusBlockId(blockId);
+          }}
+        />
+        {mode === "preview" ? (
+          <PreviewSheet material={material} readOnly={false} notice={null} quiet />
+        ) : (
+          <article className="pf-ease mx-auto mt-2 w-full max-w-[860px] rounded-[28px] bg-card px-5 pb-10 pt-8 sm:px-14 sm:pb-14 sm:pt-12" style={{ animationName: "pf-rise", animationDuration: "0.7s" }}>
+            <SheetHead
+              material={material}
+              onTitle={(title) => patchMaterial({ title })}
+              onSaveMeta={(meta) => saveMeta({ title: material.title, ...meta })}
+            />
+            <MaterialDocEditor
+              key={`${id}:${material.settings.layout}`}
+              material={material}
+              onChange={setMaterial}
+              layout={material.settings.layout}
+              addButton
+            />
+          </article>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -381,6 +433,7 @@ function EditorTopBar({
 /** Подпись автосохранения; в покое (`idle`) не показывается — статус материала уже в бейдже. */
 function autosaveLabel(status: Exclude<AutosaveStatus, "idle">): string {
   switch (status) {
+    case "pending":
     case "saving":
       return "сохранение…";
     case "saved":
@@ -634,13 +687,13 @@ function MetaChip({
 
 // ─── Просмотр глазами ученика ────────────────────────────────────────────
 
-function PreviewSheet({ material, readOnly, notice }: { material: Material; readOnly: boolean; notice: string | null }) {
+function PreviewSheet({ material, readOnly, notice, quiet }: { material: Material; readOnly: boolean; notice: string | null; quiet?: boolean }) {
   const [responses, setResponses] = useState<Record<string, QuestionResponse>>({});
   const publicMaterial = stripMaterialAnswerKeys(material, "editor-preview");
 
   return (
     <div className="mx-auto w-full max-w-[1440px] pb-24">
-      <div className="mx-auto mb-6 max-w-[720px] rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
+      <div className={cn("mx-auto mb-6 max-w-[720px] rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground", quiet && "hidden")}>
         {notice
           ? notice
           : readOnly

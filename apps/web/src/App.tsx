@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from "react";
 import { GuestJoinPage, ShortJoinPage } from "./features/guest/GuestJoinPage.js";
 import { AppShell } from "./shared/AppShell.js";
 import { TeacherShell } from "./shared/TeacherShell.js";
+import { MethodistShell } from "./features/methodist/MethodistShell.js";
 import { useAuthStore } from "./shared/auth-store.js";
 import { ErrorBoundary } from "./shared/ErrorBoundary.js";
 import { RequireAuth } from "./shared/RequireAuth.js";
@@ -47,6 +48,8 @@ const MaterialEditorPage = lazyNamed(() => import("./features/materials/Material
 const MaterialsEditorLandingPage = lazyNamed(() => import("./features/materials/MaterialsEditorLandingPage.js"), "MaterialsEditorLandingPage");
 const MaterialsLibraryPage = lazyNamed(() => import("./features/materials/MaterialsLibraryPage.js"), "MaterialsLibraryPage");
 const TeacherLibraryPage = lazyNamed(() => import("./features/materials/TeacherLibraryPage.js"), "TeacherLibraryPage");
+const MethodistLibraryPage = lazyNamed(() => import("./features/methodist/MethodistLibraryPage.js"), "MethodistLibraryPage");
+const MethodistCreatePage = lazyNamed(() => import("./features/methodist/MethodistCreatePage.js"), "MethodistCreatePage");
 const EgressPage = lazyNamed(() => import("./features/recordings/EgressPage.js"), "EgressPage");
 const RecordingReplayPage = lazyNamed(
   () => import("./features/recordings/RecordingReplayPage.js"),
@@ -68,8 +71,9 @@ const RoomPage = lazyNamed(
 /** Защищённая страница внутри общего каркаса приложения. `roles` — если задан, ограничивает доступ. */
 function Shell({ children, roles }: { children: ReactNode; roles?: Role[] }) {
   // Кабинет учителя — свой каркас (макет «ЛК учителя»); админ и методист — прежний.
-  const isTeacher = useAuthStore((s) => s.user?.role) === "teacher";
-  const Frame = isTeacher ? TeacherShell : AppShell;
+  const role = useAuthStore((s) => s.user?.role);
+  // Методист — свой каркас (макет 2026-12-12), не учительский и не админский.
+  const Frame = role === "teacher" ? TeacherShell : role === "methodist" ? MethodistShell : AppShell;
   const page = (
     <Frame>
       <ErrorBoundary>{children}</ErrorBoundary>
@@ -86,8 +90,15 @@ function LessonsRoute() {
 
 /** `/materials`: учитель — библиотека кабинета учителя, админ и методист — прежняя. */
 function LibraryRoute() {
-  const isTeacher = useAuthStore((s) => s.user?.role) === "teacher";
-  return isTeacher ? <TeacherLibraryPage /> : <MaterialsLibraryPage />;
+  const role = useAuthStore((s) => s.user?.role);
+  if (role === "methodist") return <MethodistLibraryPage />;
+  return role === "teacher" ? <TeacherLibraryPage /> : <MaterialsLibraryPage />;
+}
+
+/** `/materials/edit`: методисту — «Создание», админу — прежний список по статусам. */
+function CreateRoute() {
+  const role = useAuthStore((s) => s.user?.role);
+  return role === "methodist" ? <MethodistCreatePage /> : <MaterialsEditorLandingPage />;
 }
 
 export function App() {
@@ -158,7 +169,7 @@ export function App() {
         <Route path="/materials" element={<Shell><LibraryRoute /></Shell>} />
         <Route
           path="/materials/edit"
-          element={<Shell roles={["admin", "methodist"]}><MaterialsEditorLandingPage /></Shell>}
+          element={<Shell roles={["admin", "methodist"]}><CreateRoute /></Shell>}
         />
         <Route path="/materials/edit/:id" element={<Shell><MaterialEditorPage /></Shell>} />
         {/* §10.10 ТЗ — место на диске + архив записей всей школы, только admin. */}

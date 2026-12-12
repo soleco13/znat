@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Material, MaterialStatus } from "@school/shared";
 import { db } from "../../db/client.js";
 import { materials, materialVersions } from "../../db/schema.js";
@@ -307,6 +307,8 @@ export interface MaterialSummaryRow {
   createdBy: string | null;
   createdAt: Date;
   updatedAt: Date;
+  archivedAt: Date | null;
+  hasPendingEdits: boolean;
 }
 
 const summarySelection = {
@@ -319,6 +321,13 @@ const summarySelection = {
   createdBy: materials.createdBy,
   createdAt: materials.createdAt,
   updatedAt: materials.updatedAt,
+  archivedAt: materials.archivedAt,
+  // Опубликован, а последняя версия новее опубликованной — копятся правки (Э9.8).
+  hasPendingEdits: sql<boolean>`(${materials.status} = 'published' AND ${materials.currentVersionId} IS NOT NULL AND (
+    SELECT max(mv.version) FROM material_versions mv WHERE mv.material_id = ${materials.id}
+  ) > (
+    SELECT cv.version FROM material_versions cv WHERE cv.id = ${materials.currentVersionId}
+  ))`.mapWith(Boolean),
 };
 
 /** Сводки материалов по набору id в пределах школы (Э12: список материалов урока — «домашка»). */
@@ -350,9 +359,12 @@ export async function listMaterials(
     q?: string;
     status?: MaterialStatus;
     restrictToOwnerOrPublished?: string;
+    /** `true` — только архив, иначе архив скрыт. */
+    archived?: boolean;
   },
 ): Promise<MaterialSummaryRow[]> {
   const conditions = [eq(materials.schoolId, schoolId)];
+  conditions.push(filters.archived ? isNotNull(materials.archivedAt) : isNull(materials.archivedAt));
   if (filters.subject) conditions.push(eq(materials.subject, filters.subject));
   if (filters.topic) conditions.push(eq(materials.topic, filters.topic));
   if (filters.status) conditions.push(eq(materials.status, filters.status));
@@ -374,4 +386,37 @@ export async function listMaterials(
     .from(materials)
     .where(and(...conditions))
     .orderBy(desc(materials.updatedAt));
+}
+
+/** Убрать в архив (`at`) или вернуть (`null`). Возвращает `false`, если материала нет в школе. */
+export async function setMaterialArchived(schoolId: string, materialId: string, at: Date | null): Promise<boolean> {
+  const rows = await db
+    .update(materials)
+    .set({ archivedAt: at })
+    .where(and(eq(materials.schoolId, schoolId), eq(materials.id, materialId)))
+    .returning({ id: materials.id });
+  return rows.length > 0;
+}
+
+/**
+ * Уборка архива: удаляет материалы, убранные в архив раньше `before`, ТОЛЬКО
+ * если они ни разу не попадали в уроки — нет привязки к уроку, выдачи и
+ * ответов учеников. Иначе удаление каскадом стёрло бы ответы учеников;
+ * такой материал так и остаётся скрытым в архиве. Таблицы чужих модулей
+ * читаются только в проверке NOT EXISTS (по имени), без импорта их схем.
+ */
+export async function purgeArchivedMaterials(before: Date): Promise<number> {
+  const rows = await db
+    .delete(materials)
+    .where(
+      and(
+        isNotNull(materials.archivedAt),
+        lt(materials.archivedAt, before),
+        sql`NOT EXISTS (SELECT 1 FROM lesson_materials lm WHERE lm.material_id = ${materials.id})`,
+        sql`NOT EXISTS (SELECT 1 FROM responses r WHERE r.material_id = ${materials.id})`,
+        sql`NOT EXISTS (SELECT 1 FROM activities a JOIN material_versions v ON v.id = a.material_version_id WHERE v.material_id = ${materials.id})`,
+      ),
+    )
+    .returning({ id: materials.id });
+  return rows.length;
 }

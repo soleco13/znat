@@ -7,6 +7,7 @@ import {
   listMaterialsQuerySchema,
   materialSourcesResponseSchema,
   listMediaAssetsQuerySchema,
+  materialArchiveResultSchema,
   materialDetailSchema,
   materialSchema,
   materialStatusResultSchema,
@@ -18,7 +19,7 @@ import {
   updateMaterialResultSchema,
 } from "@school/shared";
 import { AppError } from "../../plugins/errors.js";
-import { UPLOAD_LIMITS, withBufferedUpload } from "../../plugins/uploads.js";
+import { UPLOAD_LIMITS, openStreamedUpload, withBufferedUpload } from "../../plugins/uploads.js";
 import * as materialsService from "./service.js";
 
 const uuidParam = z.string().uuid();
@@ -45,6 +46,7 @@ export default async function materialsRoutes(app: FastifyInstance) {
           ...row,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
+          archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
         }),
       );
       return reply.send({ items });
@@ -110,6 +112,21 @@ export default async function materialsRoutes(app: FastifyInstance) {
       return reply.status(201).send(createMaterialResultSchema.parse({ materialId: result.materialId }));
     },
   );
+
+  // Архив методиста (2026-12-12): убрать из библиотеки и вернуть обратно.
+  app.post<{ Params: { id: string } }>("/materials/:id/archive", authorOnly, async (request, reply) => {
+    const parsed = uuidParam.safeParse(request.params.id);
+    if (!parsed.success) throw new AppError(400, "bad_material_id", "Некорректный идентификатор материала");
+    const at = await materialsService.archiveMaterial(request.user, parsed.data);
+    return reply.send(materialArchiveResultSchema.parse({ archivedAt: at.toISOString() }));
+  });
+
+  app.post<{ Params: { id: string } }>("/materials/:id/restore", authorOnly, async (request, reply) => {
+    const parsed = uuidParam.safeParse(request.params.id);
+    if (!parsed.success) throw new AppError(400, "bad_material_id", "Некорректный идентификатор материала");
+    await materialsService.restoreMaterial(request.user, parsed.data);
+    return reply.send(materialArchiveResultSchema.parse({ archivedAt: null }));
+  });
 
   // Версионирование и публикация (Э9.8, §8 ТЗ).
   app.post<{ Params: { id: string } }>(
@@ -190,6 +207,19 @@ export default async function materialsRoutes(app: FastifyInstance) {
     const query = listMediaAssetsQuerySchema.parse(request.query);
     const items = await materialsService.listMediaAssets(request.user.schoolId, query.kind);
     return reply.send({ items: items.map((item) => mediaAssetSchema.parse(item)) });
+  });
+
+  // Видео (2026-12-12) — только файлом на наш сервер, без ссылок на чужие сайты.
+  app.post("/materials/media/video", authorOnly, async (request, reply) => {
+    const file = await openStreamedUpload(request, UPLOAD_LIMITS.mediaVideo);
+    const asset = await materialsService.uploadMediaVideo({
+      stream: file.stream,
+      mimeType: file.mimetype,
+      originalName: file.filename,
+      schoolId: request.user.schoolId,
+      uploadedBy: request.user.sub,
+    });
+    return reply.send(mediaAssetSchema.parse(asset));
   });
 
   app.post(

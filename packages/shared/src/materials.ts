@@ -449,8 +449,37 @@ export const materialSummarySchema = z.object({
   createdBy: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** Архив методиста: когда убран из библиотеки; `null` — в библиотеке. */
+  archivedAt: z.string().nullable().optional(),
+  /** Опубликован, и поверх уже копятся неопубликованные правки. */
+  hasPendingEdits: z.boolean().optional(),
 });
 export type MaterialSummary = z.infer<typeof materialSummarySchema>;
+
+/** Сколько дней материал лежит в архиве, прежде чем уборка его удалит (если он не выдавался на уроках). */
+export const MATERIAL_ARCHIVE_DAYS = 30;
+
+/** Ответ `POST /materials/:id/archive` и `/restore`. */
+export const materialArchiveResultSchema = z.object({ archivedAt: z.string().nullable() });
+export type MaterialArchiveResult = z.infer<typeof materialArchiveResultSchema>;
+
+/** Фиксированный список предметов библиотеки «Матиса» (решение владельца 2026-12-12) + «Другое» своим словом. */
+export const SCHOOL_SUBJECTS = [
+  "Математика",
+  "Алгебра",
+  "Геометрия",
+  "Русский язык",
+  "Литература",
+  "Английский язык",
+  "Физика",
+  "Химия",
+  "Биология",
+  "География",
+  "История",
+  "Обществознание",
+  "Информатика",
+  "Окружающий мир",
+] as const;
 
 /**
  * Ответ `POST /materials` (Э9.10, §8 ТЗ — создание материала, до сих пор
@@ -496,6 +525,8 @@ export const listMaterialsQuerySchema = z.object({
   topic: z.string().min(1).optional(),
   q: z.string().min(1).optional(),
   status: materialStatusSchema.optional(),
+  /** `true` — только архив (видят авторы); по умолчанию архив скрыт. */
+  archived: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
 });
 export type ListMaterialsQuery = z.infer<typeof listMaterialsQuerySchema>;
 

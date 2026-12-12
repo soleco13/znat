@@ -125,17 +125,14 @@ export function ContentBlockFields({
         </div>
       );
     case "video":
+      // Только файлом на наш сервер (решение владельца 2026-12-12): ссылка на
+      // чужой сайт перестанет работать — и материал сломается.
       return (
-        <div className="flex flex-col gap-2">
-          <TextField
-            label="Ссылка на видео"
-            value={block.assetId}
-            onChange={(assetId) => onChange({ assetId })}
-          />
-          <p className="text-[11px] text-muted-foreground">
-            Загрузка видео в медиатеку появится позже — пока укажите ссылку.
-          </p>
-        </div>
+        <MediaAssetPicker
+          kind="video"
+          assetId={block.assetId}
+          onChange={(assetId) => onChange({ assetId })}
+        />
       );
     case "formula":
       return <FormulaEditor latex={block.latex} onChange={(latex) => onChange({ latex })} />;

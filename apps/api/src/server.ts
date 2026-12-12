@@ -68,6 +68,7 @@ import {
 } from "./modules/rooms/service.js";
 import { startRefreshTokenCleanup, stopRefreshTokenCleanup } from "./modules/auth/service.js";
 import { startUnverifiedCleanup, stopUnverifiedCleanup } from "./modules/registration/service.js";
+import { startMaterialArchiveCleanup, stopMaterialArchiveCleanup } from "./modules/materials/service.js";
 import { filesRoutes } from "./modules/storage/routes.js";
 import { pool } from "./db/client.js";
 import { rateLimitRedis, redis } from "./db/redis.js";
@@ -274,6 +275,7 @@ async function main() {
   startRawRecordingBackground();
   startRefreshTokenCleanup();
   startUnverifiedCleanup();
+  startMaterialArchiveCleanup();
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "Shutting down");
@@ -285,6 +287,7 @@ async function main() {
     await stopRawRecordingBackground().catch(() => undefined);
     stopRefreshTokenCleanup();
     stopUnverifiedCleanup();
+    stopMaterialArchiveCleanup();
     await stopConvertEvents();
     // Сокеты доски закрываются в app.close() — после этого Hocuspocus
     // сохраняет опустевшие документы; дожидаемся записи до закрытия пула БД.

@@ -44,7 +44,7 @@ export function QuestionView({ node, updateAttributes, deleteNode }: NodeViewPro
 
   return (
     <NodeViewWrapper className="group/q my-2">
-      <div className="rounded-md border border-border px-3 py-2 transition-colors focus-within:border-primary hover:border-primary-muted">
+      <div className="rounded-[22px] bg-secondary px-4 py-3.5 transition-shadow focus-within:shadow-[inset_0_0_0_2px_hsl(var(--primary))] sm:px-5 sm:py-4">
         <div
           className="flex items-center gap-2 pt-0.5 text-xs font-medium text-text-3"
           contentEditable={false}
@@ -124,9 +124,9 @@ function ChoiceInline({
   }
 
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col gap-1.5">
       {opts.map((o) => (
-        <div key={o.id} className="group/opt flex items-center gap-2">
+        <div key={o.id} className="group/opt flex items-center gap-2.5 rounded-[14px] bg-card px-3 py-2">
           <button
             type="button"
             onClick={() => toggleCorrect(o.id)}

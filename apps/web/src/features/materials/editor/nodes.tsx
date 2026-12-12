@@ -176,7 +176,7 @@ function MediaView({ node, updateAttributes, deleteNode }: NodeViewProps) {
   return (
     <NodeViewWrapper className="group/m my-2">
       <div
-        className="relative rounded-lg border border-border bg-card/60 p-3"
+        className="relative rounded-[22px] bg-secondary p-4"
         contentEditable={false}
       >
         <div className="mb-2 flex items-center justify-between text-xs font-medium text-text-3">
@@ -332,7 +332,7 @@ function SpoilerView({ node, updateAttributes, deleteNode }: NodeViewProps) {
 
   return (
     <NodeViewWrapper className="group/sp my-2">
-      <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg border border-border bg-card/60">
+      <Collapsible open={open} onOpenChange={setOpen} className="rounded-[22px] bg-secondary">
         <div
           className="flex items-center justify-between gap-2 px-3 py-1.5"
           contentEditable={false}
@@ -501,7 +501,7 @@ function TemplateGroupView({ node, editor, getPos, deleteNode }: NodeViewProps) 
       <Collapsible
         open={open}
         onOpenChange={setOpen}
-        className="rounded-md border border-border px-3 py-1.5 transition-colors hover:border-primary-muted"
+        className="rounded-[24px] px-3 py-2 shadow-[inset_0_0_0_2px_hsl(var(--secondary))] transition-shadow hover:shadow-[inset_0_0_0_2px_var(--c-primary-muted)]"
       >
         <div
           className="flex items-center justify-between gap-2 py-0.5 opacity-60 transition-opacity group-hover/tg:opacity-100"

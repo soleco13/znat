@@ -78,6 +78,39 @@ export async function uploadMediaAsset(input: {
   return toMediaAsset(row);
 }
 
+/**
+ * Видео в медиатеку — потоком, без буфера в памяти (файлы до сотен МБ).
+ * Тип проверяется по MIME до чтения тела; превышение лимита рвёт поток
+ * ошибкой 413 внутри `storageService.uploadFile`, обрезанный файл не сохраняется.
+ */
+export async function uploadMediaVideo(input: {
+  stream: NodeJS.ReadableStream;
+  mimeType: string;
+  originalName: string;
+  schoolId: string;
+  uploadedBy: string;
+}): Promise<MediaAsset> {
+  if (!mediaVideoMimeTypeSchema.safeParse(input.mimeType).success) {
+    input.stream.resume();
+    throw new AppError(400, "unsupported_type", "Видео — только MP4 или WebM");
+  }
+  const { storageKey, sizeBytes } = await storageService.uploadFile({
+    stream: input.stream as Readable,
+    suggestedName: input.originalName,
+    schoolId: input.schoolId,
+  });
+  const row = await mediaRepo.insertMediaAsset({
+    schoolId: input.schoolId,
+    uploadedBy: input.uploadedBy,
+    kind: "video",
+    originalName: input.originalName,
+    mimeType: input.mimeType,
+    sizeBytes,
+    storageKey,
+  });
+  return toMediaAsset(row);
+}
+
 /** Видимость по роли (кто вообще может дойти до этого вызова) решает роут (`requireRole`, как и у остального `materials`) — здесь только сама выборка школы + опциональный фильтр по `kind`, без ограничения по загрузившему. */
 export async function listMediaAssets(schoolId: string, kind?: MediaAssetKind): Promise<MediaAsset[]> {
   const rows = await mediaRepo.listMediaAssetRows(schoolId, kind);

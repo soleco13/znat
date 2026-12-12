@@ -1,0 +1,2 @@
+/* Кабинет методиста (макет 2026-12-12) — то, чего нет в account.css. */
+@keyframes mth-indet { from { transform: translateX(-100%); } to { transform: translateX(300%); } }

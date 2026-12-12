@@ -4,7 +4,7 @@ import type { MediaAsset, MediaAssetKind } from "@school/shared";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/shared/ui/button";
-import { listMediaAssets, uploadMediaAsset } from "./materials-api.js";
+import { listMediaAssets, uploadMediaWithProgress } from "./materials-api.js";
 
 /**
  * Медиатека — пикер файла для `image`/`audio` блоков (Э9.7). Выбор из уже
@@ -22,7 +22,7 @@ export function MediaAssetPicker({
 }) {
   const [items, setItems] = useState<MediaAsset[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState<number | null>(null);
   const [browsing, setBrowsing] = useState(false);
 
   useEffect(() => {
@@ -41,19 +41,21 @@ export function MediaAssetPicker({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setUploading(true);
+    setUploading(0);
     setError(null);
     try {
-      const asset = await uploadMediaAsset(file);
+      const asset = await uploadMediaWithProgress(file, { onProgress: (f) => setUploading(f) });
       setItems((prev) => [asset, ...(prev ?? [])]);
       onChange(asset.id);
       setBrowsing(false);
-    } catch {
+    } catch (err) {
       setError(
-        "Не удалось загрузить файл (PNG/JPEG/WebP для картинок, MP3/WAV/OGG/M4A/WebM для аудио)",
+        err instanceof Error && err.message
+          ? err.message
+          : "Не удалось загрузить файл (PNG/JPEG/WebP для картинок, MP3/WAV/OGG/M4A для аудио, MP4/WebM для видео)",
       );
     } finally {
-      setUploading(false);
+      setUploading(null);
     }
   }
 
@@ -75,16 +77,18 @@ export function MediaAssetPicker({
         <Button asChild variant="outline" size="sm" className="cursor-pointer">
           <label>
             <Upload aria-hidden />
-            {uploading ? "Загрузка…" : "Загрузить новый"}
+            {uploading === null ? "Загрузить новый" : uploading >= 1 ? "Обрабатываем…" : `Загрузка ${Math.round(uploading * 100)}%`}
             <input
               type="file"
               accept={
                 kind === "image"
                   ? "image/png,image/jpeg,image/webp"
-                  : "audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/webm"
+                  : kind === "video"
+                    ? "video/mp4,video/webm"
+                    : "audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/webm"
               }
               onChange={handleUpload}
-              disabled={uploading}
+              disabled={uploading !== null}
               className="hidden"
             />
           </label>
@@ -143,6 +147,8 @@ function AssetPreview({ asset }: { asset: MediaAsset }) {
           alt={asset.originalName}
           className="size-12 rounded object-cover"
         />
+      ) : asset.kind === "video" ? (
+        <video src={asset.url} controls className="h-24 max-w-[240px] rounded" />
       ) : (
         <audio src={asset.url} controls className="h-8 flex-1" />
       )}

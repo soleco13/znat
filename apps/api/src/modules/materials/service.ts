@@ -3,6 +3,7 @@
  * файл, реализация движка проверки (Э8.3, читать построчно) — в `grading.ts`.
  */
 import {
+  MATERIAL_ARCHIVE_DAYS,
   materialSchema,
   type AccessTokenPayload,
   type ListMaterialsQuery,
@@ -13,13 +14,14 @@ import {
 } from "@school/shared";
 import { hasRole } from "../../plugins/roles.js";
 import { AppError } from "../../plugins/errors.js";
+import { logTaskFailure } from "../../plugins/logger.js";
 import * as billingService from "../billing/service.js";
 import * as schoolSettingsService from "../school-settings/service.js";
 import * as repo from "./repo.js";
 import { validateMaterial } from "./validation.js";
 
 export { gradeResponse } from "./grading.js";
-export { uploadMediaAsset, listMediaAssets, getMediaAssetUrl } from "./media-library.js";
+export { uploadMediaAsset, uploadMediaVideo, listMediaAssets, getMediaAssetUrl } from "./media-library.js";
 export { importQuestionsFromDocument } from "./document-import.js";
 
 /** Версия материала с уже разобранным (`materialSchema`) содержимым. */
@@ -434,6 +436,7 @@ export async function getMaterialSummaries(
 export async function assertMaterialInSchool(schoolId: string, materialId: string): Promise<void> {
   const [row] = await getMaterialSummaries(schoolId, [materialId]);
   if (!row) throw new AppError(404, "material_not_found", "Материал не найден");
+  if (row.archivedAt) throw new AppError(404, "material_archived", "Материал убран в архив");
 }
 
 export async function listMaterials(
@@ -451,6 +454,7 @@ export async function listMaterials(
       q: query.q,
       status: "published",
       restrictToOwnerOrPublished: undefined,
+      archived: false,
     });
   }
   // Ревизия Э12.7: учитель видит в библиотеке только ОПУБЛИКОВАННЫЕ
@@ -463,7 +467,50 @@ export async function listMaterials(
     q: query.q,
     status: teacher ? "published" : query.status,
     restrictToOwnerOrPublished: undefined,
+    // Архив видят только авторы.
+    archived: teacher ? false : (query.archived ?? false),
   });
+}
+
+/** Убрать материал своего пространства в архив (автор). Учителя его больше не видят. */
+export async function archiveMaterial(user: AccessTokenPayload, materialId: string): Promise<Date> {
+  if (!canAuthor(user)) throw new AppError(403, "forbidden", "Убирать материалы в архив может методист или администратор");
+  const at = new Date();
+  if (!(await repo.setMaterialArchived(user.schoolId, materialId, at))) {
+    throw new AppError(404, "material_not_found", "Материал не найден");
+  }
+  return at;
+}
+
+/** Вернуть материал из архива в библиотеку (автор). */
+export async function restoreMaterial(user: AccessTokenPayload, materialId: string): Promise<void> {
+  if (!canAuthor(user)) throw new AppError(403, "forbidden", "Возвращать материалы из архива может методист или администратор");
+  if (!(await repo.setMaterialArchived(user.schoolId, materialId, null))) {
+    throw new AppError(404, "material_not_found", "Материал не найден");
+  }
+}
+
+const ARCHIVE_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let archiveCleanupTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Удалить материалы, пролежавшие в архиве `MATERIAL_ARCHIVE_DAYS` дней и ни разу не выданные. */
+export async function runMaterialArchiveCleanupOnce(now = new Date()): Promise<number> {
+  return repo.purgeArchivedMaterials(new Date(now.getTime() - MATERIAL_ARCHIVE_DAYS * 24 * 60 * 60 * 1000));
+}
+
+export function startMaterialArchiveCleanup(): void {
+  if (archiveCleanupTimer) return;
+  archiveCleanupTimer = setInterval(() => {
+    runMaterialArchiveCleanupOnce().catch((err) => logTaskFailure("materials.archive_cleanup", err));
+  }, ARCHIVE_CLEANUP_INTERVAL_MS);
+  archiveCleanupTimer.unref?.();
+}
+
+export function stopMaterialArchiveCleanup(): void {
+  if (archiveCleanupTimer) {
+    clearInterval(archiveCleanupTimer);
+    archiveCleanupTimer = null;
+  }
 }
 
 /**

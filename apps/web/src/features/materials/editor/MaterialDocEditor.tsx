@@ -5,6 +5,8 @@ import { Placeholder } from "@tiptap/extensions/placeholder";
 import {
   Baseline,
   Bold,
+  CircleDot,
+  Layers,
   Heading2,
   Heading3,
   Italic,
@@ -15,6 +17,7 @@ import {
   Strikethrough,
   Type,
   Underline,
+  type LucideIcon,
 } from "lucide-react";
 import type { Material, MaterialLayout } from "@school/shared";
 
@@ -34,6 +37,7 @@ import { docToMaterial, materialToDoc } from "./serialize.js";
 import { SlashCommand } from "./slash-menu.js";
 import { SlideMarkers } from "./slide-markers.js";
 import { SuggestConstruct } from "./suggest-construct.js";
+import { AddBlockDialog, insertAtEnd } from "../../methodist/AddBlockDialog.js";
 import "./editor.css";
 
 const FONTS = [
@@ -63,12 +67,16 @@ export function MaterialDocEditor({
   material,
   onChange,
   layout,
+  addButton = false,
 }: {
   material: Material;
   onChange: (m: Material) => void;
   /** `slides` — показывать метки границ слайдов прямо в полотне (доп. Э13). */
   layout: MaterialLayout;
+  /** Кабинет методиста: большая кнопка «Добавить блок» под листом и окно с плитками. */
+  addButton?: boolean;
 }) {
+  const [adding, setAdding] = useState<null | "content" | "questions" | "constructs">(null);
   const [constructInsert, setConstructInsert] = useState<
     ((c: MaterialConstruct) => void) | null
   >(null);
@@ -83,6 +91,7 @@ export function MaterialDocEditor({
   const scheduleSave = useCallback((editor: Editor) => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
+      timer.current = null;
       onChangeRef.current(docToMaterial(editor.getJSON(), materialRef.current));
     }, SAVE_DEBOUNCE_MS);
   }, []);
@@ -124,9 +133,12 @@ export function MaterialDocEditor({
 
   useEffect(() => {
     return () => {
-      if (timer.current) clearTimeout(timer.current);
-      // сбросить накопленный черновик перед размонтированием
-      if (editor && !editor.isDestroyed) {
+      // Сбросить накопленную правку перед размонтированием — только если она
+      // есть: без правок «Просмотр» раньше всё равно отправлял материал на
+      // сервер, и у опубликованного появлялись «правки» из ничего.
+      if (timer.current && editor && !editor.isDestroyed) {
+        clearTimeout(timer.current);
+        timer.current = null;
         onChangeRef.current(docToMaterial(editor.getJSON(), materialRef.current));
       }
     };
@@ -176,12 +188,69 @@ export function MaterialDocEditor({
 
       <EditorContent editor={editor} />
 
+      {addButton ? (
+        <AddBlockArea editor={editor} onOpen={setAdding} />
+      ) : null}
+      {addButton ? (
+        <AddBlockDialog
+          editor={editor}
+          open={adding !== null}
+          onOpenChange={(o) => !o && setAdding(null)}
+          initialTab={adding ?? "content"}
+          subject={material.subject}
+          layout={layout}
+        />
+      ) : null}
+
       <ConstructPickerDialog
         open={constructInsert !== null}
         onOpenChange={(o) => !o && setConstructInsert(null)}
         onPick={onPickConstruct}
         initialQuery={constructQuery}
       />
+    </div>
+  );
+}
+
+/** Под листом: у пустого — «С чего начнём?» плитками, всегда — большая кнопка «Добавить блок». */
+function AddBlockArea({ editor, onOpen }: { editor: Editor; onOpen: (tab: "content" | "questions" | "constructs") => void }) {
+  const empty = useEditorState({ editor, selector: ({ editor }) => editor.isEmpty });
+  const quick: [string, LucideIcon, () => void][] = [
+    ["Текст", Type, () => insertAtEnd(editor, [{ type: "paragraph" }])],
+    ["Заголовок", Heading2, () => insertAtEnd(editor, [{ type: "heading", attrs: { level: 2 } }])],
+    ["Вопрос", CircleDot, () => onOpen("questions")],
+    ["Готовый блок", Layers, () => onOpen("constructs")],
+  ];
+  return (
+    <div className="mt-8 flex flex-col gap-3">
+      {empty ? (
+        <>
+          <p className="text-sm font-semibold text-muted-foreground">С чего начнём?</p>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {quick.map(([label, Icon, run]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={run}
+                className="flex items-center gap-3 rounded-[22px] bg-secondary p-2.5 pr-3 text-left text-[15px] font-bold text-foreground transition-[background-color,transform] duration-200 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+              >
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-card">
+                  <Icon className="size-[18px]" aria-hidden />
+                </span>
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => onOpen("content")}
+        className="flex h-16 w-full items-center justify-center gap-2.5 rounded-[22px] bg-accent text-[16px] font-bold text-primary transition-[background-color,transform] duration-200 hover:bg-primary-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99]"
+      >
+        <Plus className="size-5" aria-hidden />
+        Добавить блок
+      </button>
     </div>
   );
 }

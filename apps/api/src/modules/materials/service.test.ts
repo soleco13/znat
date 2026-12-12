@@ -87,7 +87,15 @@ describe("listMaterials (Э9.1, §7.2/§4.2 ТЗ: библиотека, «лич
       q: "квадрат",
       status: "draft",
       restrictToOwnerOrPublished: undefined,
+      archived: false,
     });
+  });
+
+  it("архив видят только авторы: учителю всегда без архива", async () => {
+    await listMaterials(TEACHER, { archived: true });
+    expect(repoMock.listMaterials).toHaveBeenLastCalledWith(SCHOOL, expect.objectContaining({ archived: false, status: "published" }));
+    await listMaterials(ADMIN, { archived: true });
+    expect(repoMock.listMaterials).toHaveBeenLastCalledWith(SCHOOL, expect.objectContaining({ archived: true }));
   });
 });
 

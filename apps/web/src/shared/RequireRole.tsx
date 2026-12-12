@@ -7,7 +7,7 @@ import { useAuthStore } from "./auth-store.js";
 
 /** Куда отправить роль, если её не пускают на страницу (§4.2 ТЗ). */
 function homeFor(role: Role | undefined): string {
-  if (role === "methodist") return "/materials";
+  if (role === "methodist") return "/materials/edit";
   return "/lessons";
 }
 
@@ -27,7 +27,7 @@ export function RequireRole({ roles, children }: { roles: Role[]; children: Reac
   return <>{children}</>;
 }
 
-/** `/` → домашняя страница роли: методист → библиотека, остальные → уроки. */
+/** `/` → домашняя страница роли: методист → «Создание», остальные → уроки. */
 export function HomeRedirect() {
   const role = useAuthStore((s) => s.user?.role);
   // Пространство «Матис» (`kind: platform`) — не школа: уроков и тарифа там нет.
@@ -45,6 +45,6 @@ export function HomeRedirect() {
     };
   }, [kind]);
   if (kind === undefined) return null;
-  if (kind === "platform") return <Navigate to={role === "admin" ? "/platform" : "/materials"} replace />;
+  if (kind === "platform") return <Navigate to={role === "admin" ? "/platform" : role === "methodist" ? "/materials/edit" : "/materials"} replace />;
   return <Navigate to={homeFor(role)} replace />;
 }
