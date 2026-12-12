@@ -39,6 +39,25 @@ function constructSubject(subject: string): string | null {
  * Вставить узлы в конец листа. Пустой абзац в конце (он там почти всегда)
  * заменяем, чтобы над новым блоком не оставалась пустая строка.
  */
+/**
+ * Вставить узлы туда, где стоит курсор: пустую строку под курсором заменяем,
+ * иначе — сразу после блока с курсором. Курсора в листе нет — в конец.
+ */
+export function insertAtCursor(editor: Editor, nodes: JSONContent[]) {
+  const { $from } = editor.state.selection;
+  if ($from.depth < 1) return insertAtEnd(editor, nodes);
+  const d = $from.depth;
+  const parent = $from.parent;
+  // Пустая строка под курсором (в том числе внутри готового блока) — заменяем её.
+  if (parent.type.name === "paragraph" && parent.content.size === 0) {
+    const from = $from.before(d);
+    editor.chain().insertContentAt({ from, to: $from.after(d) }, nodes).focus().scrollIntoView().run();
+    return;
+  }
+  // Иначе — сразу после блока верхнего уровня, где курсор.
+  editor.chain().insertContentAt($from.after(1), nodes).focus().scrollIntoView().run();
+}
+
 export function insertAtEnd(editor: Editor, nodes: JSONContent[]) {
   const { doc } = editor.state;
   const last = doc.lastChild;
@@ -91,6 +110,7 @@ export function AddBlockDialog({
   subject,
   layout,
   initialTab = "content",
+  where = "end",
 }: {
   editor: Editor;
   open: boolean;
@@ -98,6 +118,8 @@ export function AddBlockDialog({
   subject: string;
   layout: MaterialLayout;
   initialTab?: Tab;
+  /** `cursor` — «+» или «/» у строки в листе; `end` — большая кнопка под листом. */
+  where?: "cursor" | "end";
 }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [all, setAll] = useState(false);
@@ -113,7 +135,7 @@ export function AddBlockDialog({
   function done(nodes: JSONContent[]) {
     onOpenChange(false);
     // Окно закрывается анимацией — вставляем, когда фокус вернётся в лист.
-    requestAnimationFrame(() => insertAtEnd(editor, nodes));
+    requestAnimationFrame(() => (where === "cursor" ? insertAtCursor : insertAtEnd)(editor, nodes));
   }
 
   function pickContent(key: string) {
@@ -130,7 +152,7 @@ export function AddBlockDialog({
 
   function onUploaded(asset: MediaAsset) {
     const block = createBlock(asset.kind);
-    insertAtEnd(editor, blockToNodes({ ...block, assetId: asset.id } as typeof block));
+    (where === "cursor" ? insertAtCursor : insertAtEnd)(editor, blockToNodes({ ...block, assetId: asset.id } as typeof block));
   }
 
   const own = constructSubject(subject);

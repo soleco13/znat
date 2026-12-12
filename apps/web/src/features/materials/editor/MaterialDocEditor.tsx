@@ -77,6 +77,13 @@ export function MaterialDocEditor({
   addButton?: boolean;
 }) {
   const [adding, setAdding] = useState<null | "content" | "questions" | "constructs">(null);
+  const [addWhere, setAddWhere] = useState<"cursor" | "end">("end");
+  // Кабинет методиста: «+» и «/» открывают окно «Добавить», а не старый список.
+  const openAddRef = useRef<(tab: "content" | "questions" | "constructs", where: "cursor" | "end") => void>(() => {});
+  openAddRef.current = (tab, where) => {
+    setAddWhere(where);
+    setAdding(tab);
+  };
   const [constructInsert, setConstructInsert] = useState<
     ((c: MaterialConstruct) => void) | null
   >(null);
@@ -110,21 +117,34 @@ export function MaterialDocEditor({
           } catch {
             /* позиция могла измениться — не критично */
           }
-          return "Пишите или «/» — блок или конструкция урока";
+          return addButton ? "Пишите текст или нажмите «+» — вопрос, картинка, готовый блок" : "Пишите или «/» — блок или конструкция урока";
         },
       }),
-      SlashCommand.configure({
-        onOpenConstructs: (insert, initialQuery) => {
-          setConstructInsert(() => insert);
-          setConstructQuery(initialQuery);
-        },
-      }),
+      ...(addButton
+        ? []
+        : [
+            SlashCommand.configure({
+              onOpenConstructs: (insert, initialQuery) => {
+                setConstructInsert(() => insert);
+                setConstructQuery(initialQuery);
+              },
+            }),
+          ]),
       SuggestConstruct,
       ...(layout === "slides" ? [SlideMarkers] : []),
     ],
     content: materialToDoc(material),
     editorProps: {
-      attributes: { class: "prose-editor min-h-[60vh] focus:outline-none" },
+      attributes: { class: cn("prose-editor focus:outline-none", addButton ? "min-h-[3rem]" : "min-h-[60vh]") },
+      handleKeyDown: (view, event) => {
+        if (!addButton || event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return false;
+        const { $from, empty } = view.state.selection;
+        if (!empty || $from.parent.type.name !== "paragraph" || $from.parent.content.size !== 0) return false;
+        const host = $from.depth > 1 ? $from.node(-1).type.name : "doc";
+        if (host === "questionBlock" || host === "callout") return false;
+        openAddRef.current("content", "cursor");
+        return true;
+      },
     },
     onUpdate: ({ editor }) => scheduleSave(editor),
     // Материал большой правится редко, история в памяти достаточна.
@@ -180,7 +200,7 @@ export function MaterialDocEditor({
           type="button"
           className="doc-add-btn"
           aria-label="Добавить блок"
-          onClick={() => editor.chain().focus().insertContent("/").run()}
+          onClick={() => (addButton ? openAddRef.current("content", "cursor") : editor.chain().focus().insertContent("/").run())}
         >
           <Plus className="size-4" />
         </button>
@@ -189,7 +209,7 @@ export function MaterialDocEditor({
       <EditorContent editor={editor} />
 
       {addButton ? (
-        <AddBlockArea editor={editor} onOpen={setAdding} />
+        <AddBlockArea editor={editor} onOpen={(tab) => openAddRef.current(tab, "end")} />
       ) : null}
       {addButton ? (
         <AddBlockDialog
@@ -197,6 +217,7 @@ export function MaterialDocEditor({
           open={adding !== null}
           onOpenChange={(o) => !o && setAdding(null)}
           initialTab={adding ?? "content"}
+          where={addWhere}
           subject={material.subject}
           layout={layout}
         />
