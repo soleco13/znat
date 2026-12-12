@@ -41,7 +41,7 @@
 | Площадка | Текст | Статус | Правила |
 |---|---|---|---|
 | Telegraph | 1-telegraph-doska.md | опубликовано: https://telegra.ph/Onlajn-doska-s-videosvyazyu-dlya-repetitora-chto-nuzhno-na-uroke-odin-na-odin-12-12 | без регистрации |
-| Дзен | 2-dzen-raspechatka.md | канал «Матис» создан, черновик готов; владелец принимает соглашение Дзена | ссылочный спам запрещён |
+| Дзен | 2-dzen-raspechatka.md | опубликовано 12.12: https://dzen.ru/a/ax0Oyy_-mkIejKBG | ссылочный спам запрещён |
 | vc.ru | 3-vcru-chatgpt.md | опубликовано 12.12: https://vc.ru/marketing/3316268 | посты, продвигающие коммерческий сервис, запрещены: в тексте нет ссылки |
 | ВК | 4-vk-post.md | владелец решил не публиковать | — |
 | TenChat | 5-tenchat.md | регистрация владельца не закончена (шаг 2 из 4) | — |
