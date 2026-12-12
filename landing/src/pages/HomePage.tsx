@@ -30,7 +30,7 @@ function Hero() {
             <span className="whitespace-nowrap">Онлайн-урок</span> в&nbsp;одной вкладке
           </h1>
           <p className="mt-5 max-w-[34em] text-body text-text-2 sm:mt-6 sm:text-lead">
-            Платформа для онлайн-уроков репетитора: видеосвязь, доска и слайды в одном окне.
+            Матис — платформа для репетиторов: видеосвязь, доска и слайды в одном окне.
             Ученик открывает ссылку и сразу попадает на урок, без регистрации и установки.
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
@@ -148,7 +148,7 @@ function Demo() {
           <p className="min-h-[3.2em] max-w-[60ch] text-small text-text-2 sm:min-h-0" aria-live="polite">
             {current.caption}
           </p>
-          <div className="mt-5 overflow-hidden rounded-lg border border-border bg-background shadow-md" aria-hidden>
+          <div className="mt-5 overflow-hidden rounded-lg border border-border bg-background shadow-md" aria-hidden data-nosnippet>
             {desktop ? (
               <FitBox width={DESKTOP_W} height={DESKTOP_H} maxScale={1}>
                 <RoomWindow scene={scene} />
@@ -165,7 +165,7 @@ function Demo() {
   );
 }
 
-const REASONS = [
+const REASONS: { title: string; text: string; href?: string; more?: string }[] = [
   {
     title: "Ученик входит по ссылке",
     text: "Имя, проверка камеры и микрофона — и он в классе. Аккаунт, пароль и установка не нужны: урок открывается в браузере на компьютере, планшете и телефоне.",
@@ -173,6 +173,8 @@ const REASONS = [
   {
     title: "Не нужно переключаться между сервисами",
     text: "Видео, доска, слайды и материалы открыты в одном окне. Учитель не рассылает три ссылки перед уроком, а ученик не теряется между вкладками.",
+    href: "/doska",
+    more: "Что умеет онлайн-доска",
   },
   {
     title: "Задания проверяются сами",
@@ -191,7 +193,14 @@ function Reasons() {
           {REASONS.map((r, i) => (
             <Reveal as="li" key={r.title} delay={i * 80} className="grid gap-3 border-b border-border py-8 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] sm:gap-10">
               <h3 className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-foreground">{r.title}</h3>
-              <p className="text-body text-text-2">{r.text}</p>
+              <div className="text-body text-text-2">
+                <p>{r.text}</p>
+                {r.href ? (
+                  <a href={r.href} className="mt-3 block w-fit text-small font-semibold text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors hover:decoration-primary">
+                    {r.more}
+                  </a>
+                ) : null}
+              </div>
             </Reveal>
           ))}
         </ul>

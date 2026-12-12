@@ -172,7 +172,7 @@ function Footer() {
 
         {FOOTER_LINKS.map((g) => (
           <div key={g.title}>
-            <h2 className="text-caption font-semibold text-text-3">{g.title}</h2>
+            <p className="text-caption font-semibold text-text-3">{g.title}</p>
             <ul className="mt-3 space-y-2">
               {g.links.map((l) => (
                 <li key={l.href}>
@@ -186,7 +186,7 @@ function Footer() {
         ))}
 
         <div>
-          <h2 className="text-caption font-semibold text-text-3">Связь</h2>
+          <p className="text-caption font-semibold text-text-3">Связь</p>
           <ul className="mt-3 space-y-2">
             <li>
               <a data-umami-event="Telegram" data-umami-event-place="подвал" href={SUPPORT_TELEGRAM_URL} target="_blank" rel="noreferrer" className="-my-1 inline-block py-1.5 text-small text-text-2 transition-colors duration-150 hover:text-foreground">

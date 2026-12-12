@@ -72,9 +72,9 @@ export function ArticlePage({ id, lead, sections }: { id: ArticleId; lead: strin
 
           <div className="mt-14 grid gap-12 border-t border-border pt-12 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-20">
             <nav aria-labelledby="toc-title" className="lg:sticky lg:top-28 lg:self-start">
-              <h2 id="toc-title" className="text-caption font-semibold text-text-3">
+              <p id="toc-title" className="text-caption font-semibold text-text-3">
                 Содержание
-              </h2>
+              </p>
               <ol className="mt-3 space-y-1">
                 {sections.map((s) => (
                   <li key={s.id}>

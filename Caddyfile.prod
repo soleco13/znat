@@ -175,7 +175,9 @@
 		reverse_proxy umami:3000
 	}
 	# robots.txt и sitemap.xml кладёт сборка лендинга (по VITE_SITE_URL).
-	@landing_seo path /robots.txt /sitemap.xml
+	# favicon.ico — для поисковиков, которые не читают <link rel="icon">;
+	# <ключ>.txt — ключ IndexNow, открытый по протоколу (landing/scripts/indexnow.mjs).
+	@landing_seo path /robots.txt /sitemap.xml /favicon.ico /9683e600fb9a419efc9da04aa689c3cb.txt
 	handle @landing_seo {
 		root * /srv/landing
 		file_server

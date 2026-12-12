@@ -14,9 +14,10 @@ import { ARTICLE_META } from "./src/lib/articles";
  * `@landing_page`, `@app_pages`), поэтому новый адрес добавлять и туда.
  */
 const PAGES: { path: string; file: string; lastmod?: string }[] = [
-  { path: "/", file: "index.html" },
-  { path: "/doska", file: "doska/index.html" },
-  { path: "/pricing", file: "pricing/index.html" },
+  // lastmod — дата последней правки ТЕКСТА страницы; без правок не менять.
+  { path: "/", file: "index.html", lastmod: "2026-12-12" },
+  { path: "/doska", file: "doska/index.html", lastmod: "2026-12-12" },
+  { path: "/pricing", file: "pricing/index.html", lastmod: "2026-12-12" },
   { path: "/contacts", file: "contacts/index.html" },
   ...ARTICLE_META.map((a) => ({ path: a.href, file: `${a.href.slice(1)}/index.html`, lastmod: a.published })),
 ];
@@ -78,65 +79,74 @@ function devPages(): Plugin {
 
 /**
  * Разметка Schema.org (JSON-LD) — только то, что видно на самой странице:
- * на главной — сайт и организация, на «Тарифах» — сервис с открытыми ценами,
- * у статьи — Article
- * (из src/lib/plans.ts, скрытые тарифы не попадают). Ни рейтингов, ни отзывов,
- * ни адреса — их на сайте нет.
+ * организация и сайт на главной, сервис с открытыми ценами (src/lib/plans.ts,
+ * скрытые тарифы не попадают) на главной, «Доске» и «Тарифах», Article у
+ * статьи, путь «Главная → страница» везде, кроме главной. Ни рейтингов, ни
+ * отзывов, ни адреса — их на сайте нет. FAQPage не ставим: Google убрал этот
+ * вид выдачи в мае 2026.
  */
-function structuredData(site: string, path: string): object | null {
+const CRUMBS: Record<string, string> = { "/doska": "Онлайн-доска", "/pricing": "Тарифы", "/contacts": "Контакты" };
+
+function structuredData(site: string, path: string): object {
+  const orgId = `${site}/#org`;
   const org = {
     "@type": "Organization",
-    "@id": `${site}/#org`,
+    "@id": orgId,
     name: "Матис",
     alternateName: ["Matís", "Matis"],
     url: `${site}/`,
-    logo: `${site}${BASE}og.png`,
+    logo: `${site}${BASE}logo.png`,
     email: SUPPORT_EMAIL,
+    sameAs: ["https://www.tiktok.com/@matis_edu"],
   };
-  if (path === "/") {
-    return {
-      "@context": "https://schema.org",
-      "@graph": [
-        org,
-        { "@type": "WebSite", "@id": `${site}/#site`, url: `${site}/`, name: "Матис", inLanguage: "ru", publisher: { "@id": `${site}/#org` } },
-      ],
-    };
-  }
+  const app = {
+    "@type": "SoftwareApplication",
+    "@id": `${site}/#app`,
+    name: "Матис",
+    url: `${site}/`,
+    applicationCategory: "EducationalApplication",
+    operatingSystem: "Web",
+    inLanguage: "ru",
+    image: `${site}${BASE}og.png`,
+    description: "Платформа для репетиторов: видеосвязь, онлайн-доска и слайды в одной вкладке. Ученик входит на урок по ссылке без регистрации.",
+    publisher: { "@id": orgId },
+    offers: PLANS.filter((p) => !p.hidden).map((p) => ({
+      "@type": "Offer",
+      name: p.name,
+      price: p.monthly,
+      priceCurrency: "RUB",
+      url: `${site}/pricing`,
+    })),
+  };
   const post = ARTICLE_META.find((a) => a.href === path);
+  const graph: object[] = [org];
+  if (path === "/") {
+    graph.push({ "@type": "WebSite", "@id": `${site}/#site`, url: `${site}/`, name: "Матис", inLanguage: "ru", publisher: { "@id": orgId } });
+  }
+  if (path === "/" || path === "/doska" || path === "/pricing") graph.push(app);
   if (post) {
-    return {
-      "@context": "https://schema.org",
+    graph.push({
       "@type": "Article",
       headline: post.headline,
       inLanguage: "ru",
-      datePublished: post.published,
-      dateModified: post.published,
+      datePublished: `${post.published}T09:00:00+03:00`,
+      dateModified: `${post.published}T09:00:00+03:00`,
       mainEntityOfPage: `${site}${path}`,
       image: `${site}${BASE}og.png`,
       author: { "@type": "Organization", name: "Матис", url: `${site}/` },
-      publisher: org,
-    };
+      publisher: { "@id": orgId },
+    });
   }
-  if (path === "/pricing") {
-    return {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      name: "Матис",
-      url: `${site}/`,
-      applicationCategory: "EducationalApplication",
-      operatingSystem: "Web",
-      description: "Платформа для онлайн-уроков: видеосвязь, доска и слайды в одном окне. Ученик входит на урок по ссылке.",
-      publisher: org,
-      offers: PLANS.filter((p) => !p.hidden).map((p) => ({
-        "@type": "Offer",
-        name: p.name,
-        price: p.monthly,
-        priceCurrency: "RUB",
-        url: `${site}/pricing`,
-      })),
-    };
+  if (path !== "/") {
+    graph.push({
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Главная", item: `${site}/` },
+        { "@type": "ListItem", position: 2, name: post?.label ?? CRUMBS[path], item: `${site}${path}` },
+      ],
+    });
   }
-  return null;
+  return { "@context": "https://schema.org", "@graph": graph };
 }
 
 /**
@@ -164,10 +174,12 @@ function seo(siteUrl: string | undefined, umamiWebsiteId: string | undefined): P
         if (!page) return html;
         const url = site + (page.path === "/" ? "/" : page.path);
         const ld = structuredData(site, page.path);
-        const ldTag = ld ? `    <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>\n` : "";
+        const ldTag = `    <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>\n`;
+        // Картинка ссылки 1200×630; max-image-preview — крупное превью в выдаче Google.
+        const image = `    <meta property="og:image" content="${site}${BASE}og.png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta property="og:image:alt" content="Урок в Матисе: доска и видео в одном окне" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta name="robots" content="max-image-preview:large" />\n`;
         return html.replace(
           "</head>",
-          `    <link rel="canonical" href="${url}" />\n    <meta property="og:url" content="${url}" />\n    <meta property="og:image" content="${site}${BASE}og.png" />\n    <meta name="twitter:card" content="summary" />\n${ldTag}${umami}  </head>`,
+          `    <link rel="canonical" href="${url}" />\n    <meta property="og:url" content="${url}" />\n${image}${ldTag}${umami}  </head>`,
         );
       },
     },

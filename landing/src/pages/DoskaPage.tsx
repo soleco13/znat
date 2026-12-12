@@ -7,19 +7,25 @@ import { useMedia } from "@/hooks/useMedia";
 import { DESKTOP_H, DESKTOP_W, FitBox, PHONE_H, PHONE_W, PhoneWindow, RoomWindow } from "@/lesson/RoomWindow";
 import { Layout } from "@/site/Layout";
 import { APP, ARTICLES } from "@/lib/site";
+import { PLANS, rub } from "@/lib/plans";
 
 /**
  * Онлайн-доска (/doska) — под запросы «онлайн доска для репетитора», «доска
- * онлайн для уроков» (docs/seo/02-demand-map.md). Только то, что есть в
- * уроке: apps/web/src/features/canvas (листы, фоны, слайды, фото, права).
+ * онлайн для уроков» (docs/seo/02-demand-map.md) и вопросы, с которыми
+ * репетиторы приходят из ChatGPT: сколько стоит, нужна ли регистрация, чем
+ * заменить Zoom с отдельной доской (docs/seo/08-geo-aeo-strategy.md). Условия
+ * стоят в начале прямым текстом. Только то, что есть в уроке:
+ * apps/web/src/features/canvas (листы, фоны, слайды, фото, права).
  */
 export function DoskaPage() {
   return (
     <Layout page="doska">
       <Hero />
       <Board />
+      <Terms />
+      <OneTab />
       <Tools />
-      <Control />
+      <Steps />
       <Subjects />
       <Questions />
       <Closing />
@@ -30,15 +36,18 @@ export function DoskaPage() {
 const link =
   "font-semibold text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors hover:decoration-primary";
 
+const START = PLANS.find((p) => p.id === "start")!;
+const TUTOR = PLANS.find((p) => p.id === "tutor")!;
+
 function Hero() {
   return (
     <section className="pb-14 pt-12 sm:pb-20 sm:pt-20">
       <div className="container-l">
         <div className="hero-in max-w-[760px]">
-          <h1 className="text-hero text-foreground">Онлайн-доска для уроков с&nbsp;учеником</h1>
+          <h1 className="text-hero text-foreground"><span className="whitespace-nowrap">Онлайн-доска</span> для репетитора с&nbsp;видеосвязью</h1>
           <p className="mt-6 max-w-[40em] text-body text-text-2 sm:text-lead">
-            Доска открыта в том же окне, что видео и слайды. Ученик переходит по ссылке и рисует вместе с вами —
-            без регистрации, установки и второго сервиса.
+            Матис — сервис для онлайн-уроков, в котором доска и видеозвонок открыты в одной вкладке браузера. Ученик
+            переходит по ссылке, вводит имя и рисует вместе с вами.
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
             <a data-umami-event="Начать бесплатно" data-umami-event-place="доска, первый экран" href={APP.register} className={cn(buttonVariants({ size: "cta" }), "group")}>
@@ -49,6 +58,10 @@ function Hero() {
               Тарифы
             </a>
           </div>
+          <p className="mt-6 max-w-[44em] text-small text-text-3">
+            Бесплатно и без срока — до {START.studentsPerLesson} учеников в уроке. Ученику не нужны регистрация и
+            установка.
+          </p>
         </div>
       </div>
     </section>
@@ -61,7 +74,7 @@ function Board() {
   return (
     <section aria-label="Доска в уроке" className="border-t border-border bg-card py-14 sm:py-20">
       <div className="container-l">
-        <div className="overflow-hidden rounded-lg border border-border bg-background shadow-md" aria-hidden>
+        <div className="overflow-hidden rounded-lg border border-border bg-background shadow-md" aria-hidden data-nosnippet>
           {desktop ? (
             <FitBox width={DESKTOP_W} height={DESKTOP_H} maxScale={1}>
               <RoomWindow scene="board" />
@@ -80,10 +93,131 @@ function Board() {
   );
 }
 
+const TERMS: { label: string; start: string; tutor: string }[] = [
+  { label: "Цена", start: "0 ₽, без срока", tutor: `${rub(TUTOR.monthly)} в месяц` },
+  { label: "Учеников в уроке", start: `до ${START.studentsPerLesson}`, tutor: `до ${TUTOR.studentsPerLesson}` },
+  { label: "Длительность урока", start: "без ограничений", tutor: "без ограничений" },
+  { label: "Доска и видеосвязь", start: "есть", tutor: "есть" },
+  { label: "Слайды из PDF и PowerPoint", start: "есть", tutor: "есть" },
+  { label: "Показ экрана", start: "есть", tutor: "есть" },
+  { label: "Запись уроков", start: "нет", tutor: `${TUTOR.recordingHours} ч в месяц, хранится ${TUTOR.retentionDays} дней` },
+];
+
+const th = "py-3 pr-4 align-bottom font-bold text-foreground";
+const td = "py-4 pr-4 text-text-2";
+
+/** Условия — сразу после показа доски: за ними приходят из поиска и ИИ-ответов. */
+function Terms() {
+  return (
+    <section aria-labelledby="terms-title" className="py-20 sm:py-28">
+      <div className="container-l grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-20">
+        <div>
+          <h2 id="terms-title" className="max-w-[14ch] text-h2 text-foreground">
+            Что можно бесплатно
+          </h2>
+          <p className="mt-5 max-w-[40ch] text-body text-text-2">
+            Доска на бесплатном тарифе та же, что на платном. Платят за большую группу и запись уроков. Ученики не платят
+            никогда.
+          </p>
+        </div>
+        <div>
+          <table className="w-full border-collapse text-left text-small">
+            <caption className="sr-only">Условия тарифов «Старт» и «Репетитор»</caption>
+            <thead>
+              <tr className="border-b border-foreground">
+                <th scope="col" className={th}>
+                  <span className="sr-only">Условие</span>
+                </th>
+                <th scope="col" className={th}>
+                  «Старт»
+                </th>
+                <th scope="col" className={th}>
+                  «Репетитор»
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {TERMS.map((r) => (
+                <tr key={r.label} className="border-b border-border align-top">
+                  <th scope="row" className="py-4 pr-4 font-semibold text-foreground">
+                    {r.label}
+                  </th>
+                  <td className={td}>{r.start}</td>
+                  <td className={td}>{r.tutor}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <a href="/pricing" className={cn(link, "mt-6 inline-block text-small")}>
+            Сравнить тарифы
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const ONE_TAB = [
+  { label: "Ссылки для ученика", apart: "две: на звонок и на доску", matis: "одна" },
+  { label: "На телефоне ученика", apart: "видно либо вас, либо доску", matis: "доска и видео на одном экране" },
+  { label: "Материалы", apart: "файл в чате или показ экрана", matis: "страница PDF лежит на доске, на ней можно писать" },
+  { label: "Кто рисует", apart: "настраивается в отдельной доске", matis: "разрешаете прямо в уроке: всем или одному" },
+];
+
+/** «Чем заменить Zoom и отдельную доску» — прямой ответ на вопрос репетитора. */
+function OneTab() {
+  return (
+    <section aria-labelledby="onetab-title" className="border-t border-border bg-card py-20 sm:py-28">
+      <div className="container-l">
+        <h2 id="onetab-title" className="max-w-[20ch] text-h2 text-foreground">
+          Вместо Zoom и&nbsp;отдельной доски
+        </h2>
+        <p className="mt-5 max-w-[60ch] text-body text-text-2">
+          Если вы созваниваетесь в Zoom или Телемосте, а пишете на доске в соседней вкладке, Матис заменит оба сервиса.
+        </p>
+        <table className="mt-10 w-full max-w-[920px] border-collapse text-left text-small">
+          <caption className="sr-only">Звонок с отдельной доской и урок в Матисе</caption>
+          <thead>
+            <tr className="border-b border-foreground">
+              <th scope="col" className={th}>
+                <span className="sr-only">Что сравниваем</span>
+              </th>
+              <th scope="col" className={th}>
+                Звонок и отдельная доска
+              </th>
+              <th scope="col" className={th}>
+                Матис
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {ONE_TAB.map((r) => (
+              <tr key={r.label} className="border-b border-border align-top">
+                <th scope="row" className="py-4 pr-4 font-semibold text-foreground">
+                  {r.label}
+                </th>
+                <td className={td}>{r.apart}</td>
+                <td className="py-4 text-foreground">{r.matis}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-6 max-w-[60ch] text-small text-text-2">
+          Нужно бесконечное поле с шаблонами для командных схем? Его в Матисе нет, посмотрите другие доски в{" "}
+          <a href="/blog/onlajn-doski-dlya-repetitora" className={link}>
+            сравнении онлайн-досок
+          </a>
+          .
+        </p>
+      </div>
+    </section>
+  );
+}
+
 const TOOLS = [
   {
     title: "Несколько листов",
-    text: "Новый лист — для новой задачи. Прошлые остаются рядом, к ним можно вернуться в любой момент урока.",
+    text: "Новый лист — для новой задачи. Прошлые остаются рядом. Доска сохраняется в уроке: откроете его в следующий раз — листы на месте.",
   },
   {
     title: "Клетка, линейка, координаты, ноты",
@@ -100,6 +234,14 @@ const TOOLS = [
   {
     title: "Карандаш, фигуры, текст",
     text: "Линии, стрелки, прямоугольники, эллипсы, текст, ластик. Ошибку можно отменить, лист — сдвинуть рукой.",
+  },
+  {
+    title: "Рисует тот, кому вы разрешили",
+    text: "Сначала рисует только учитель. Одной кнопкой откройте доску всем или ученику, который решает.",
+  },
+  {
+    title: "Ученик видит тот же лист",
+    text: "В меню доски есть режим «Следовать за учителем»: вы переходите на другой лист, и у ученика открывается он же.",
   },
 ];
 
@@ -123,27 +265,27 @@ function Tools() {
   );
 }
 
-function Control() {
+const STEPS = [
+  { title: "Зарегистрируйтесь", text: "Нужны почта и пара минут. Регистрируется только учитель." },
+  { title: "Загрузите материал", text: "Страница учебника, карточка или презентация: PDF, PowerPoint, фото. Можно начать и с чистого листа." },
+  { title: "Отправьте ученику ссылку", text: "Он откроет её в браузере, введёт имя, проверит камеру и микрофон и увидит вас и доску." },
+];
+
+function Steps() {
   return (
-    <section aria-labelledby="control-title" className="border-t border-border bg-card py-20 sm:py-28">
+    <section aria-labelledby="steps-title" className="border-t border-border bg-card py-20 sm:py-28">
       <div className="container-l">
-        <h2 id="control-title" className="max-w-[18ch] text-h2 text-foreground">
-          Кто рисует, решаете вы
+        <h2 id="steps-title" className="text-h2 text-foreground">
+          Как начать урок
         </h2>
-        <div className="mt-12 grid gap-10 md:grid-cols-2 md:gap-16">
-          <div>
-            <h3 className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-foreground">Всем или одному</h3>
-            <p className="mt-3 max-w-[46ch] text-body text-text-2">
-              Сначала рисует только учитель. Одной кнопкой откройте доску всему классу или ученику, который решает.
-            </p>
-          </div>
-          <div>
-            <h3 className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-foreground">Следовать за учителем</h3>
-            <p className="mt-3 max-w-[46ch] text-body text-text-2">
-              Ученик включает режим в меню доски и видит тот же лист, что и вы.
-            </p>
-          </div>
-        </div>
+        <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-16">
+          {STEPS.map((st) => (
+            <li key={st.title}>
+              <h3 className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-foreground">{st.title}</h3>
+              <p className="mt-3 max-w-[40ch] text-body text-text-2">{st.text}</p>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );
@@ -162,21 +304,19 @@ function Subjects() {
         <h2 id="subjects-title" className="text-h2 text-foreground">
           Для каких предметов
         </h2>
-        <dl className="mt-12 grid gap-x-16 gap-y-10 border-t border-border pt-10 md:grid-cols-3">
+        <ul className="mt-12 grid gap-x-16 gap-y-10 border-t border-border pt-10 md:grid-cols-3">
           {SUBJECTS.map((s) => (
-            <div key={s.title} className="max-w-[34ch]">
-              <dt className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-foreground">{s.title}</dt>
-              <dd className="mt-3 text-body text-text-2">
-                {s.text}
-                {s.href ? (
-                  <a href={s.href} className={cn(link, "mt-3 block w-fit text-small")}>
-                    {s.more}
-                  </a>
-                ) : null}
-              </dd>
-            </div>
+            <li key={s.title} className="max-w-[34ch]">
+              <h3 className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-foreground">{s.title}</h3>
+              <p className="mt-3 text-body text-text-2">{s.text}</p>
+              {s.href ? (
+                <a href={s.href} className={cn(link, "mt-3 block w-fit text-small")}>
+                  {s.more}
+                </a>
+              ) : null}
+            </li>
           ))}
-        </dl>
+        </ul>
       </div>
     </section>
   );
@@ -190,32 +330,27 @@ function Questions() {
       a: <>Нет. Ученик открывает ссылку на урок, вводит имя и сразу видит доску. Аккаунт и установка не нужны.</>,
     },
     {
-      q: "Чем это отличается от отдельной онлайн-доски?",
-      a: (
-        <>
-          Отдельную доску открывают рядом с Zoom или Телемостом, и ученику приходят две ссылки. Здесь видео, доска и
-          слайды — в одной вкладке, ученик не переключается между окнами. Другие доски мы разобрали в{" "}
-          <a href="/blog/onlajn-doski-dlya-repetitora" className={link}>
-            сравнении
-          </a>
-          .
-        </>
-      ),
+      q: "Работает ли доска в России без VPN?",
+      a: <>Да. Доска и видеосвязь работают в обычном браузере без VPN. Аккаунты Zoom или Miro не нужны.</>,
+    },
+    {
+      q: "Сохраняется ли доска после урока?",
+      a: <>Да. Листы остаются в уроке: откройте его снова и продолжайте с того же места.</>,
     },
     {
       q: "Работает ли доска на планшете и телефоне?",
       a: <>Да, урок открывается в браузере на компьютере, планшете и телефоне. На телефоне инструменты собраны в панель сбоку.</>,
     },
     {
-      q: "Сколько стоит?",
+      q: "Нужен ли графический планшет?",
+      a: <>Для математики и физики желателен: формулы мышью писать медленно. Хватит самого простого, без экрана. Для языков достаточно клавиатуры.</>,
+    },
+    {
+      q: "Можно ли вести группу?",
       a: (
         <>
-          Доска есть на всех тарифах. «Старт» бесплатный и без срока — до 3 учеников в уроке. «Репетитор» — 790 ₽ в
-          месяц: до 8 учеников и запись уроков.{" "}
-          <a href="/pricing" className={link}>
-            Все тарифы
-          </a>
-          .
+          Да. На бесплатном тарифе в уроке до {START.studentsPerLesson} учеников, на «Репетиторе» — до{" "}
+          {TUTOR.studentsPerLesson}.
         </>
       ),
     },
@@ -238,14 +373,14 @@ function Questions() {
         <h2 id="faq-title" className="text-h2 text-foreground">
           Частые вопросы
         </h2>
-        <dl className="mt-12 max-w-[760px] border-t border-foreground">
+        <div className="mt-12 max-w-[760px] border-t border-foreground">
           {items.map((n) => (
             <div key={n.q} className="grid gap-2 border-b border-border py-7 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] md:gap-10">
-              <dt className="font-bold text-foreground">{n.q}</dt>
-              <dd className="text-small text-text-2">{n.a}</dd>
+              <h3 className="font-bold text-foreground">{n.q}</h3>
+              <p className="text-small text-text-2">{n.a}</p>
             </div>
           ))}
-        </dl>
+        </div>
       </div>
     </section>
   );

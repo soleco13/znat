@@ -198,8 +198,8 @@ function Compare() {
           {open ? "Скрыть сравнение" : "Сравнить все тарифы"}
           <ChevronDown className={cn("size-4 transition-transform duration-200", open && "rotate-180")} aria-hidden />
         </button>
-        {open ? (
-          <div id="compare-table" className="fade-in mt-6 overflow-x-auto">
+        {/* Таблица всегда в HTML (её читают поисковики), кнопка только показывает. */}
+        <div id="compare-table" hidden={!open} className="fade-in mt-6 overflow-x-auto">
             <table className="w-full min-w-[760px] border-collapse text-left text-small">
               <caption className="sr-only">Лимиты тарифов</caption>
               <thead>
@@ -229,8 +229,7 @@ function Compare() {
                 ))}
               </tbody>
             </table>
-          </div>
-        ) : null}
+        </div>
       </div>
     </section>
   );
