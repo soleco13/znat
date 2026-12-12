@@ -497,7 +497,7 @@ export type CreateMaterialResult = z.infer<typeof createMaterialResultSchema>;
  * всегда), `platform` — опубликованные материалы сервиса «Матис», общие для
  * всех пространств (служебное пространство `kind: "platform"`).
  */
-export const materialSourceSchema = z.enum(["school", "platform"]);
+export const materialSourceSchema = z.enum(["school", "platform", "space"]);
 export type MaterialSource = z.infer<typeof materialSourceSchema>;
 
 /**
@@ -512,6 +512,8 @@ export const materialSourcesResponseSchema = z.object({
       source: materialSourceSchema,
       label: z.string(),
       count: z.number().int().nonnegative(),
+      /** `space` — другое пространство, где состоит пользователь (2026-12-12). */
+      schoolId: z.string().optional(),
     }),
   ),
 });
@@ -525,6 +527,8 @@ export const listMaterialsQuerySchema = z.object({
   topic: z.string().min(1).optional(),
   q: z.string().min(1).optional(),
   status: materialStatusSchema.optional(),
+  /** `source: "space"` — из какого пространства пользователя. */
+  spaceId: z.string().uuid().optional(),
   /** `true` — только архив (видят авторы); по умолчанию архив скрыт. */
   archived: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
 });

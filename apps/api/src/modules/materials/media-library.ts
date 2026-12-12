@@ -126,14 +126,21 @@ export async function listMediaAssets(schoolId: string, kind?: MediaAssetKind): 
  * достаточно не отдать чужую школу. Отказ — 404 (тот же принцип, что и в
  * `getMaterialForEdit`: не подтверждаем факт существования чужого id).
  */
-export async function getMediaAssetUrl(schoolId: string, assetId: string): Promise<string> {
+export async function getMediaAssetUrl(schoolId: string, assetId: string, extraSchoolIds: string[] = []): Promise<string> {
   const row = await mediaRepo.findMediaAssetById(assetId);
-  // Файлы служебного пространства «Матис» — картинки/аудио его материалов,
-  // которые открывают все пространства (вкладка «Матис»). id — случайный
-  // UUID, перебором не найти; сами материалы-черновики сервиса чужим не отдаются.
-  const platform = row && row.schoolId !== schoolId ? await schoolSettingsService.getPlatformSchool() : null;
-  if (!row || (row.schoolId !== schoolId && row.schoolId !== platform?.id)) {
-    throw new AppError(404, "media_asset_not_found", "Файл не найден");
+  if (!row) throw new AppError(404, "media_asset_not_found", "Файл не найден");
+  if (row.schoolId !== schoolId) {
+    // Файлы служебного пространства «Матис» — картинки/аудио его материалов,
+    // которые открывают все пространства (вкладка «Матис»). id — случайный
+    // UUID, перебором не найти; сами материалы-черновики сервиса чужим не отдаются.
+    const platform = await schoolSettingsService.getPlatformSchool();
+    const allowed =
+      row.schoolId === platform?.id ||
+      // Учитель смотрит материал другой своей организации (окно выдачи на уроке).
+      extraSchoolIds.includes(row.schoolId) ||
+      // Материал другой организации уже выдан на уроке этой школы — ученику его файлы нужны.
+      (await mediaRepo.isAssetIssuedInSchool(assetId, schoolId));
+    if (!allowed) throw new AppError(404, "media_asset_not_found", "Файл не найден");
   }
   return storageService.getSignedFileUrl(row.storageKey);
 }

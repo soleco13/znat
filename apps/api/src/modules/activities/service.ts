@@ -213,7 +213,7 @@ export async function createActivity(
   // Закрепляем ИМЕННО ту версию, что учитель видит сейчас (Э8.2): разбор и
   // пересчёт баллов после публикации новой версии (Э9.8) должны сверяться
   // с тем содержимым, которое реально увидит ученик.
-  const loaded = await materialsService.getLatestMaterial(user.schoolId, input.materialId);
+  const loaded = await materialsService.getLatestMaterial(user.schoolId, input.materialId, user.sub);
 
   const deadline = input.deadline ? new Date(input.deadline) : null;
   if (deadline && Number.isNaN(deadline.getTime())) {

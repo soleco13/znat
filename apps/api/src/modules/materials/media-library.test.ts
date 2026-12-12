@@ -7,6 +7,7 @@ const { mediaRepoMock, storageServiceMock, schoolSettingsMock } = vi.hoisted(() 
     insertMediaAsset: vi.fn(),
     listMediaAssetRows: vi.fn(),
     findMediaAssetById: vi.fn(),
+    isAssetIssuedInSchool: vi.fn(async () => false),
   },
   storageServiceMock: {
     uploadFile: vi.fn(),

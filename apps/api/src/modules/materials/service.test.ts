@@ -25,6 +25,8 @@ vi.mock("./repo.js", () => repoMock);
 vi.mock("./validation.js", () => validationMock);
 vi.mock("../school-settings/service.js", () => schoolSettingsMock);
 vi.mock("../billing/service.js", () => billingMock);
+const { membershipsMock } = vi.hoisted(() => ({ membershipsMock: { listSpaces: vi.fn(async () => [] as { schoolId: string; name: string; kind: string; roles: string[]; active: boolean }[]) } }));
+vi.mock("../memberships/service.js", () => membershipsMock);
 
 const {
   listMaterials,
@@ -635,5 +637,16 @@ describe("материалы «Матис»: чтение для всех про
     billingMock.hasMatisLibrary.mockResolvedValue(false);
     await expect(copyPlatformMaterial(ADMIN, "pm1")).rejects.toMatchObject({ statusCode: 404 });
     expect(repoMock.insertMaterial).not.toHaveBeenCalled();
+  });
+});
+
+describe("материалы других организаций учителя (2026-12-12)", () => {
+  const OTHER = "99999999-9999-4999-8999-999999999999";
+  it("список чужого пространства — только если учитель там состоит", async () => {
+    membershipsMock.listSpaces.mockResolvedValueOnce([]);
+    await expect(listMaterials(TEACHER, { source: "space", spaceId: OTHER })).rejects.toMatchObject({ statusCode: 403 });
+    membershipsMock.listSpaces.mockResolvedValueOnce([{ schoolId: OTHER, name: "Школа", kind: "organization", roles: ["teacher"], active: false }]);
+    await listMaterials(TEACHER, { source: "space", spaceId: OTHER });
+    expect(repoMock.listMaterials).toHaveBeenLastCalledWith(OTHER, expect.objectContaining({ status: "published", archived: false }));
   });
 });

@@ -128,7 +128,11 @@ function MaterialCard({ material, cover }: { material: MaterialSummary; cover: s
 const SOURCE_HINT: Record<MaterialSource, string> = {
   platform: "Материалы от команды Матиса",
   school: "Опубликованы методистами вашей организации",
+  space: "Материалы другой вашей организации",
 };
+
+type SourceItem = { source: MaterialSource; schoolId?: string };
+const keyOf = (s: SourceItem) => (s.source === "space" ? `space:${s.schoolId}` : s.source);
 
 /**
  * «Библиотека» в кабинете учителя (макет «ЛК учителя»). Вкладки — откуда
@@ -141,12 +145,17 @@ const SOURCE_HINT: Record<MaterialSource, string> = {
 export function TeacherLibraryPage() {
   const sourcesAsync = useAsync(() => listMaterialSources(), []);
   const sources = useMemo(() => sourcesAsync.data?.items ?? [], [sourcesAsync.data]);
-  const [picked, setPicked] = useState<MaterialSource | null>(null);
-  const active = picked ?? sources[0]?.source ?? null;
+  const [picked, setPicked] = useState<string | null>(null);
+  const activeKey = picked ?? (sources[0] ? keyOf(sources[0]) : null);
+  const activeSrc = sources.find((s) => keyOf(s) === activeKey) ?? null;
+  const active = activeSrc?.source ?? null;
 
   const materialsAsync = useAsync(
-    () => (active ? listMaterials({ source: active }) : Promise.resolve({ items: [] })),
-    [active],
+    () =>
+      activeSrc
+        ? listMaterials(activeSrc.source === "space" ? { source: "space", spaceId: activeSrc.schoolId } : { source: activeSrc.source })
+        : Promise.resolve({ items: [] }),
+    [activeKey],
   );
   const { data, reload } = materialsAsync;
   // Смена вкладки: useAsync держит прошлые данные — показываем скелетон, а не чужую вкладку.
@@ -195,20 +204,20 @@ export function TeacherLibraryPage() {
     setQuery("");
   }
 
-  function pickSource(source: MaterialSource) {
-    setPicked(source);
+  function pickSource(key: string) {
+    setPicked(key);
     reset();
   }
 
   return (
     <div className="flex flex-col">
       {sources.length > 0 ? (
-        <Tabs value={active ?? undefined} onValueChange={(v) => pickSource(v as MaterialSource)}>
+        <Tabs value={activeKey ?? undefined} onValueChange={(v) => pickSource(v)}>
           <TabsList className="relative z-[1] -mb-px h-auto max-w-full justify-start gap-0.5 overflow-x-auto rounded-none bg-transparent p-0 px-3 [scrollbar-width:none]">
             {sources.map((src) => (
               <TabsTrigger
-                key={src.source}
-                value={src.source}
+                key={keyOf(src)}
+                value={keyOf(src)}
                 className="h-[42px] max-w-[260px] shrink-0 gap-2.5 rounded-none rounded-t-md border border-b-0 border-transparent px-3.5 pl-3 text-[13.5px] text-text-2 hover:bg-card/60 data-[state=active]:border-border data-[state=active]:bg-card data-[state=active]:shadow-none"
               >
                 {src.source === "platform" ? (

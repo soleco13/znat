@@ -255,7 +255,11 @@ export async function materialAssetUrlRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const parsed = uuidParam.safeParse(request.params.id);
       if (!parsed.success) throw new AppError(400, "bad_asset_id", "Некорректный идентификатор файла");
-      const url = await materialsService.getMediaAssetUrl(request.lessonActor.schoolId, parsed.data);
+      const actor = request.lessonActor;
+      const url = await materialsService.getMediaAssetUrl(
+        { schoolId: actor.schoolId, staffUserId: actor.kind === "staff" ? actor.participantId : undefined },
+        parsed.data,
+      );
       return reply.send(assetUrlSchema.parse({ url }));
     },
   );

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { MediaAssetKind } from "@school/shared";
 import { db } from "../../db/client.js";
 import { mediaAssets } from "../../db/schema.js";
@@ -48,4 +48,19 @@ export async function findMediaAssetsByIds(schoolId: string, ids: string[]): Pro
     .select()
     .from(mediaAssets)
     .where(and(eq(mediaAssets.schoolId, schoolId), inArray(mediaAssets.id, ids)));
+}
+
+/**
+ * Файл встречается в материале, который выдан на уроке этой школы
+ * (активность урока → закреплённая версия → содержимое). Таблицы чужих
+ * модулей — только по имени в проверке, без импорта их схем.
+ */
+export async function isAssetIssuedInSchool(assetId: string, schoolId: string): Promise<boolean> {
+  const res = await db.execute(sql`
+    SELECT 1 FROM activities a
+    JOIN lessons l ON l.id = a.lesson_id
+    JOIN material_versions v ON v.id = a.material_version_id
+    WHERE l.school_id = ${schoolId} AND strpos(v.content::text, ${assetId}) > 0
+    LIMIT 1`);
+  return res.rows.length > 0;
 }

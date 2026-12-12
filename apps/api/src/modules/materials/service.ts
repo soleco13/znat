@@ -16,12 +16,20 @@ import { hasRole } from "../../plugins/roles.js";
 import { AppError } from "../../plugins/errors.js";
 import { logTaskFailure } from "../../plugins/logger.js";
 import * as billingService from "../billing/service.js";
+import * as membershipsService from "../memberships/service.js";
 import * as schoolSettingsService from "../school-settings/service.js";
 import * as repo from "./repo.js";
 import { validateMaterial } from "./validation.js";
 
 export { gradeResponse } from "./grading.js";
-export { uploadMediaAsset, uploadMediaVideo, listMediaAssets, getMediaAssetUrl } from "./media-library.js";
+export { uploadMediaAsset, uploadMediaVideo, listMediaAssets } from "./media-library.js";
+import * as mediaLibrary from "./media-library.js";
+
+/** Ссылка на файл материала: свой, «Матиса», другой организации учителя или уже выданный на уроке этой школы. */
+export async function getMediaAssetUrl(actor: { schoolId: string; staffUserId?: string }, assetId: string): Promise<string> {
+  const extra = actor.staffUserId ? (await otherSpaces(actor.staffUserId, actor.schoolId)).map((s) => s.schoolId) : [];
+  return mediaLibrary.getMediaAssetUrl(actor.schoolId, assetId, extra);
+}
 export { importQuestionsFromDocument } from "./document-import.js";
 
 /** Версия материала с уже разобранным (`materialSchema`) содержимым. */
@@ -98,13 +106,20 @@ async function foreignPlatformSchoolId(schoolId: string): Promise<string | null>
  * не публиковался, — 404, как и отсутствующий: `findPublishedMaterialVersion`
  * не даст строк без `currentVersionId`.
  */
-export async function getLatestMaterial(schoolId: string, materialId: string): Promise<LoadedMaterial> {
+export async function getLatestMaterial(schoolId: string, materialId: string, userId?: string): Promise<LoadedMaterial> {
   let row = await repo.findPublishedMaterialVersion(schoolId, materialId);
   if (!row) {
     // Материал Матиса: `findPublishedMaterialVersion` и так отдаёт только
     // опубликованную версию, черновик сервиса сюда не попадёт.
     const platformId = await foreignPlatformSchoolId(schoolId);
     if (platformId) row = await repo.findPublishedMaterialVersion(platformId, materialId);
+  }
+  if (!row && userId) {
+    // Материал другой организации, где учитель тоже состоит, — только опубликованный.
+    for (const sp of await otherSpaces(userId, schoolId)) {
+      row = await repo.findPublishedMaterialVersion(sp.schoolId, materialId);
+      if (row) break;
+    }
   }
   if (!row) {
     // Черновик своей школы выдать нельзя (его правят автосохранением — у
@@ -178,7 +193,14 @@ export async function getMaterialForEdit(
     // опубликованная версия, только чтение (правка/публикация/версии ищут
     // материал строго в своей школе и получат 404).
     const platformId = await foreignPlatformSchoolId(user.schoolId);
-    const published = platformId ? await repo.findPublishedMaterialVersionForEdit(platformId, materialId) : null;
+    let published = platformId ? await repo.findPublishedMaterialVersionForEdit(platformId, materialId) : null;
+    // Материал другой организации учителя — тоже только опубликованный и только чтение.
+    if (!published) {
+      for (const sp of await otherSpaces(user.sub, user.schoolId)) {
+        published = await repo.findPublishedMaterialVersionForEdit(sp.schoolId, materialId);
+        if (published) break;
+      }
+    }
     if (!published) throw new AppError(404, "material_not_found", "Материал не найден");
     return { ...parseVersion(published), status: "published", createdBy: published.createdBy, isCurrent: true, fromPlatform: true };
   }
@@ -439,10 +461,40 @@ export async function assertMaterialInSchool(schoolId: string, materialId: strin
   if (row.archivedAt) throw new AppError(404, "material_archived", "Материал убран в архив");
 }
 
+/**
+ * Другие пространства, где состоит пользователь (не текущее и не «Матис»):
+ * учитель школы может выдать на своём уроке опубликованный материал
+ * организации, где он тоже работает (решение владельца 2026-12-12).
+ */
+export async function otherSpaces(userId: string, schoolId: string): Promise<{ schoolId: string; name: string }[]> {
+  const platform = await schoolSettingsService.getPlatformSchool();
+  const spaces = await membershipsService.listSpaces(userId, schoolId);
+  return spaces
+    .filter((s) => !s.active && s.kind !== "platform" && s.schoolId !== platform?.id)
+    .map((s) => ({ schoolId: s.schoolId, name: s.name }));
+}
+
 export async function listMaterials(
   user: AccessTokenPayload,
   query: ListMaterialsQuery,
 ): Promise<repo.MaterialSummaryRow[]> {
+  if (query.source === "space") {
+    // Только опубликованное и только из пространства, где пользователь состоит.
+    if (!query.spaceId) return [];
+    const spaces = await otherSpaces(user.sub, user.schoolId);
+    if (!spaces.some((sp) => sp.schoolId === query.spaceId)) {
+      throw new AppError(403, "forbidden", "Нет доступа к материалам этого пространства");
+    }
+    return repo.listMaterials(query.spaceId, {
+      subject: query.subject,
+      grade: query.grade,
+      topic: query.topic,
+      q: query.q,
+      status: "published",
+      restrictToOwnerOrPublished: undefined,
+      archived: false,
+    });
+  }
   if (query.source === "platform") {
     // Вкладка «Матис»: только опубликованное, для любой роли, если тариф открывает библиотеку.
     const platformId = await foreignPlatformSchoolId(user.schoolId);
@@ -536,6 +588,10 @@ export async function listMaterialSources(user: AccessTokenPayload): Promise<Mat
   if (own.length > 0) {
     const name = await schoolSettingsService.getSchoolName(user.schoolId);
     items.push({ source: "school", label: name ?? "Материалы пространства", count: own.length });
+  }
+  for (const sp of await otherSpaces(user.sub, user.schoolId)) {
+    const rows = await listMaterials(user, { source: "space", spaceId: sp.schoolId });
+    if (rows.length > 0) items.push({ source: "space", label: sp.name, count: rows.length, schoolId: sp.schoolId });
   }
   return { items };
 }
