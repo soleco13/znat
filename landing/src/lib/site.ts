@@ -1,9 +1,11 @@
+import { ARTICLE_META, type ArticleId } from "./articles";
+
 /**
  * Адреса сайта. Страницы лендинга и приложение живут на одном домене (Caddy
  * раздаёт `/`, `/pricing`, `/contacts` из сборки лендинга, остальное — в
  * приложение), поэтому ссылки относительные, без адреса хоста.
  */
-export type PageId = "home" | "doska" | "pricing" | "contacts" | "guide";
+export type PageId = "home" | "doska" | "pricing" | "contacts" | ArticleId;
 
 export const PAGES: { id: PageId; href: string; label: string }[] = [
   { id: "home", href: "/", label: "Главная" },
@@ -13,9 +15,7 @@ export const PAGES: { id: PageId; href: string; label: string }[] = [
 ];
 
 /** Статьи: в подвале, не в шапке. */
-export const ARTICLES: { id: PageId; href: string; label: string }[] = [
-  { id: "guide", href: "/blog/kak-provodit-onlajn-uroki", label: "Как проводить онлайн-уроки" },
-];
+export const ARTICLES: { id: PageId; href: string; label: string }[] = ARTICLE_META;
 
 /** Страницы приложения (apps/web/src/App.tsx). */
 export const APP = {

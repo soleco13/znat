@@ -1,9 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
-
-import { cn } from "@/lib/utils";
-import { buttonVariants } from "@/components/ui/button";
-import { Layout } from "@/site/Layout";
-import { APP } from "@/lib/site";
+import { ArticlePage, articleLink as link, type ArticleSection } from "./ArticlePage";
 
 /**
  * Статья «Как проводить онлайн-уроки» (/blog/kak-provodit-onlajn-uroki) —
@@ -11,12 +6,7 @@ import { APP } from "@/lib/site";
  * (docs/seo/02-demand-map.md). Советы общие, про Матис — только в конце и
  * только то, что есть в продукте.
  */
-import { GUIDE_PUBLISHED } from "./guide-meta";
-
-const link =
-  "font-semibold text-foreground underline decoration-border decoration-2 underline-offset-4 transition-colors hover:decoration-primary";
-
-const SECTIONS: { id: string; title: string; body: ReactNode }[] = [
+const SECTIONS: ArticleSection[] = [
   {
     id: "tehnika",
     title: "Техника: что проверить заранее",
@@ -180,6 +170,10 @@ const SECTIONS: { id: string; title: string; body: ReactNode }[] = [
           <a href="/pricing" className={link}>
             тарифах
           </a>
+          , а сервисы других команд разобраны в{" "}
+          <a href="/blog/platformy-dlya-repetitorov" className={link}>
+            сравнении платформ
+          </a>
           .
         </p>
       </>
@@ -187,91 +181,12 @@ const SECTIONS: { id: string; title: string; body: ReactNode }[] = [
   },
 ];
 
-/** Счётчик Umami (vite.config.ts → seo): на стенде и локально его нет. */
-declare global {
-  interface Window {
-    umami?: { track: (event: string) => void };
-  }
-}
-
-/** Событие «Статья дочитана» — один раз, когда виден конец текста. */
-function useReadToEnd() {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      window.umami?.track("Статья дочитана");
-      io.disconnect();
-    });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-  return ref;
-}
-
 export function GuidePage() {
-  const end = useReadToEnd();
   return (
-    <Layout page="guide">
-      <article className="pb-20 pt-12 sm:pb-28 sm:pt-20">
-        <div className="container-l">
-          <header className="max-w-[760px]">
-            <h1 className="text-h2 text-foreground">Как проводить онлайн-уроки: руководство для&nbsp;репетитора</h1>
-            <p className="mt-6 max-w-[40em] text-body text-text-2 sm:text-lead">
-              Техника, подготовка материалов, первый урок и группы — что проверить и как вести занятие, чтобы ученик
-              был внимателен до конца.
-            </p>
-            <p className="mt-6 text-small text-text-3">
-              Команда Матиса · <time dateTime={GUIDE_PUBLISHED}>25 ноября 2026</time>
-            </p>
-          </header>
-
-          <div className="mt-14 grid gap-12 border-t border-border pt-12 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-20">
-            <nav aria-labelledby="toc-title" className="lg:sticky lg:top-28 lg:self-start">
-              <h2 id="toc-title" className="text-caption font-semibold text-text-3">
-                Содержание
-              </h2>
-              <ol className="mt-3 space-y-1">
-                {SECTIONS.map((s) => (
-                  <li key={s.id}>
-                    <a href={`#${s.id}`} className="-my-1 inline-block py-1.5 text-small text-text-2 transition-colors duration-150 hover:text-foreground">
-                      {s.title}
-                    </a>
-                  </li>
-                ))}
-              </ol>
-            </nav>
-
-            <div className="guide-prose max-w-[68ch]">
-              {SECTIONS.map((s) => (
-                <section key={s.id} id={s.id} aria-labelledby={`${s.id}-h`} className="scroll-mt-24">
-                  <h2 id={`${s.id}-h`}>{s.title}</h2>
-                  {s.body}
-                </section>
-              ))}
-              <div ref={end} aria-hidden />
-            </div>
-          </div>
-        </div>
-      </article>
-
-      <section aria-labelledby="closing-title" className="border-t border-border bg-card py-20 sm:py-28">
-        <div className="container-l flex flex-col gap-10 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-[620px]">
-            <h2 id="closing-title" className="text-h2 text-foreground">
-              Проведите следующий урок в&nbsp;Матисе
-            </h2>
-            <p className="mt-5 text-body text-text-2">
-              Бесплатный тариф без срока: до трёх учеников в уроке, доска и слайды рядом с видео.
-            </p>
-          </div>
-          <a data-umami-event="Начать бесплатно" data-umami-event-place="статья, конец" href={APP.register} className={cn(buttonVariants({ size: "cta" }), "shrink-0 self-start lg:self-auto")}>
-            Начать бесплатно
-          </a>
-        </div>
-      </section>
-    </Layout>
+    <ArticlePage
+      id="guide"
+      lead="Техника, подготовка материалов, первый урок и группы — что проверить и как вести занятие, чтобы ученик был внимателен до конца."
+      sections={SECTIONS}
+    />
   );
 }

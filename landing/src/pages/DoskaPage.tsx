@@ -150,8 +150,8 @@ function Control() {
 }
 
 const SUBJECTS = [
-  { title: "Математика и физика", text: "Клетка для вычислений, координатная плоскость для графиков, фото задачи из учебника." },
-  { title: "Языки", text: "Лист в линейку для письма, слайды с упражнениями из PowerPoint, текст прямо на слайде." },
+  { title: "Математика и физика", href: "/blog/onlajn-uroki-po-matematike", more: "Как построить урок математики", text: "Клетка для вычислений, координатная плоскость для графиков, фото задачи из учебника." },
+  { title: "Языки", href: "/blog/onlajn-uroki-anglijskogo", more: "Как построить урок английского", text: "Лист в линейку для письма, слайды с упражнениями из PowerPoint, текст прямо на слайде." },
   { title: "Музыка", text: "Нотный стан как фон листа: ноты, пометки и разбор фразы рисуются прямо поверх линеек." },
 ];
 
@@ -166,7 +166,14 @@ function Subjects() {
           {SUBJECTS.map((s) => (
             <div key={s.title} className="max-w-[34ch]">
               <dt className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-foreground">{s.title}</dt>
-              <dd className="mt-3 text-body text-text-2">{s.text}</dd>
+              <dd className="mt-3 text-body text-text-2">
+                {s.text}
+                {s.href ? (
+                  <a href={s.href} className={cn(link, "mt-3 block w-fit text-small")}>
+                    {s.more}
+                  </a>
+                ) : null}
+              </dd>
             </div>
           ))}
         </dl>
@@ -187,7 +194,11 @@ function Questions() {
       a: (
         <>
           Отдельную доску открывают рядом с Zoom или Телемостом, и ученику приходят две ссылки. Здесь видео, доска и
-          слайды — в одной вкладке, ученик не переключается между окнами.
+          слайды — в одной вкладке, ученик не переключается между окнами. Другие доски мы разобрали в{" "}
+          <a href="/blog/onlajn-doski-dlya-repetitora" className={link}>
+            сравнении
+          </a>
+          .
         </>
       ),
     },

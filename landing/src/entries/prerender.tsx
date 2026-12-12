@@ -12,6 +12,10 @@ import { PricingPage } from "@/pages/PricingPage";
 import { ContactsPage } from "@/pages/ContactsPage";
 import { DoskaPage } from "@/pages/DoskaPage";
 import { GuidePage } from "@/pages/GuidePage";
+import { PlatformsPage } from "@/pages/articles/PlatformsPage";
+import { BoardsPage } from "@/pages/articles/BoardsPage";
+import { MathPage } from "@/pages/articles/MathPage";
+import { EnglishPage } from "@/pages/articles/EnglishPage";
 
 const pages: Record<string, () => ReactNode> = {
   "index.html": () => <HomePage />,
@@ -19,6 +23,10 @@ const pages: Record<string, () => ReactNode> = {
   "contacts/index.html": () => <ContactsPage />,
   "doska/index.html": () => <DoskaPage />,
   "blog/kak-provodit-onlajn-uroki/index.html": () => <GuidePage />,
+  "blog/platformy-dlya-repetitorov/index.html": () => <PlatformsPage />,
+  "blog/onlajn-doski-dlya-repetitora/index.html": () => <BoardsPage />,
+  "blog/onlajn-uroki-po-matematike/index.html": () => <MathPage />,
+  "blog/onlajn-uroki-anglijskogo/index.html": () => <EnglishPage />,
 };
 
 export function render(file: string): string {

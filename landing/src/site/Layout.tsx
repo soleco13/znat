@@ -142,7 +142,11 @@ function Header({ page }: { page: PageId }) {
 const FOOTER_LINKS = [
   {
     title: "Сайт",
-    links: [...PAGES, ...ARTICLES].map((p) => ({ label: p.label, href: p.href })),
+    links: PAGES.map((p) => ({ label: p.label, href: p.href })),
+  },
+  {
+    title: "Статьи",
+    links: ARTICLES.map((p) => ({ label: p.label, href: p.href })),
   },
   {
     title: "Документы",
@@ -158,7 +162,7 @@ const FOOTER_LINKS = [
 function Footer() {
   return (
     <footer className="border-t border-border">
-      <div className="container-l grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1.2fr_1fr]">
+      <div className="container-l grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.3fr_0.7fr_1.3fr_1.2fr_1fr]">
         <div>
           <Logo />
           <p className="mt-4 max-w-[32ch] text-small text-muted-foreground">

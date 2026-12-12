@@ -166,6 +166,12 @@
     color: var(--c-text); font-size: 26px; line-height: 1.2; font-weight: 700;
     letter-spacing: -0.025em; text-wrap: balance; margin-bottom: 20px;
   }
+  /* Текст держит ширину строки, таблица и окно урока — всю колонку. */
+  .guide-prose > section > :where(h2, h3, p, ul, ol) { max-width: 68ch; }
+  .guide-prose h3 {
+    color: var(--c-text); font-size: 19px; line-height: 1.3; font-weight: 700;
+    letter-spacing: -0.015em; margin-top: 32px; margin-bottom: 8px;
+  }
   .guide-prose p + p, .guide-prose p + ul, .guide-prose p + ol,
   .guide-prose ul + p, .guide-prose ol + p { margin-top: 16px; }
   .guide-prose ul, .guide-prose ol { padding-left: 1.25em; }
@@ -174,6 +180,9 @@
   .guide-prose li { padding-left: 4px; }
   .guide-prose li + li { margin-top: 10px; }
   .guide-prose li::marker { color: var(--c-text-3); }
+  .guide-prose .article-more { list-style: none; padding-left: 0; }
+  .guide-prose .article-more li { padding-left: 0; }
+  .guide-prose .article-more li + li { margin-top: 0; }
   .guide-prose strong { color: var(--c-text); font-weight: 650; }
 
   /* Интерфейс урока — шрифт и трекинг как в приложении, а не как у лендинга. */

@@ -6,19 +6,19 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { PLANS } from "./src/lib/plans";
 import { SUPPORT_EMAIL } from "./src/lib/contacts";
-import { GUIDE_PUBLISHED } from "./src/pages/guide-meta";
+import { ARTICLE_META } from "./src/lib/articles";
 
 /**
  * Страницы сайта: адрес на домене → HTML-файл в сборке. Caddy отдаёт их
  * напрямую из dist/ (корневой Caddyfile и Caddyfile.prod, `@landing_pages`,
  * `@landing_page`, `@app_pages`), поэтому новый адрес добавлять и туда.
  */
-const PAGES = [
+const PAGES: { path: string; file: string; lastmod?: string }[] = [
   { path: "/", file: "index.html" },
   { path: "/doska", file: "doska/index.html" },
   { path: "/pricing", file: "pricing/index.html" },
   { path: "/contacts", file: "contacts/index.html" },
-  { path: "/blog/kak-provodit-onlajn-uroki", file: "blog/kak-provodit-onlajn-uroki/index.html" },
+  ...ARTICLE_META.map((a) => ({ path: a.href, file: `${a.href.slice(1)}/index.html`, lastmod: a.published })),
 ];
 
 const BASE = "/landing/";
@@ -102,14 +102,15 @@ function structuredData(site: string, path: string): object | null {
       ],
     };
   }
-  if (path === "/blog/kak-provodit-onlajn-uroki") {
+  const post = ARTICLE_META.find((a) => a.href === path);
+  if (post) {
     return {
       "@context": "https://schema.org",
       "@type": "Article",
-      headline: "Как проводить онлайн-уроки: руководство для репетитора",
+      headline: post.headline,
       inLanguage: "ru",
-      datePublished: GUIDE_PUBLISHED,
-      dateModified: GUIDE_PUBLISHED,
+      datePublished: post.published,
+      dateModified: post.published,
       mainEntityOfPage: `${site}${path}`,
       image: `${site}${BASE}og.png`,
       author: { "@type": "Organization", name: "Матис", url: `${site}/` },
@@ -181,7 +182,7 @@ function seo(siteUrl: string | undefined, umamiWebsiteId: string | undefined): P
         // понимает Яндекс: адреса с utm не считаются отдельными страницами).
         source: `User-agent: *\nAllow: /\nDisallow: /api/\nClean-param: utm_source&utm_medium&utm_campaign&utm_content&utm_term&yclid&gclid&ysclid\n\nSitemap: ${site}/sitemap.xml\n`,
       });
-      const urls = PAGES.map((p) => `  <url><loc>${site}${p.path === "/" ? "/" : p.path}</loc></url>`).join("\n");
+      const urls = PAGES.map((p) => `  <url><loc>${site}${p.path}</loc>${p.lastmod ? `<lastmod>${p.lastmod}</lastmod>` : ""}</url>`).join("\n");
       this.emitFile({
         type: "asset",
         fileName: "sitemap.xml",
