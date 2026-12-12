@@ -80,12 +80,13 @@ const CONTENT: { key: string; title: string; note: string; Icon: LucideIcon }[] 
   { key: "page_break", title: "Новый слайд", note: "разделить материал", Icon: GalleryHorizontalEnd },
 ];
 
-function Tile({ title, note, Icon, onClick }: { title: string; note: string; Icon: LucideIcon; onClick: () => void }) {
+function Tile({ title, note, Icon, onClick, disabled }: { title: string; note: string; Icon: LucideIcon; onClick: () => void; disabled?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-3.5 rounded-[22px] bg-secondary p-2.5 pr-4 text-left transition-[background-color,transform] duration-200 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+      disabled={disabled}
+      className="flex items-center gap-3.5 rounded-[22px] bg-secondary p-2.5 pr-4 text-left transition-[background-color,transform] duration-200 enabled:hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
     >
       <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-card text-foreground">
         <Icon className="size-[18px]" aria-hidden />
@@ -176,9 +177,14 @@ export function AddBlockDialog({
         </div>
         {tab === "content" ? (
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {CONTENT.filter((c) => c.key !== "page_break" || layout === "slides").map((c) => (
-              <Tile key={c.key} title={c.title} note={c.note} Icon={c.Icon} onClick={() => pickContent(c.key)} />
-            ))}
+            {CONTENT.map((c) =>
+              c.key === "page_break" && layout !== "slides" ? (
+                // Всегда на месте, чтобы не искать: в формате «Одной страницей» разделения нет.
+                <Tile key={c.key} title={c.title} note="только в формате «Слайдами» — меню ⋯" Icon={c.Icon} onClick={() => undefined} disabled />
+              ) : (
+                <Tile key={c.key} title={c.title} note={c.note} Icon={c.Icon} onClick={() => pickContent(c.key)} />
+              ),
+            )}
           </div>
         ) : tab === "questions" ? (
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">

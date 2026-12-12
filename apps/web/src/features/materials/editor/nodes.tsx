@@ -122,23 +122,22 @@ export const FormulaBlock = Node.create({
 
 function PageBreakView({ deleteNode }: NodeViewProps) {
   return (
-    <NodeViewWrapper className="my-3">
-      <div
-        className="group/pb relative flex items-center gap-3 text-xs text-text-3"
-        contentEditable={false}
-      >
-        <span className="h-px flex-1 bg-border" />
-        разрыв страницы
-        <span className="h-px flex-1 bg-border" />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={deleteNode}
-          aria-label="Убрать разрыв"
-          className="absolute right-0 opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/pb:opacity-100"
-        >
-          <Trash2 />
-        </Button>
+    <NodeViewWrapper className="my-4">
+      <div className="flex items-center gap-3" contentEditable={false}>
+        <span className="h-0.5 flex-1 rounded-full bg-accent" />
+        <span className="inline-flex h-8 items-center gap-1 rounded-full bg-accent pl-3 pr-1 text-[13px] font-bold text-primary">
+          Новый слайд
+          <button
+            type="button"
+            onClick={deleteNode}
+            aria-label="Убрать разделение на слайды"
+            title="Убрать разделение"
+            className="flex size-6 items-center justify-center rounded-full text-primary/70 transition-colors hover:bg-white hover:text-destructive"
+          >
+            <X className="size-3.5" aria-hidden />
+          </button>
+        </span>
+        <span className="h-0.5 flex-1 rounded-full bg-accent" />
       </div>
     </NodeViewWrapper>
   );

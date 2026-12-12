@@ -12,6 +12,10 @@ import { cn } from "@/lib/utils";
  * неудобно тащить. Только верхний уровень листа: вопрос, видео, готовый
  * блок двигаются целиком.
  */
+/** Высота шапки листа (липкая панель сверху) и самой ручки, px. */
+const STICKY_TOP = 96;
+const BAR_HEIGHT = 112;
+
 export function BlockHandles({ editor, children }: { editor: Editor; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ pos: number; top: number; index: number } | null>(null);
@@ -90,6 +94,19 @@ export function BlockHandles({ editor, children }: { editor: Editor; children: R
     return { pos: sel.from, top: dom.getBoundingClientRect().top - box.current.getBoundingClientRect().top, index: sel.$from.index(0) };
   }, [editor]);
 
+  /** Верх ручки: у верхнего края блока, но не выше шапки листа и не ниже низа блока. */
+  const stickyTop = useCallback(
+    (pos: number) => {
+      const dom = editor.view.nodeDOM(pos);
+      if (!(dom instanceof HTMLElement) || !box.current) return null;
+      const r = dom.getBoundingClientRect();
+      const b = box.current.getBoundingClientRect();
+      const y = Math.min(Math.max(r.top, STICKY_TOP), Math.max(r.top, r.bottom - BAR_HEIGHT));
+      return y - b.top;
+    },
+    [editor],
+  );
+
   const hideTimer = useRef<number | null>(null);
   const cancelHide = () => {
     if (hideTimer.current) window.clearTimeout(hideTimer.current);
@@ -104,7 +121,7 @@ export function BlockHandles({ editor, children }: { editor: Editor; children: R
       const hit = locate(e.target);
       if (hit) {
         cancelHide();
-        setHover(hit);
+        setHover({ ...hit, top: stickyTop(hit.pos) ?? hit.top });
       }
     };
     // Уходим не сразу: до ручки слева нужно успеть дотянуться мышкой.
@@ -118,19 +135,28 @@ export function BlockHandles({ editor, children }: { editor: Editor; children: R
     const onSelect = () => {
       if (!overBar.current) {
         const s = selected();
-        if (s) setHover(s);
+        if (s) setHover({ ...s, top: stickyTop(s.pos) ?? s.top });
       }
+    };
+    // При прокрутке ручка «прилипает» под шапкой листа, пока её блок на экране.
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setHover((h) => (h ? { ...h, top: stickyTop(h.pos) ?? h.top } : h)));
     };
     el.addEventListener("mousemove", move);
     el.addEventListener("mouseleave", leave);
+    window.addEventListener("scroll", onScroll, { passive: true });
     editor.on("selectionUpdate", onSelect);
     return () => {
       el.removeEventListener("mousemove", move);
       el.removeEventListener("mouseleave", leave);
+      window.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame);
       editor.off("selectionUpdate", onSelect);
       cancelHide();
     };
-  }, [locate, selected, editor]);
+  }, [locate, selected, stickyTop, editor]);
 
   function shift(dir: -1 | 1) {
     if (!hover) return;
