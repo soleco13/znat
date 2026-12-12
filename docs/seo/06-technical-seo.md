@@ -41,9 +41,12 @@ node scripts/prerender.mjs "$OUT"
 
 ## Метатеги и разметка (из `landing/vite.config.ts`, плагин `seo`)
 
-На каждой странице: `canonical`, `og:url`, `og:image`, `twitter:card`. JSON-LD:
-- главная — `Organization` (название, альтернативные написания, адрес сайта, логотип, почта поддержки) и `WebSite`;
-- «Тарифы» — `SoftwareApplication` с `offers` из `src/lib/plans.ts` (скрытые тарифы не попадают).
+На каждой странице: `canonical`, `og:url`, `og:image` (1200×630), `twitter:card`, `max-image-preview:large`. JSON-LD — один граф:
+- везде `Organization`; на главной ещё `WebSite`;
+- главная, «Доска», «Тарифы» — `SoftwareApplication` с `offers` из `src/lib/plans.ts` (скрытые тарифы не попадают);
+- статьи — `Article`; везде, кроме главной, — `BreadcrumbList`.
+
+`lastmod` в `PAGES` менять только вместе с текстом страницы. После выкатки: `node scripts/indexnow.mjs https://matis-edu.ru /doska` (без путей — все адреса sitemap).
 
 Рейтингов, отзывов, адреса в разметке нет — их нет и на сайте.
 
