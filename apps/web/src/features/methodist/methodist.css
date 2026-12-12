@@ -1,2 +1,5 @@
 /* Кабинет методиста (макет 2026-12-12) — то, чего нет в account.css. */
 @keyframes mth-indet { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+/* «Как видит ученик» в листе: панель учебника липнет под шапкой листа. */
+.mth-preview .tb-bar { top: 80px; }
+@media (max-width: 639px) { .mth-preview .tb-bar { top: 124px; } }

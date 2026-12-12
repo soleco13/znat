@@ -211,7 +211,9 @@ export function MaterialEditorPage() {
           }}
         />
         {mode === "preview" ? (
-          <PreviewSheet material={material} readOnly={false} notice={null} quiet />
+          <div className="mth-preview">
+            <PreviewSheet material={material} readOnly={false} notice={null} quiet />
+          </div>
         ) : (
           <article className="pf-ease mx-auto mt-2 w-full max-w-[860px] rounded-[28px] bg-card px-5 pb-10 pt-8 sm:px-14 sm:pb-14 sm:pt-12" style={{ animationName: "pf-rise", animationDuration: "0.7s" }}>
             <SheetHead

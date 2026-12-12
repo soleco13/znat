@@ -116,7 +116,9 @@ export function TextbookView({
   const multiPage = book.pages.length > 1;
   // Широкая панель — разворот из двух страниц, как в книге; уже — одна
   // страница со стрелками по бокам; на телефоне стрелок нет, листают снизу.
-  const spread = multiPage && width >= SPREAD_MIN_WIDTH;
+  // Разворот из двух страниц выключен (2026-12-12): одна страница легче для
+  // слабых устройств и проще читается; листают кнопками «Назад / Далее».
+  const spread = false && multiPage && width >= SPREAD_MIN_WIDTH;
   const sideArrows = multiPage && width >= SIDE_ARROWS_MIN_WIDTH;
   const step = spread ? 2 : 1;
   const start = page ? (spread ? page.index - (page.index % 2) : page.index) : 0;
@@ -263,7 +265,7 @@ export function TextbookView({
           {overlay}
         </div>
 
-        {multiPage && !sideArrows && p === last ? (
+        {multiPage && p === last ? (
           <nav className="tb-pager" aria-label="Страницы материала">
             {prev ? (
               <button type="button" onClick={() => goTo(prev.index)}>
