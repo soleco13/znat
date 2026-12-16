@@ -364,7 +364,7 @@ export function AdminRecordingsPage() {
                           ) : null}
                           {r.url ? (
                             <Button asChild variant="ghost" size="icon-sm" aria-label="Скачать">
-                              <a href={r.url} target="_blank" rel="noreferrer">
+                              <a href={r.url} download>
                                 <Download aria-hidden />
                               </a>
                             </Button>

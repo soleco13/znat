@@ -122,7 +122,7 @@ export function RecordingViewerPage() {
             <div className="flex shrink-0 flex-wrap items-center gap-2.5">
               {data.url ? (
                 <Button asChild variant="outline" size="sm">
-                  <a href={data.url} target="_blank" rel="noreferrer">
+                  <a href={data.url} download>
                     <Download aria-hidden />
                     Скачать
                   </a>

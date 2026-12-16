@@ -49,7 +49,15 @@
 	}
 	@app_pages not path / /doska /pricing /contacts /blog/kak-provodit-onlajn-uroki /blog/platformy-dlya-repetitorov /blog/onlajn-doski-dlya-repetitora /blog/onlajn-uroki-po-matematike /blog/onlajn-uroki-anglijskogo /landing/* /files/*
 	header @app_pages Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
-	@user_files path /files/*
+	# Видео, открытое отдельной вкладкой: с голым sandbox у страницы плеера
+	# origin «null», и Chrome не грузит в неё сам файл (запись урока — пустой
+	# плеер 0:00). Скриптов по-прежнему нет: ни allow-scripts, ни script-src.
+	@user_video path_regexp ^/files/.*\.mp4$
+	header @user_video Content-Security-Policy "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox allow-same-origin"
+	@user_files {
+		path /files/*
+		not path_regexp ^/files/.*\.mp4$
+	}
 	header @user_files Content-Security-Policy "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox"
 }
 

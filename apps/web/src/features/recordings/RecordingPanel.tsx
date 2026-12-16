@@ -215,8 +215,7 @@ export function RecordingPanel({
               {r.url ? (
                 <a
                   href={r.url}
-                  target="_blank"
-                  rel="noreferrer"
+                  download
                   aria-label={`Скачать запись от ${formatDate(r.startedAt)}`}
                   className="flex size-9 shrink-0 items-center justify-center rounded-full text-primary transition-colors hover:bg-primary-light"
                 >
