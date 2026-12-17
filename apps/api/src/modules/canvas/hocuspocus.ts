@@ -465,6 +465,25 @@ export async function assertCanDrawForLesson(
 }
 
 /**
+ * То же право для гостя-ученика (вход по ссылке, кука `guest_session`): с
+ * выданным `canDraw` он рисует — значит, может и вставить картинку. Раньше
+ * гостя пускал только делегированный путь со-ведущего (authenticate.ts), и
+ * ученик с правом рисовать получал 403 (урок 2026-12-17).
+ * `null` — не наш случай (другой урок, рисовать нельзя): дальше обычная
+ * проверка, где со-ведущий по-прежнему проходит как учитель.
+ */
+export async function guestCanvasImageUploader(
+  guestToken: string,
+  lessonId: string,
+): Promise<{ schoolId: string; participantId: string } | null> {
+  const guest = await resolveGuestSession(guestToken);
+  if (guest.lessonId !== lessonId) return null;
+  await guestAccessGate?.(lessonId, guest.participantId);
+  if (!(await resolveCanDraw("guest", lessonId, guest.participantId))) return null;
+  return { schoolId: guest.schoolId, participantId: guest.participantId };
+}
+
+/**
  * Загружает сохранённое бинарное состояние Y.Doc из Postgres при первом
  * подключении к документу (Э3.2, §9 ТЗ: `canvas_docs.ydoc BYTEA`).
  * Возврат `Uint8Array` — Hocuspocus сам применит его через `applyUpdate` к

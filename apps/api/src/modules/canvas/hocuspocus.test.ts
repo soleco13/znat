@@ -64,6 +64,7 @@ function guestCookieHeaders(token: string): Headers {
 const {
   authenticateCanvasConnection,
   assertCanDrawForLesson,
+  guestCanvasImageUploader,
   loadCanvasDocument,
   storeCanvasDocument,
   hasUnsavedCanvasChanges,
@@ -557,6 +558,22 @@ describe("setDrawPermission (Э3.8)", () => {
 
   it("документ этого урока ещё не загружен в память — тихо ничего не делает, не падает", () => {
     expect(() => setDrawPermission("lesson-not-loaded-yet", STUDENT_ID, true)).not.toThrow();
+  });
+
+  // Урок 2026-12-17: ученик-гость с правом рисовать получал 403 на вставку картинки.
+  it("гость с правом рисовать может загрузить картинку на доску, без права — нет", async () => {
+    mockGuest(STUDENT_ID);
+    expect(await guestCanvasImageUploader("g", LESSON_ID)).toBeNull();
+    setDrawPermission(LESSON_ID, STUDENT_ID, true);
+    expect(await guestCanvasImageUploader("g", LESSON_ID)).toEqual({ schoolId: "s", participantId: STUDENT_ID });
+    setDrawPermission(LESSON_ID, STUDENT_ID, false);
+    expect(await guestCanvasImageUploader("g", LESSON_ID)).toBeNull();
+  });
+
+  it("гостевая кука другого урока картинку не загружает", async () => {
+    mockGuest(STUDENT_ID);
+    setDrawPermission("другой-урок", STUDENT_ID, true);
+    expect(await guestCanvasImageUploader("g", "другой-урок")).toBeNull();
   });
 });
 
