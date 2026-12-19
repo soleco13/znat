@@ -61,6 +61,14 @@ COPY bwe-recovery.patch /src/
 RUN patch -d livekit -p1 < bwe-recovery.patch \
  && grep -q 'ProbeFollowUpScale' livekit/pkg/sfu/streamallocator/followupprobe.go
 
+# Собственные потери канала (2026-12-19), принцип LossBasedBweV2 оттуда же:
+# потери, которые не уменьшаются вместе со скоростью, – это Wi-Fi или мобильная
+# сеть, а не затор, и резать видео из-за них незачем. Включается настройкой
+# send_side_bwe.congestion_detector.inherent_loss в docker-compose.yml.
+COPY bwe-inherent-loss.patch /src/
+RUN patch -d livekit -p1 < bwe-inherent-loss.patch \
+ && grep -q 'inherent_loss' livekit/pkg/sfu/bwe/sendsidebwe/congestion_detector.go
+
 WORKDIR /src/livekit
 RUN go mod edit -replace github.com/livekit/mediatransportutil=../mediatransportutil \
  && go mod download

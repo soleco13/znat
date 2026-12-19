@@ -1,0 +1,325 @@
+diff --git a/pkg/sfu/bwe/sendsidebwe/congestion_detector.go b/pkg/sfu/bwe/sendsidebwe/congestion_detector.go
+index 55de9a62..3a992187 100644
+--- a/pkg/sfu/bwe/sendsidebwe/congestion_detector.go
++++ b/pkg/sfu/bwe/sendsidebwe/congestion_detector.go
+@@ -442,6 +442,9 @@ type CongestionDetectorConfig struct {
+ 	ProbeRegulator   ccutils.ProbeRegulatorConfig `yaml:"probe_regulator,omitempty"`
+ 	ProbeSignal      ProbeSignalConfig            `yaml:"probe_signal,omitempty"`
+ 
++	// do not treat loss that does not depend on the rate as congestion
++	InherentLoss bool `yaml:"inherent_loss,omitempty"`
++
+ 	JQRMinDelay            time.Duration `yaml:"jqr_min_delay,omitempty"`
+ 	JQRMinTrendCoefficient float64       `yaml:"jqr_min_trend_coefficient,omitempty"`
+ 	DQRMaxDelay            time.Duration `yaml:"dqr_max_delay,omitempty"`
+@@ -551,6 +554,7 @@ type congestionDetector struct {
+ 	congestionReason congestionReason
+ 	qdMeasurement    *qdMeasurement
+ 	lossMeasurement  *lossMeasurement
++	inherentLoss     inherentLoss
+ 
+ 	bweListener bwe.BWEListener
+ }
+@@ -595,6 +599,7 @@ func (c *congestionDetector) Reset() {
+ 	c.congestionReason = congestionReasonNone
+ 	c.qdMeasurement = nil
+ 	c.lossMeasurement = nil
++	c.inherentLoss = inherentLoss{}
+ }
+ 
+ func (c *congestionDetector) SetBWEListener(bweListener bwe.BWEListener) {
+@@ -823,7 +828,7 @@ func (c *congestionDetector) ProbeClusterIsGoalReached() bool {
+ 		return false
+ 	}
+ 
+-	probeSignal, estimatedAvailableChannelCapacity := c.params.Config.ProbeSignal.ProbeSignal(c.probePacketGroup)
++	probeSignal, estimatedAvailableChannelCapacity := c.probeSignal()
+ 	return probeSignal != ccutils.ProbeSignalNotCongesting && estimatedAvailableChannelCapacity > int64(pci.Goal.DesiredBps)
+ }
+ 
+@@ -858,7 +863,7 @@ func (c *congestionDetector) ProbeClusterFinalize() (ccutils.ProbeSignal, int64,
+ 		return probeSignal, c.estimatedAvailableChannelCapacity, true
+ 	}
+ 
+-	probeSignal, estimatedAvailableChannelCapacity := c.params.Config.ProbeSignal.ProbeSignal(c.probePacketGroup)
++	probeSignal, estimatedAvailableChannelCapacity := c.probeSignal()
+ 	// Matis: while nothing has been measured since the reset, a probe proves only the rate it
+ 	// delivered. Reporting the unknown capacity instead let a 200 ms probe of ~240 kbps resume
+ 	// every stream at full quality into a link that had just failed, congesting it again in seconds.
+@@ -877,6 +882,27 @@ func (c *congestionDetector) ProbeClusterFinalize() (ccutils.ProbeSignal, int64,
+ 	return probeSignal, c.estimatedAvailableChannelCapacity, true
+ }
+ 
++func (c *congestionDetector) weightedLossConfig() WeightedLossConfig {
++	config := c.params.Config.WeightedLoss
++	config.inherentLoss = c.inherentLoss.value
++	return config
++}
++
++func (c *congestionDetector) probeSignal() (ccutils.ProbeSignal, int64) {
++	config := c.params.Config.ProbeSignal
++	config.WeightedLoss.inherentLoss = c.inherentLoss.value
++	return config.ProbeSignal(c.probePacketGroup)
++}
++
++func (c *congestionDetector) updateInherentLoss() {
++	if !c.params.Config.InherentLoss {
++		return
++	}
++	if c.inherentLoss.update(c.packetGroups, trafficStatsParams{Config: c.params.Config.WeightedLoss, Logger: c.params.Logger}, c.params.Config.JQRMinDelay.Microseconds()) {
++		c.params.Logger.Infow("send side bwe: loss does not depend on rate", "inherentLoss", c.inherentLoss.value)
++	}
++}
++
+ func (c *congestionDetector) prunePacketGroups() {
+ 	if len(c.packetGroups) == 0 {
+ 		return
+@@ -901,17 +927,22 @@ func (c *congestionDetector) updateCongestionSignal(
+ 	lossJQRConfig CongestionSignalConfig,
+ 	lossDQRConfig CongestionSignalConfig,
+ ) queuingRegion {
++	// loss was found not to depend on the rate: jitter below the congestion threshold must not hold the state
++	dqrMaxDelay := c.params.Config.DQRMaxDelay
++	if c.inherentLoss.value > 0 {
++		dqrMaxDelay = c.params.Config.JQRMinDelay
++	}
+ 	c.qdMeasurement = newQDMeasurement(
+ 		qdJQRConfig,
+ 		qdDQRConfig,
+ 		c.params.Config.JQRMinDelay.Microseconds(),
+ 		c.params.Config.JQRMinTrendCoefficient,
+-		c.params.Config.DQRMaxDelay.Microseconds(),
++		dqrMaxDelay.Microseconds(),
+ 	)
+ 	c.lossMeasurement = newLossMeasurement(
+ 		lossJQRConfig,
+ 		lossDQRConfig,
+-		c.params.Config.WeightedLoss,
++		c.weightedLossConfig(),
+ 		c.params.Config.JQRMinWeightedLoss,
+ 		c.params.Config.DQRMaxWeightedLoss,
+ 		c.params.Logger,
+@@ -966,6 +997,8 @@ func (c *congestionDetector) updateCongestedSignal() queuingRegion {
+ }
+ 
+ func (c *congestionDetector) congestionDetectionStateMachine() (bool, bwe.CongestionState, bwe.CongestionState, int64) {
++	c.updateInherentLoss()
++
+ 	fromState := c.congestionState
+ 	toState := c.congestionState
+ 
+@@ -1168,8 +1201,12 @@ func (c *congestionDetector) updateCongestionState(state bwe.CongestionState) (b
+ 	// reducing/relieving congestion
+ 	if state == bwe.CongestionStateCongested && fromState != bwe.CongestionStateCongested {
+ 		c.createCTRTrend()
++		if c.congestionReason == congestionReasonLoss {
++			c.inherentLoss.congested(c.lossMeasurement.ts)
++		}
+ 	} else if state != bwe.CongestionStateCongested {
+ 		c.clearCTRTrend()
++		c.inherentLoss.notCongestedByLoss()
+ 	}
+ 
+ 	return fromState, c.congestionState
+diff --git a/pkg/sfu/bwe/sendsidebwe/inherent_loss.go b/pkg/sfu/bwe/sendsidebwe/inherent_loss.go
+new file mode 100644
+index 00000000..6249d3c2
+--- /dev/null
++++ b/pkg/sfu/bwe/sendsidebwe/inherent_loss.go
+@@ -0,0 +1,89 @@
++package sendsidebwe
++
++import "time"
++
++// Matis: some links (Wi-Fi, mobile) lose packets at any rate. Loss based congestion then never clears:
++// video is cut although the link is wide open. As mediasoup / libwebrtc LossBasedBweV2 do, loss is split into
++// the part the link has by itself and the part sending too much causes. The split is measured, not assumed:
++// once congested by loss without queuing, the rate drops; if loss stays the same at the much lower rate,
++// the rate was not causing it. A policer fails that check, as its loss goes away with the rate.
++const (
++	inherentLossSettle      = int64(time.Second / time.Microsecond)
++	inherentLossMinWindow   = int64(2 * time.Second / time.Microsecond)
++	inherentLossMinPackets  = 100
++	inherentLossMaxRate     = 0.7 // of the rate at which congestion was declared
++	inherentLossMinKept     = 0.7 // of the loss at which congestion was declared
++	inherentLossMax         = 0.25
++	inherentLossForgetRatio = 0.5
++)
++
++type inherentLoss struct {
++	value float64
++
++	entryLoss   float64
++	entryRate   float64
++	settledFrom int64
++}
++
++func lossAndRate(ts *trafficStats) (float64, float64) {
++	packets, duration := ts.ackedPackets+ts.lostPackets, ts.Duration()
++	if packets == 0 || duration <= 0 {
++		return 0, 0
++	}
++	return float64(ts.lostPackets) / float64(packets), float64(ts.NumBytes()) * 8 * 1e6 / float64(duration)
++}
++
++// congested remembers what was sent and lost when loss alone declared congestion.
++func (l *inherentLoss) congested(ts *trafficStats) {
++	l.entryLoss, l.entryRate = lossAndRate(ts)
++	l.settledFrom = ts.maxSendTime + inherentLossSettle
++}
++
++func (l *inherentLoss) notCongestedByLoss() {
++	l.entryLoss = 0
++}
++
++// update returns true when the link is found to have loss of its own.
++func (l *inherentLoss) update(groups []*packetGroup, params trafficStatsParams, maxQueuingDelay int64) bool {
++	learning := l.entryLoss > 0
++	if !learning && l.value == 0 {
++		return false
++	}
++
++	ts := newTrafficStats(params)
++	for idx := len(groups) - 1; idx >= 0; idx-- {
++		pg := groups[idx]
++		if !pg.IsFinalized() {
++			continue
++		}
++		if learning && pg.MinSendTime() < l.settledFrom {
++			break
++		}
++		if learning && pg.PropagatedQueuingDelay() > maxQueuingDelay {
++			return false
++		}
++		ts.Merge(pg.Traffic())
++		if ts.Duration() >= inherentLossMinWindow && ts.ackedPackets+ts.lostPackets >= inherentLossMinPackets {
++			break
++		}
++	}
++	if ts.Duration() < inherentLossMinWindow || ts.ackedPackets+ts.lostPackets < inherentLossMinPackets {
++		return false
++	}
++
++	loss, rate := lossAndRate(ts)
++	if learning {
++		if rate > inherentLossMaxRate*l.entryRate || loss < inherentLossMinKept*l.entryLoss {
++			return false
++		}
++		l.value = min(loss, inherentLossMax)
++		l.entryLoss = 0
++		return true
++	}
++
++	// the link got better, stop excusing loss it does not have
++	if loss < inherentLossForgetRatio*l.value {
++		l.value = loss
++	}
++	return false
++}
+diff --git a/pkg/sfu/bwe/sendsidebwe/inherent_loss_test.go b/pkg/sfu/bwe/sendsidebwe/inherent_loss_test.go
+new file mode 100644
+index 00000000..f5bd166d
+--- /dev/null
++++ b/pkg/sfu/bwe/sendsidebwe/inherent_loss_test.go
+@@ -0,0 +1,79 @@
++package sendsidebwe
++
++import (
++	"testing"
++
++	"github.com/stretchr/testify/require"
++
++	"github.com/livekit/protocol/logger"
++	"github.com/livekit/protocol/utils/mono"
++
++	"github.com/livekit/livekit-server/pkg/sfu/bwe"
++)
++
++// Matis: drives the detector with groups of packets sent at pps, losing every lossEvery-th one.
++func TestInherentLoss(t *testing.T) {
++	const size = 1000
++	type link struct {
++		c   *congestionDetector
++		now int64
++		sn  uint64
++	}
++	newLink := func(enabled bool) *link {
++		cfg := defaultCongestionDetectorConfig
++		cfg.InherentLoss = enabled
++		return &link{c: newCongestionDetector(congestionDetectorParams{Config: cfg, Logger: logger.GetLogger()}), now: mono.UnixMicro()}
++	}
++	send := func(l *link, seconds float64, pps int64, lossEvery uint64) bwe.CongestionState {
++		spacing := 1_000_000 / pps
++		for end := l.now + int64(seconds*1e6); l.now < end; {
++			l.now += spacing
++			l.sn++
++			l.c.lock.Lock()
++			if len(l.c.packetGroups) == 0 {
++				l.c.packetGroups = append(l.c.packetGroups, newPacketGroup(packetGroupParams{Config: l.c.params.Config.PacketGroup, WeightedLoss: l.c.params.Config.WeightedLoss, Logger: l.c.params.Logger}, 0))
++			}
++			pi := &packetInfo{sequenceNumber: l.sn, sendTime: l.now, recvTime: l.now, size: size}
++			lost := lossEvery != 0 && l.sn%lossEvery == 0
++			if lost {
++				pi.recvTime = 0
++			}
++			pg := l.c.packetGroups[len(l.c.packetGroups)-1]
++			if err := pg.Add(pi, spacing, spacing, lost); err == errGroupFinalized {
++				pg = newPacketGroup(packetGroupParams{Config: l.c.params.Config.PacketGroup, WeightedLoss: l.c.params.Config.WeightedLoss, Logger: l.c.params.Logger}, pg.PropagatedQueuingDelay())
++				l.c.packetGroups = append(l.c.packetGroups, pg)
++				require.NoError(t, pg.Add(pi, spacing, spacing, lost))
++				for len(l.c.packetGroups) > 0 && l.c.packetGroups[0].MinSendTime() < l.now-10_000_000 {
++					l.c.packetGroups = l.c.packetGroups[1:]
++				}
++				l.c.congestionDetectionStateMachine()
++			}
++			l.c.lock.Unlock()
++		}
++		return l.c.congestionState
++	}
++
++	// loss of the link itself: same at a third of the rate
++	old := newLink(false)
++	require.Equal(t, bwe.CongestionStateCongested, send(old, 3, 300, 6))
++	require.Equal(t, bwe.CongestionStateCongested, send(old, 15, 100, 6))
++
++	l := newLink(true)
++	require.Equal(t, bwe.CongestionStateCongested, send(l, 3, 300, 6))
++	require.NotEqual(t, bwe.CongestionStateCongested, send(l, 6, 100, 6))
++	require.InDelta(t, 1.0/6, l.c.inherentLoss.value, 0.03)
++	require.NotEqual(t, bwe.CongestionStateCongested, send(l, 5, 300, 6), "back at full rate with the same loss")
++	require.Equal(t, bwe.CongestionStateCongested, send(l, 3, 300, 2), "more loss than the link has by itself")
++
++	// policer: loss goes away with the rate, nothing is excused
++	p := newLink(true)
++	require.Equal(t, bwe.CongestionStateCongested, send(p, 3, 300, 6))
++	send(p, 6, 100, 0)
++	require.Zero(t, p.c.inherentLoss.value)
++	require.Equal(t, bwe.CongestionStateCongested, send(p, 3, 300, 6))
++
++	// the link got better
++	send(l, 3, 100, 0)
++	l.c.Reset()
++	require.Zero(t, l.c.inherentLoss.value)
++}
+diff --git a/pkg/sfu/bwe/sendsidebwe/traffic_stats.go b/pkg/sfu/bwe/sendsidebwe/traffic_stats.go
+index f1c07d54..f32ace1c 100644
+--- a/pkg/sfu/bwe/sendsidebwe/traffic_stats.go
++++ b/pkg/sfu/bwe/sendsidebwe/traffic_stats.go
+@@ -29,6 +29,9 @@ type WeightedLossConfig struct {
+ 	BaseDuration               time.Duration `yaml:"base_duration,omitempty"`
+ 	BasePPS                    int           `yaml:"base_pps,omitempty"`
+ 	LossPenaltyFactor          float64       `yaml:"loss_penalty_factor,omitempty"`
++
++	// loss the link has by itself, measured at run time, not counted as congestion
++	inherentLoss float64
+ }
+ 
+ var (
+@@ -135,6 +138,7 @@ func (ts *trafficStats) WeightedLoss() float64 {
+ 	lossRatio := float64(0.0)
+ 	if totalPackets != 0 {
+ 		lossRatio = float64(ts.lostPackets) / totalPackets
++		lossRatio = max(0, lossRatio-ts.params.Config.inherentLoss) / (1 - ts.params.Config.inherentLoss)
+ 	}
+ 
+ 	// Log10 is used to give higher weight for the same loss ratio at higher packet rates,

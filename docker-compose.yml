@@ -135,7 +135,7 @@ services:
     # меньше, звук отстаёт вдвое меньше.
     # Откат: image znat/livekit-server:v1.13.10-twcc-r30-p5013 (собран, лежит
     # локально) и `docker compose up -d livekit` без --build.
-    image: znat/livekit-server:v1.13.10-recovery-1219
+    image: znat/livekit-server:v1.13.10-bwe-1219
     build: services/livekit
     restart: unless-stopped
     network_mode: host
@@ -246,6 +246,15 @@ services:
           congestion_control:
             allow_pause: true
             use_send_side_bwe: true
+            # inherent_loss (2026-12-19, bwe-inherent-loss.patch, принцип
+            # LossBasedBweV2 из libwebrtc): потери, которые не уменьшаются
+            # вместе со скоростью, – свойство Wi-Fi или мобильной сети, видео
+            # из-за них не режем. Стенд, 10 % потерь на канале 10 Мбит/с: живые
+            # камеры 24 → 45 % времени, после конца потерь 0 → 91 %. Цена: при
+            # потерях от 15 % видео чаще рваное, а не стоит. Выключить: false.
+            send_side_bwe:
+              congestion_detector:
+                inherent_loss: true
         # Safari принимает RED, но сам не отправляет: голос с iPhone и с Mac/
         # iPad учителя шёл без избыточности. Сервер сам добавляет в пакет два
         # предыдущих — поток такого голоса у получателей ~×3, поэтому ученики
