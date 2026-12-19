@@ -163,10 +163,19 @@ export const connectionStatsSchema = z.object({
 });
 export type ConnectionStats = z.infer<typeof connectionStatsSchema>;
 
+/**
+ * Номер входа (`<id>~2` → 2): у второго устройства с того же аккаунта своя
+ * связь. Нет поля — первый вход (старая версия страницы).
+ */
+const statsSlots = {
+  toSlot: z.number().int().min(1).max(5).optional(),
+  fromSlot: z.number().int().min(1).max(5).optional(),
+};
+
 /** Сообщения браузера в `/ws` урока. Всё остальное по-прежнему идёт через HTTP. */
 export const clientRoomMessageSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("stats_request"), to: z.string().uuid() }),
-  z.object({ type: z.literal("stats_report"), to: z.string().uuid(), stats: connectionStatsSchema }),
+  z.object({ type: z.literal("stats_request"), to: z.string().uuid(), ...statsSlots }),
+  z.object({ type: z.literal("stats_report"), to: z.string().uuid(), stats: connectionStatsSchema, ...statsSlots }),
 ]);
 export type ClientRoomMessage = z.infer<typeof clientRoomMessageSchema>;
 
@@ -256,8 +265,8 @@ export const serverRoomMessageSchema = z.discriminatedUnion("type", [
    */
   z.object({ type: z.literal("heartbeat") }),
   /** Кто-то открыл окно связи с нашим именем — ответить `stats_report` (только адресату). */
-  z.object({ type: z.literal("stats_request"), from: z.string().uuid() }),
-  z.object({ type: z.literal("stats_report"), from: z.string().uuid(), stats: connectionStatsSchema }),
+  z.object({ type: z.literal("stats_request"), from: z.string().uuid(), ...statsSlots }),
+  z.object({ type: z.literal("stats_report"), from: z.string().uuid(), stats: connectionStatsSchema, ...statsSlots }),
 ]);
 export type ServerRoomMessage = z.infer<typeof serverRoomMessageSchema>;
 

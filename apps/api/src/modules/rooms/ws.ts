@@ -215,10 +215,14 @@ export default async function roomsWsRoutes(app: FastifyInstance) {
         return;
       }
       const parsed = clientRoomMessageSchema.safeParse(raw);
-      if (!parsed.success || parsed.data.to === userId) return;
-      const target = `${lessonId}:${parsed.data.to}`;
-      if (parsed.data.type === "stats_request") statsRelay.emit(target, { type: "stats_request", from: userId });
-      else statsRelay.emit(target, { type: "stats_report", from: userId, stats: parsed.data.stats });
+      if (!parsed.success) return;
+      const { to, toSlot, fromSlot } = parsed.data;
+      // Себе — только со второго устройства того же аккаунта на первое и
+      // наоборот; сообщение получат все его вкладки, нужная узнает себя по номеру.
+      if (to === userId && (toSlot ?? 1) === (fromSlot ?? 1)) return;
+      const target = `${lessonId}:${to}`;
+      if (parsed.data.type === "stats_request") statsRelay.emit(target, { type: "stats_request", from: userId, toSlot, fromSlot });
+      else statsRelay.emit(target, { type: "stats_report", from: userId, stats: parsed.data.stats, toSlot, fromSlot });
     });
     // G-04: не больше MAX_SOCKETS_PER_PARTICIPANT каналов на участника —
     // лишние старые закрываются (см. socket-registry.ts).

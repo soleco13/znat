@@ -208,6 +208,19 @@ describe("окно связи участника: адресная пересы�
     c.close();
   });
 
+  it("второе устройство того же аккаунта: номер входа доходит в обе стороны", async () => {
+    const [first, second] = [await open(app, A), await open(app, A)];
+    const [toFirst, toSecond] = [inbox(first), inbox(second)];
+    first.send(JSON.stringify({ type: "stats_request", to: A, toSlot: 2, fromSlot: 1 }));
+    await flush();
+    expect(toSecond).toEqual([{ type: "stats_request", from: A, toSlot: 2, fromSlot: 1 }]);
+    second.send(JSON.stringify({ type: "stats_report", to: A, toSlot: 1, fromSlot: 2, stats }));
+    await flush();
+    expect(toFirst).toContainEqual({ type: "stats_report", from: A, toSlot: 1, fromSlot: 2, stats });
+    first.close();
+    second.close();
+  });
+
   it("неверные сообщения, себе и сверх частоты — отбрасываются", async () => {
     const [a, b] = [await open(app, A), await open(app, B)];
     const toB = inbox(b);

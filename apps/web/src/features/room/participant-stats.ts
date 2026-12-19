@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useRoomContext } from "@livekit/components-react";
 import { ConnectionQuality, RoomEvent, type Participant, type Room } from "livekit-client";
-import type { ClientRoomMessage, ConnectionStats, ServerRoomMessage } from "@school/shared";
+import { MEDIA_SESSION_SEPARATOR, type ClientRoomMessage, type ConnectionStats, type ServerRoomMessage } from "@school/shared";
 
+import { mediaSessionOf } from "./media-sessions.js";
 import { peerStats, selectedPair, statsEntries } from "./peer-stats.js";
 
 /**
@@ -145,6 +146,8 @@ export function setStatsSocketSender(send: ((message: ClientRoomMessage) => void
 
 /** Комната LiveKit для ответа своими цифрами — ставит `ParticipantStatsResponder`. */
 let responderRoom: Room | null = null;
+const ownSlot = (room: Room): number => mediaSessionOf(room.localParticipant.identity).slot;
+/** `from` — identity в LiveKit: у второго устройства `<id>~2`. */
 type ReportListener = (from: string, stats: ParticipantStats) => void;
 const reportListeners = new Set<ReportListener>();
 
@@ -152,12 +155,19 @@ const reportListeners = new Set<ReportListener>();
 export function handleStatsMessage(message: ServerRoomMessage): boolean {
   if (message.type === "stats_request") {
     const room = responderRoom;
-    const from = message.from;
-    if (room) void ownStats(room).then((stats) => stats && socketSend?.({ type: "stats_report", to: from, stats }));
+    const { from, fromSlot } = message;
+    // Запрос приходит всем устройствам аккаунта — отвечает то, о котором спросили.
+    if (!room || ownSlot(room) !== (message.toSlot ?? 1)) return true;
+    void ownStats(room).then(
+      (stats) => stats && socketSend?.({ type: "stats_report", to: from, toSlot: fromSlot, fromSlot: ownSlot(room), stats }),
+    );
     return true;
   }
   if (message.type === "stats_report") {
-    for (const l of reportListeners) l(message.from, message.stats);
+    if (responderRoom && ownSlot(responderRoom) !== (message.toSlot ?? 1)) return true;
+    const slot = message.fromSlot ?? 1;
+    const from = slot > 1 ? `${message.from}${MEDIA_SESSION_SEPARATOR}${slot}` : message.from;
+    for (const l of reportListeners) l(from, message.stats);
     return true;
   }
   return false;
@@ -183,7 +193,7 @@ export type StatsState =
   | { kind: "ready"; stats: ParticipantStats }
   | { kind: "unavailable" };
 
-/** Цифры участника (`userId`), пока окно открыто (`open`). Свои — считаются на месте. */
+/** Цифры участника (`userId` — его identity, у второго устройства `<id>~2`), пока окно открыто (`open`). Свои — считаются на месте. */
 export function useParticipantStats(userId: string, isSelf: boolean, open: boolean): StatsState {
   const room = useRoomContext();
   const [state, setState] = useState<StatsState>({ kind: "waiting" });
@@ -204,7 +214,8 @@ export function useParticipantStats(userId: string, isSelf: boolean, open: boole
         });
         return;
       }
-      socketSend?.({ type: "stats_request", to: userId });
+      const { participantId, slot } = mediaSessionOf(userId);
+      socketSend?.({ type: "stats_request", to: participantId, toSlot: slot, fromSlot: ownSlot(room) });
       if (Date.now() - lastAnswer > UNAVAILABLE_AFTER_MS) setState({ kind: "unavailable" });
     };
     if (!isSelf) reportListeners.add(onReport);
