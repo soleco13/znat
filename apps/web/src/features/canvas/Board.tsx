@@ -63,6 +63,47 @@ const PLACED_IMAGE_MAX_SIDE = 480;
 /** Разрешённые для загрузки на доску типы (Э3.10, §3.3 ТЗ) — зеркалит `canvasImageMimeTypeSchema` из packages/shared. */
 const ACCEPTED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
+/** Сторона, до которой ужимаем фото в браузере, если перекодируем его сами (сервер всё равно режет до 2000). */
+const CLIENT_REENCODE_MAX_SIDE = 2000;
+
+/** Картинка ли это. У HEIC тип бывает пустым — тогда смотрим на расширение. */
+function isImageFile(f: File): boolean {
+  return f.type.startsWith("image/") || (!f.type && /\.(heic|heif)$/i.test(f.name));
+}
+
+/**
+ * Фото, которое сервер не примет как есть: HEIC/HEIF с iPhone (при вставке и
+ * перетаскивании Safari не перекодирует его сам), пустой тип файла или
+ * снимок больше предела. Браузер, который умеет его показать, перекодирует
+ * в JPEG до 2000 px — так фото с телефона ложится на доску, а не
+ * отклоняется. Не смог раскодировать — `null`, покажем понятную ошибку.
+ */
+async function toUploadableImage(file: File): Promise<File | null> {
+  if (ACCEPTED_IMAGE_TYPES.has(file.type) && file.size <= CANVAS_IMAGE_MAX_BYTES) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const side = Math.max(img.naturalWidth, img.naturalHeight);
+    if (!side) return null;
+    const scale = Math.min(1, CLIENT_REENCODE_MAX_SIDE / side);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    if (!blob || blob.size > CANVAS_IMAGE_MAX_BYTES) return null;
+    return new File([blob], "photo.jpg", { type: "image/jpeg" });
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /**
  * Э3.12, §3.4 ТЗ: «максимум элементов на страницу, предупреждение при
  * приближении. Доска не деградирует». Было 500; с 2026-12-16 — 1000: каждый
@@ -1239,18 +1280,15 @@ export function Board({
       setUploadError(`На странице уже ${PAGE_ELEMENT_LIMIT} элементов — создайте новую страницу`);
       return;
     }
-    if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
-      setUploadError("Поддерживаются только PNG, JPEG, WebP");
-      return;
-    }
-    if (file.size > CANVAS_IMAGE_MAX_BYTES) {
-      setUploadError(`Картинка больше ${CANVAS_IMAGE_MAX_BYTES / 1024 / 1024} МБ`);
-      return;
-    }
     setUploadError(null);
+    const uploadable = await toUploadableImage(file);
+    if (!uploadable) {
+      setUploadError("Не получилось открыть это фото — выберите другое (PNG, JPEG или WebP)");
+      return;
+    }
     try {
       const formData = new FormData();
-      formData.append("file", file);
+      formData.append("file", uploadable);
       const result = await apiFetch<CanvasImageUploadResponse>(`/lessons/${lessonId}/canvas-images`, {
         method: "POST",
         body: formData,
@@ -1305,7 +1343,7 @@ export function Board({
 
   function handleDropCapture(e: React.DragEvent<HTMLDivElement>) {
     if (!canDraw) return;
-    const file = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith("image/"));
+    const file = Array.from(e.dataTransfer.files).find(isImageFile);
     if (!file) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1314,7 +1352,7 @@ export function Board({
 
   function handlePasteCapture(e: React.ClipboardEvent<HTMLDivElement>) {
     if (!canDraw) return;
-    const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith("image/"));
+    const file = Array.from(e.clipboardData.files).find(isImageFile);
     if (!file) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1491,8 +1529,9 @@ export function Board({
                 <ImagePlus aria-hidden />
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  capture="environment"
+                  // Без `capture`: на iPhone он открывал сразу камеру, и
+                  // готовое фото из галереи выбрать было нельзя.
+                  accept="image/*"
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
