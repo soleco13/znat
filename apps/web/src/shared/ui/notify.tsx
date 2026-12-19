@@ -143,15 +143,18 @@ export function Notice({
 /**
  * Отступ уведомления сверху, пока смонтирован экран (урок — под своей шапкой,
  * чтобы уведомление не закрывало кнопки «Пригласить» и «Настройки»).
+ * `right` — если справа стоят кнопки (урок на телефоне горизонтально).
  */
-export function useNoticeOffset(top: number, mobileTop: number = top) {
+export function useNoticeOffset(top: number, mobileTop: number = top, right?: number) {
   useEffect(() => {
     const s = document.documentElement.style;
     s.setProperty("--notice-top", `${top}px`);
     s.setProperty("--notice-top-mobile", `${mobileTop}px`);
+    if (right !== undefined) s.setProperty("--notice-right", `${right}px`);
     return () => {
+      s.removeProperty("--notice-right");
       s.removeProperty("--notice-top");
       s.removeProperty("--notice-top-mobile");
     };
-  }, [top, mobileTop]);
+  }, [top, mobileTop, right]);
 }

@@ -40,6 +40,11 @@ export type PeoplePanelProps = {
   onSetCohost: (userId: string, cohost: boolean) => void;
   onLowerHand: (userId: string) => void;
   onNotice: (text: string) => void;
+  /**
+   * Телефон горизонтально: кого держать во втором окне камеры — только на этом
+   * устройстве. `canPin` — у кого есть своё место в этом окне (не учитель урока).
+   */
+  cameraWindow?: { pinnedId: string | null; canPin: (p: ParticipantSnapshot) => boolean; onPin: (userId: string | null) => void };
 };
 
 type LiveState = { micOn: ReadonlySet<string>; speaking: ReadonlySet<string>; weak: ReadonlySet<string> } | null;
@@ -81,6 +86,7 @@ export function PeoplePanelView({
   onSetCohost,
   onLowerHand,
   onNotice,
+  cameraWindow,
   live,
 }: PeoplePanelProps & { live: LiveState }) {
   const { id: lessonId } = useParams<{ id: string }>();
@@ -266,6 +272,17 @@ export function PeoplePanelView({
                     </label>
                   ) : null}
                   <div className="flex flex-col">
+                    {cameraWindow && p.connected && cameraWindow.canPin(p) ? (
+                      <RowAction
+                        onClick={() => {
+                          const pinned = cameraWindow.pinnedId === p.userId;
+                          cameraWindow.onPin(pinned ? null : p.userId);
+                          onNotice(pinned ? "Камера откреплена" : `${firstName(p.fullName)} во втором окне`);
+                        }}
+                      >
+                        {cameraWindow.pinnedId === p.userId ? "Открепить от второго окна" : "Закрепить во втором окне"}
+                      </RowAction>
+                    ) : null}
                     {manage && hasMedia && micOn ? (
                       <RowAction
                         onClick={() => {

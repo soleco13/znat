@@ -75,12 +75,16 @@ export function MobileToolRail({
   excalidrawAPI,
   activeTool,
   locked,
+  horizontal = false,
 }: {
   excalidrawAPI: ExcalidrawImperativeAPI;
   /** Текущий активный инструмент — Board.tsx следит за ним через `onChange` Excalidraw. */
   activeTool: RailTool;
   locked: boolean;
+  /** Строкой, а не колонкой: телефон горизонтально, колонка не влезает по высоте. */
+  horizontal?: boolean;
 }) {
+  const tipSide = horizontal ? "top" : "right";
   // Иконка кнопки-каталога фигур — последняя выбранная из группы, как в
   // самом Excalidraw (сохранённый «дополнительный» инструмент), а не всегда
   // одна и та же: так кнопка отражает, чем реально пользовались последний раз.
@@ -98,7 +102,7 @@ export function MobileToolRail({
   }
 
   const ToolButton = ({ tool, icon: Icon, label }: { tool: RailTool; icon: LucideIcon; label: string }) => (
-    <SimpleTooltip content={label} side="right">
+    <SimpleTooltip content={label} side={tipSide}>
       <button
         type="button"
         onClick={() => selectTool(tool)}
@@ -112,13 +116,18 @@ export function MobileToolRail({
   );
 
   return (
-    <div className="pointer-events-auto flex flex-col items-center gap-0.5 rounded-xl border border-border bg-card p-1 shadow-sm">
+    <div
+      className={cn(
+        "pointer-events-auto flex items-center gap-0.5 rounded-xl border border-border bg-card p-1 shadow-sm",
+        !horizontal && "flex-col",
+      )}
+    >
       <ToolButton tool="selection" icon={MousePointer2} label="Выделение" />
       <ToolButton tool="freedraw" icon={Pencil} label="Карандаш" />
       <ToolButton tool="eraser" icon={Eraser} label="Ластик" />
 
       <DropdownMenu>
-        <SimpleTooltip content="Фигуры и текст" side="right">
+        <SimpleTooltip content="Фигуры и текст" side={tipSide}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -137,7 +146,7 @@ export function MobileToolRail({
             (жалоба пользователя не про это прямо, но подряд ловилось
             вживую при проверке, 2026-09-24). Видимая подпись рядом с
             иконкой — тот же паттерн, что у пунктов меню «Ещё» (Board.tsx). */}
-        <DropdownMenuContent side="right" align="start" className="w-48">
+        <DropdownMenuContent side={tipSide} align="start" className="w-48">
           {SHAPE_TOOLS.map(({ tool, icon: Icon, label }) => (
             <DropdownMenuItem key={tool} onSelect={() => selectTool(tool)}>
               <Icon aria-hidden />
@@ -147,10 +156,10 @@ export function MobileToolRail({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <div className="my-0.5 h-px w-6 shrink-0 bg-border" aria-hidden />
+      <div className={cn("shrink-0 bg-border", horizontal ? "mx-0.5 h-6 w-px" : "my-0.5 h-px w-6")} aria-hidden />
 
       <ToolButton tool="hand" icon={Hand} label="Рука (перемещение холста)" />
-      <SimpleTooltip content={locked ? "Не закреплять инструмент" : "Закрепить инструмент после рисования"} side="right">
+      <SimpleTooltip content={locked ? "Не закреплять инструмент" : "Закрепить инструмент после рисования"} side={tipSide}>
         <button
           type="button"
           onClick={toggleLock}

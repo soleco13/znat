@@ -14,6 +14,7 @@ import { ActivityTeacherTabs } from "../materials/ActivityTeacherTabs.js";
 import { TextbookView } from "../materials/textbook/TextbookView.js";
 import { MaterialAnnotationLayer } from "../materials/MaterialAnnotationLayer.js";
 import { useEditableAnnotations, useStudentAnnotationsPoll } from "../materials/useMaterialAnnotations.js";
+import { useIsPhoneLandscape } from "./use-narrow-viewport.js";
 import { getStudentAttempt } from "../materials/activity-api.js";
 import { formatCorrectAnswer, formatResponse } from "../materials/answer-format.js";
 
@@ -62,13 +63,15 @@ function StudentActivityStage({
   onClose?: () => void;
 }) {
   const strokes = useStudentAnnotationsPoll(activityId, true);
+  const phoneLandscape = useIsPhoneLandscape();
   return (
     <ScrollArea className="h-full min-h-0 rounded-xl">
       {/* Ширину не зажимаем: на широкой панели учебник раскрывается
           разворотом. Слой пометок учителя уходит внутрь учебника — на
           каждую страницу свой (см. `TextbookView`). Снизу — место под
-          плавающее окно учителя, чтобы оно не закрывало конец страницы. */}
-      <div className="pb-24">
+          плавающее окно учителя, чтобы оно не закрывало конец страницы (на
+          телефоне горизонтально камеры сверху, место снизу не нужно). */}
+      <div className={phoneLandscape ? "pb-3" : "pb-24"}>
         <ActivityPlayer
           activityId={activityId}
           gradedSignal={gradedSignal}
@@ -106,7 +109,7 @@ function StageHeader({
   right?: React.ReactNode;
 }) {
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+    <div className="stage-bar flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         {left}
         <span className="truncate text-sm font-heavy text-foreground">{title}</span>

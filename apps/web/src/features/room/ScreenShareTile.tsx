@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 import { isTrackReference, useTracks, VideoTrack } from "@livekit/components-react";
 import { Track } from "livekit-client";
 
@@ -33,7 +34,7 @@ import { isStreamPaused, useStreamStateUpdates } from "./use-stream-state.js";
  * используется — демонстрация часто документ или таблица, где
  * обрезанный край теряет данные.
  */
-export function ScreenShareTile() {
+export function ScreenShareTile({ className }: { /** Как прижать кадр в рамке. */ className?: string } = {}) {
   // Все опубликованные, не только подписанные: пока подписка и первый кадр
   // идут (на плохой связи — десятки секунд), показываем лоадер, а не пустоту.
   const tracks = useTracks([Track.Source.ScreenShare], { onlySubscribed: false });
@@ -48,7 +49,7 @@ export function ScreenShareTile() {
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
       {ready ? (
-        <VideoTrack trackRef={track} onLoadedData={() => setLoadedSid(sid)} className="size-full object-contain" />
+        <VideoTrack trackRef={track} onLoadedData={() => setLoadedSid(sid)} className={cn("size-full object-contain", className)} />
       ) : null}
       {loadedSid !== sid || isStreamPaused(track.publication) ? <MediaLoader label="Загружаем демонстрацию экрана…" tone="light" size="lg" /> : null}
     </div>

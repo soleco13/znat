@@ -156,7 +156,7 @@ export function RoomControlButton({
         title={label}
         className={cn(
           explain && "opacity-50",
-          "relative flex size-12 shrink-0 items-center justify-center rounded-2xl border transition-colors disabled:opacity-50 [&_svg]:size-[21px] [&_svg]:shrink-0",
+          "relative flex size-[var(--rail-btn,3rem)] shrink-0 items-center justify-center rounded-2xl border transition-colors disabled:opacity-50 [&_svg]:size-[21px] [&_svg]:shrink-0",
           surface,
           hover,
           FLOATING_SHADOW,

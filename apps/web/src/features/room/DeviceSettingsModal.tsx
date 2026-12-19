@@ -102,7 +102,7 @@ export function DeviceSettingsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] max-w-[720px] gap-0 overflow-y-auto rounded-[20px] p-0">
+      <DialogContent className="max-h-[92dvh] max-w-[720px] grid-cols-[minmax(0,1fr)] gap-0 overflow-y-auto rounded-[20px] p-0">
         <DialogHeader className="flex-row items-baseline gap-2.5 space-y-0 border-b border-border px-[22px] py-[18px] pr-14">
           <DialogTitle className="text-lg font-heavy tracking-[-.02em]">Настройки</DialogTitle>
           <DialogDescription className="text-[13px]">устройства и качество</DialogDescription>

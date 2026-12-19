@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import "./side-panel.css";
@@ -20,6 +20,7 @@ export function PanelShell<K extends string>({
   menu,
   notice,
   header,
+  onClose,
   children,
 }: {
   tabs: PanelTab<K>[];
@@ -31,6 +32,8 @@ export function PanelShell<K extends string>({
   notice?: ReactNode;
   /** Над вкладками (ручка и заголовок нижнего листа на телефоне). */
   header?: ReactNode;
+  /** Крестик справа от вкладок — когда панель лежит поверх урока (телефон горизонтально). */
+  onClose?: () => void;
   children: ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -89,6 +92,16 @@ export function PanelShell<K extends string>({
             )}
           >
             <MoreHorizontal className="size-5" aria-hidden />
+          </button>
+        ) : null}
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Закрыть панель"
+            className="-mr-1 flex size-11 shrink-0 items-center justify-center rounded-full text-text-2 transition-colors hover:bg-surface-3"
+          >
+            <X className="size-5" aria-hidden />
           </button>
         ) : null}
       </div>

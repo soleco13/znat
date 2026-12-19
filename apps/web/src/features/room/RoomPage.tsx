@@ -133,6 +133,8 @@ import {
 import { useFreshApp } from "@/shared/app-freshness";
 import { ParticipantStatsResponder } from "./participant-stats.js";
 import { withExtraSessions } from "./media-sessions.js";
+import { floatingCams, railLayout, useRailBox, useViewportHeight } from "./phone-landscape.js";
+import { teacherOf, useSecondCameraStore } from "./second-camera.js";
 import { MediaTelemetry, reportLiveKitConnectionFailed } from "./MediaTelemetry.js";
 import { MediaDeviceErrorNotice } from "./media-device-errors.js";
 import { STUDENT_CAMERA_CEILING } from "./cpu-load-engine.js";
@@ -501,6 +503,11 @@ export function RoomPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const isNarrowViewport = useIsNarrowViewport();
   const phoneLandscape = useIsPhoneLandscape();
+  const [railEl, setRailEl] = useState<HTMLElement | null>(null);
+  const railBox = useRailBox(railEl);
+  const viewportH = useViewportHeight();
+  const pinnedSecondId = useSecondCameraStore((st) => st.pinnedId);
+  const pinSecond = useSecondCameraStore((st) => st.setPinned);
   useEffect(() => {
     const onChange = () => setIsFullscreen(document.fullscreenElement !== null);
     document.addEventListener("fullscreenchange", onChange);
@@ -1015,7 +1022,9 @@ export function RoomPage() {
     return () => notify.dismiss("room-invisible");
   }, [selfHidden, attemptJoin]);
   // Стопка — под шапкой урока, чтобы не закрывать «Пригласить» и «Настройки».
-  useNoticeOffset(phoneLandscape ? 12 : 72, phoneLandscape ? 12 : 60);
+  // Телефон горизонтально — под камерами и левее кнопок: ни то, ни другое не закрывать.
+  const noticeTop = floatingCams(viewportH, 2, false).h + 8;
+  useNoticeOffset(phoneLandscape ? noticeTop : 72, phoneLandscape ? noticeTop : 60, phoneLandscape ? railBox.width + 12 : undefined);
 
   async function toggleHand() {
     if (!lessonId || !self) return;
@@ -1273,6 +1282,14 @@ export function RoomPage() {
     onSetCohost: (id, cohost) => void setCohost(id, cohost),
     onLowerHand: (id) => void lowerHands(id),
     onNotice: (text) => panelNotice.show(text),
+    // В «Камерах» видны все — второго окна там нет.
+    cameraWindow: phoneLandscape && stageView !== "people"
+      ? {
+          pinnedId: pinnedSecondId,
+          canPin: (p) => p.userId !== teacherOf(presence.participants.filter((x) => x.connected), selfId)?.userId,
+          onPin: pinSecond,
+        }
+      : undefined,
   };
 
   const panelMenu =
@@ -1305,7 +1322,7 @@ export function RoomPage() {
     />
   );
 
-  const drawerBody = (sheet: boolean, handle = sheet) => (
+  const drawerBody = (sheet: boolean) => (
     <PanelShell
       tabs={[
         { key: "people", label: "Участники", badge: isTeacher && studentsWithHands.length > 0 ? studentsWithHands.length : undefined },
@@ -1319,15 +1336,14 @@ export function RoomPage() {
         setDrawer(tab);
       }}
       menu={panelMenu}
+      onClose={phoneLandscape ? () => setDrawer(null) : undefined}
       notice={drawer !== "chat" && panelNotice.notice ? <div className="shrink-0 px-3 pb-3">{noticeNode}</div> : null}
       header={
         sheet ? (
           <>
-            {handle ? (
-              <div className="flex shrink-0 justify-center pb-0.5 pt-2.5" aria-hidden>
-                <span className="h-1 w-[38px] rounded-full bg-border" />
-              </div>
-            ) : null}
+            <div className="flex shrink-0 justify-center pb-0.5 pt-2.5" aria-hidden>
+              <span className="h-1 w-[38px] rounded-full bg-border" />
+            </div>
             <SheetTitle className="sr-only">
               {drawer === "chat" ? "Чат" : drawer === "tools" ? "Материалы" : "Участники"}
             </SheetTitle>
@@ -1371,7 +1387,7 @@ export function RoomPage() {
             // перебивает (см. обработчик), и переключатель «зависал» (2026-12-11).
             setStageView(stage);
             if (stage === "activity") {
-              if (sheet) setDrawer(null);
+              if (sheet || phoneLandscape) setDrawer(null);
             } else if (isTeacher) void changeLessonStage(stage);
           }}
           onShowDeck={showDeck}
@@ -1383,6 +1399,15 @@ export function RoomPage() {
         />
       ) : null}
     </PanelShell>
+  );
+
+  /** Связь и запись на телефоне горизонтально — шапки там нет. */
+  const linkBadges = (
+    <div className="flex items-center gap-1.5">
+      <StatusPill status={status} compact />
+      <MediaLinkPill hidden={status !== "connected"} compact />
+      {recordingActive ? <RecordingIcon /> : null}
+    </div>
   );
 
   // ── Стейдж ────────────────────────────────────────────────────────────
@@ -1451,6 +1476,7 @@ export function RoomPage() {
           }}
           onBoardClose={isTeacher ? () => changeLessonStage("people") : undefined}
           boardLink={boardLink}
+          linkBadges={linkBadges}
         />
       ) : stageView === "board" && lessonId ? (
         <div className="min-h-0 flex-1">
@@ -1645,14 +1671,27 @@ export function RoomPage() {
   // ── Телефон в альбомной ориентации ───────────────────────────────────────
   // Сцена во всю высоту, кнопки колонкой справа: шапка и два ряда кнопок
   // снизу оставляли сцене треть экрана высотой 375–390 px.
+  const micRail = phoneLandscape && media ? micButton("rail") : null;
+  const cameraRail = phoneLandscape && media ? cameraButton("rail") : null;
+  const shareRail = phoneLandscape ? shareButton("rail") : null;
+  // Люди или рука, чат, меню и выход есть всегда.
+  const rail = railLayout(railBox.height, 4 + [micRail, cameraRail, shareRail].filter(Boolean).length);
   const landscapeControls = phoneLandscape ? (
     <nav
+      ref={setRailEl}
       aria-label="Управление уроком"
-      className="flex w-16 shrink-0 flex-col items-center justify-center gap-2 overflow-y-auto py-2 pl-1 pr-[max(8px,env(safe-area-inset-right))] [scrollbar-width:none]"
+      className="phone-rail shrink-0 pb-[max(8px,env(safe-area-inset-bottom))] pl-1 pr-[max(8px,env(safe-area-inset-right))] pt-2"
+      style={
+        {
+          "--rail-btn": `${rail.btn}px`,
+          "--rail-gap": `${rail.gap}px`,
+          "--rail-rows": rail.rows,
+        } as React.CSSProperties
+      }
     >
-      {media ? micButton("rail") : null}
-      {media ? cameraButton("rail") : null}
-      {shareButton("rail")}
+      {micRail}
+      {cameraRail}
+      {shareRail}
       {isTeacher ? (
         <RoomControlButton
           variant="rail"
@@ -1695,7 +1734,7 @@ export function RoomPage() {
           <button
             type="button"
             aria-label="Меню урока"
-            className="flex size-12 shrink-0 items-center justify-center rounded-2xl border border-border bg-card text-foreground transition-colors hover:bg-surface-2 [&_svg]:size-[21px]"
+            className="flex size-[var(--rail-btn)] shrink-0 items-center justify-center rounded-2xl border border-border bg-card text-foreground transition-colors hover:bg-surface-2 [&_svg]:size-[21px]"
           >
             <MoreHorizontal aria-hidden />
           </button>
@@ -1709,7 +1748,7 @@ export function RoomPage() {
         onClick={leaveRoom}
         aria-label="Выйти из урока"
         title="Выйти из урока"
-        className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-destructive text-destructive-foreground transition-colors hover:bg-destructive/90 [&_svg]:size-5"
+        className="flex size-[var(--rail-btn)] shrink-0 items-center justify-center rounded-2xl bg-destructive text-destructive-foreground transition-colors hover:bg-destructive/90 [&_svg]:size-5"
       >
         <LogOut aria-hidden />
       </button>
@@ -1803,39 +1842,39 @@ export function RoomPage() {
 
         {/* `Sheet` затемняет весь экран своим оверлеем независимо от CSS-классов
             содержимого — монтируем его только на узком вьюпорте. */}
-        {isNarrowViewport || phoneLandscape ? (
+        {isNarrowViewport ? (
           <Sheet open={drawer !== null} onOpenChange={(o) => !o && setDrawer(null)}>
             <SheetContent
-              side={phoneLandscape ? "right" : "bottom"}
+              side="bottom"
               aria-describedby={undefined}
-              className={cn(
-                "flex flex-col gap-0 border-0 p-0 [&>button:first-of-type]:hidden",
-                phoneLandscape
-                  ? "w-[min(360px,60vw)] pr-[env(safe-area-inset-right)] shadow-[-8px_0_24px_rgba(16,24,40,.18)] sm:max-w-none"
-                  : "h-[min(560px,80dvh)] rounded-t-3xl shadow-[0_-8px_24px_rgba(16,24,40,.18)]",
-              )}
+              className="flex h-[min(560px,80dvh)] flex-col gap-0 rounded-t-3xl border-0 p-0 shadow-[0_-8px_24px_rgba(16,24,40,.18)] [&>button:first-of-type]:hidden"
             >
-              {drawerBody(true, !phoneLandscape)}
+              {drawerBody(true)}
             </SheetContent>
           </Sheet>
         ) : null}
 
         <main
           className={cn(
-            "relative flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto",
+            "relative flex min-h-0 min-w-0 flex-1 flex-col gap-2",
             phoneLandscape
-              ? "py-2 pl-[max(8px,env(safe-area-inset-left))] pr-1"
-              : "px-3 md:gap-3 md:p-3.5",
+              ? "overflow-hidden pb-[max(8px,env(safe-area-inset-bottom))] pl-[max(8px,env(safe-area-inset-left))] pr-1 pt-2"
+              : "overflow-y-auto px-3 md:gap-3 md:p-3.5",
           )}
         >
-          {phoneLandscape ? (
-            <div className="pointer-events-none absolute left-[max(12px,env(safe-area-inset-left))] top-3 z-30 flex items-center gap-1.5">
-              <StatusPill status={status} compact />
-              <MediaLinkPill hidden={status !== "connected"} compact />
-              {recordingActive ? <RecordingIcon /> : null}
-            </div>
+          {phoneLandscape && !media ? (
+            <div className="pointer-events-none absolute left-[max(12px,env(safe-area-inset-left))] top-3 z-30">{linkBadges}</div>
           ) : null}
           <TileMenuContext.Provider value={tileMenu}>{stageArea}</TileMenuContext.Provider>
+          {/* Панель лежит поверх рабочей области у самых кнопок: камеры и кнопки не двигаются. */}
+          {drawer && phoneLandscape ? (
+            <aside
+              aria-label="Боковая панель"
+              className="absolute bottom-2 right-1 top-2 z-30 flex w-[min(320px,50%)] flex-col overflow-hidden rounded-[24px] bg-card shadow-[0_8px_24px_rgba(16,24,40,.18)]"
+            >
+              {drawerBody(false)}
+            </aside>
+          ) : null}
         </main>
         {landscapeControls}
       </div>
@@ -2488,6 +2527,7 @@ function StageContent({
   onActivityClose,
   onBoardClose,
   boardLink,
+  linkBadges,
 }: {
   view: "people" | "board" | "activity";
   activityId: string | null;
@@ -2512,6 +2552,8 @@ function StageContent({
   onBoardClose: (() => void) | undefined;
   /** Связь доски с боковой панелью: показать презентацию, отметить «На доске». */
   boardLink?: BoardPanelLink;
+  /** Метки связи и записи — телефон горизонтально, под окнами камер. */
+  linkBadges: ReactNode;
 }) {
   // До любых return — правило хуков React.
   const liveParticipants = useParticipants();
@@ -2521,6 +2563,11 @@ function StageContent({
   const screenSharing =
     useTracks([Track.Source.ScreenShare], { onlySubscribed: false }).length > 0;
   const studentRail = useMinViewportWidth(STUDENT_RAIL_MIN_WIDTH);
+  const phoneLandscape = useIsPhoneLandscape();
+  const viewportH = useViewportHeight();
+  const camsCollapsed = useSecondCameraStore((s) => s.collapsed);
+  const hasWork = Boolean((view === "activity" && activityId) || screenSharing || (view === "board" && lessonId));
+  const cams = phoneLandscape && hasWork ? floatingCams(viewportH, Math.min(2, tileCount), camsCollapsed) : undefined;
 
   const main =
     view === "activity" && activityId ? (
@@ -2534,10 +2581,11 @@ function StageContent({
     ) : screenSharing ? (
       <div className="h-full min-h-0">
         <ScreenShareNotice lessonId={lessonId} participants={participants} onStopped={onScreenShareStopped} />
-        <ScreenShareTile />
+        {/* Телефон горизонтально — кадр к правому краю: слева сверху камеры. */}
+        <ScreenShareTile className={phoneLandscape ? "object-right" : undefined} />
       </div>
     ) : view === "board" && lessonId ? (
-      <Board lessonId={lessonId} canDraw={canDraw} invisible={invisible} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive {...boardLink} />
+      <Board lessonId={lessonId} canDraw={canDraw} invisible={invisible} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive cams={cams} {...boardLink} />
     ) : (
       <RoomVideoGrid
         participants={participants}
@@ -2549,6 +2597,22 @@ function StageContent({
         onShowAll={onShowAll}
       />
     );
+
+  // Телефон горизонтально: одна раскладка для доски, задания и демонстрации —
+  // рабочая область целиком, две камеры поверх неё. Дерево одно и то же, так
+  // что при смене режима камеры не пересоздаются и не прыгают.
+  if (cams) {
+    return (
+      <div
+        className="phone-stage relative min-h-0 flex-1"
+        style={{ "--cams-w": `${cams.w}px`, "--cams-h": `${cams.h}px` } as React.CSSProperties}
+      >
+        <div className="absolute inset-0 isolate">{main}</div>
+        <RoomVideoGrid participants={participants} reconnectingIds={reconnectingIds} selfId={selfId} variant="float" cams={cams} />
+        <div className="pointer-events-none absolute left-2 top-[var(--cams-h)] z-20">{linkBadges}</div>
+      </div>
+    );
+  }
 
   // Ученик с заданием: учебник на весь стейдж (разворот), как в макете
   // «Учебник ученика». Камера учителя — в рейле справа, если окно не уже
@@ -2570,10 +2634,7 @@ function StageContent({
     );
   }
 
-  const railed =
-    (view === "activity" && activityId) || screenSharing || (view === "board" && lessonId);
-
-  if (!railed) {
+  if (!hasWork) {
     // «Один в уроке» — только когда плитка одна: второе устройство того же
     // сотрудника (`<id>~2`) или ещё не отвалившаяся прежняя вкладка — это
     // вторая плитка, и нужна обычная сетка, а не карточка рядом с двумя
@@ -2582,7 +2643,12 @@ function StageContent({
       // Как у Толка: карточка со ссылкой — вторая плитка того же размера и формы.
       return <SoloStage main={main} card={solo} />;
     }
-    return <div className="min-h-0 flex-1">{main}</div>;
+    return (
+      <div className="relative min-h-0 flex-1">
+        {main}
+        {phoneLandscape ? <div className="pointer-events-none absolute left-2 top-2 z-20">{linkBadges}</div> : null}
+      </div>
+    );
   }
 
   return (

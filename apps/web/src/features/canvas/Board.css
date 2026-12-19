@@ -407,16 +407,18 @@
    ширину + отступы (right-3 = 12px, зазор 8px), поэтому она ничего не
    закрывает. На узком экране колонка уже. */
 .canvas-board .board-slide-rail {
-  width: 136px;
+  width: var(--slide-rail-w);
 }
 .canvas-board.has-slide-rail {
-  --slide-rail-reserve: 156px;
+  --slide-rail-w: 136px;
+  --slide-rail-reserve: calc(var(--slide-rail-w) + 20px);
 }
 @media (max-width: 640px) {
-  .canvas-board .board-slide-rail {
-    width: 84px;
-  }
   .canvas-board.has-slide-rail {
-    --slide-rail-reserve: 104px;
+    --slide-rail-w: 84px;
   }
+}
+/* Телефон горизонтально: высота мала, колонка нужна уже, чем на столе. */
+.phone-stage .canvas-board.has-slide-rail {
+  --slide-rail-w: 84px;
 }

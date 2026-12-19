@@ -627,3 +627,24 @@ html[data-teacher-zoom] [data-radix-popper-content-wrapper] > * {
     display: none;
   }
 }
+
+/* ============================================================
+   Урок на телефоне горизонтально. Размеры считает
+   features/room/phone-landscape.ts и кладёт сюда переменными:
+   --cams-w/--cams-h — угол рабочей области под окнами камер.
+   ============================================================ */
+.phone-rail {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--rail-rows), var(--rail-btn));
+  grid-auto-columns: var(--rail-btn);
+  gap: var(--rail-gap);
+  align-content: center;
+}
+/* Липкая шапка учебника и шапка задания — в одну строку с камерами: текст
+   под камеры не заходит и при прокрутке. */
+.phone-stage .tb-bar,
+.phone-stage .stage-bar {
+  min-height: var(--cams-h);
+  padding-left: var(--cams-w);
+}

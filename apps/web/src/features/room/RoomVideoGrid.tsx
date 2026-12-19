@@ -37,8 +37,11 @@ import { useCpuHeavy } from "./cpu-load.js";
 import { deviceProfileNow } from "./device-profile.js";
 import { useTileMenu } from "./tile-menu-context.js";
 import { ParticipantStatsPopover } from "./ParticipantStatsPopover.js";
-import { useIsNarrowViewport } from "./use-narrow-viewport.js";
+import { useIsNarrowViewport, useIsPhoneLandscape } from "./use-narrow-viewport.js";
+import { FLOATING_SHADOW } from "./RoomControlButton.js";
 import { selfTileId, withExtraSessions } from "./media-sessions.js";
+import { CAM_TOGGLE, type FloatingCams } from "./phone-landscape.js";
+import { canAnswer, pickSecond, teacherOf, useAnsweringId, useSecondCameraStore } from "./second-camera.js";
 
 const GAP = 10;
 /** Базовые пропорции плитки, как у Толка: 4:3 (см. `tileInCell`). */
@@ -77,6 +80,8 @@ type TileSize = "lg" | "md" | "sm" | "xs";
  *  - `variant="pip"` — только учитель, плавающим окном в правом нижнем углу
  *    родителя (`position: relative`); сворачивается в плашку «Учитель».
  *    Так камера учителя переносится, когда учебнику нужна вся ширина.
+ *  - `variant="float"` — телефон горизонтально: учитель и вторая камера
+ *    (`second-camera.ts`) двумя окнами поверх рабочей области, слева сверху.
  */
 export function RoomVideoGrid({
   participants: lessonParticipants,
@@ -87,6 +92,7 @@ export function RoomVideoGrid({
   onLayoutChange,
   onShowAll,
   ordered = false,
+  cams,
 }: {
   participants: ParticipantSnapshot[];
   /** Связь участника с уроком прервалась недавно — плитка на месте с пометкой (`usePresenceGrace`). */
@@ -94,7 +100,7 @@ export function RoomVideoGrid({
   selfId: string | undefined;
   /** Режим урока — оставлен для §6.4, на форму сетки пока не влияет. */
   mode?: LessonMode;
-  variant?: "grid" | "rail" | "pip";
+  variant?: "grid" | "rail" | "pip" | "float";
   /** «Ещё» → «Вид: сетка / докладчик» — клиентское предпочтение, только для `grid`. */
   layout?: "grid" | "speaker";
   onLayoutChange?: (layout: "grid" | "speaker") => void;
@@ -102,8 +108,11 @@ export function RoomVideoGrid({
   onShowAll?: () => void;
   /** Плитки в переданном порядке (окно PiP: постоянные места), без сортировки «персонал первым». */
   ordered?: boolean;
+  /** Размеры окон для `float` (`floatingCams`). */
+  cams?: FloatingCams;
 }) {
   const narrow = useIsNarrowViewport();
+  const phoneLandscape = useIsPhoneLandscape();
   const { id: lessonId } = useParams<{ id: string }>();
   // Вторая и следующие вкладки сотрудника — свои плитки (`media-sessions.ts`).
   const roomParticipants = useParticipants();
@@ -154,12 +163,28 @@ export function RoomVideoGrid({
   const setSelfFrameReady = useSelfCameraUiStore((s) => s.setFrameReady);
 
   const connectedTiles = participants.filter((p) => p.connected);
-  const tiles = ordered
+  const allTiles = ordered
     ? connectedTiles
     : connectedTiles.sort((a, b) => {
         if (a.kind !== b.kind) return a.kind === "staff" ? -1 : 1;
         return a.joinedAt.localeCompare(b.joinedAt);
       });
+
+  // Телефон горизонтально поверх доски: вместо всех плиток — учитель и вторая камера.
+  const pair = variant === "float";
+  const pinnedSecondId = useSecondCameraStore((s) => s.pinnedId);
+  const pinSecond = useSecondCameraStore((s) => s.setPinned);
+  const camsCollapsed = useSecondCameraStore((s) => s.collapsed);
+  const setCamsCollapsed = useSecondCameraStore((s) => s.setCollapsed);
+  const answeringId = useAnsweringId(
+    allTiles.filter((p) => speakingIds.has(p.userId) && canAnswer(p, selfId)).map((p) => p.userId),
+    pair,
+  );
+  const second = pair
+    ? pickSecond(allTiles, selfId, { pinnedId: pinnedSecondId, answeringId, lastAnswerId: lastSpeakerId })
+    : null;
+  const first = pair ? teacherOf(allTiles, selfId) : undefined;
+  const tiles = pair ? [first, second?.participant].filter((p) => p !== undefined) : allTiles;
 
   const [page, setPage] = useState(0);
   const [railExpanded, setRailExpanded] = useState(false);
@@ -168,7 +193,8 @@ export function RoomVideoGrid({
   // Кого показывать крупно (телефон, «докладчик»): закреплённый → последний
   // говоривший (не сбрасывается в тишине, чтобы не прыгало) → учитель → первый.
   const speakingNow = tiles.find((p) => speakingIds.has(p.userId) && p.userId !== selfId);
-  const speakingNowId = speakingNow?.userId;
+  // В паре кратковременный звук второе окно не меняет — запоминаем только подтверждённую речь.
+  const speakingNowId = pair ? (answeringId ?? undefined) : speakingNow?.userId;
   useEffect(() => {
     if (speakingNowId) setLastSpeaker(speakingNowId);
   }, [speakingNowId, setLastSpeaker]);
@@ -276,6 +302,10 @@ export function RoomVideoGrid({
     const weak = weakIds.has(p.userId);
     const roleSuffix = p.kind === "staff" && p.role ? ROLE_SUFFIX[p.role] : undefined;
     const small = size === "sm" || size === "xs";
+    // Второе окно камеры: нажатие на него закрепляет участника у этого человека.
+    const pinnable = p.userId === second?.participant.userId && tiles.length > 1 && !camsCollapsed;
+    const pinnedHere = second?.reason === "pinned";
+    const pinnedForAll = second?.reason === "shared-pin";
 
     return (
       <div
@@ -345,8 +375,14 @@ export function RoomVideoGrid({
           </span>
         ) : null}
 
-        {p.handRaised || p.pinned ? (
-          <span className={cn("absolute flex gap-1", small ? "right-1.5 top-1.5" : "right-2.5 top-2.5")}>
+        {p.handRaised || (p.pinned && !pinnable) ? (
+          <span
+            className={cn(
+              "absolute flex gap-1",
+              small ? "right-1.5 top-1.5" : "right-2.5 top-2.5",
+              pinnable && "left-1.5 right-auto",
+            )}
+          >
             {p.handRaised ? (
               <span
                 className={cn(
@@ -357,7 +393,7 @@ export function RoomVideoGrid({
                 <Hand className={small ? "size-3" : "size-3.5"} aria-label="Поднята рука" />
               </span>
             ) : null}
-            {p.pinned ? (
+            {p.pinned && !pinnable ? (
               <span
                 className={cn(
                   "flex items-center justify-center rounded-full bg-primary text-primary-foreground",
@@ -384,6 +420,8 @@ export function RoomVideoGrid({
               size === "lg" && "bottom-2.5 left-2.5 h-6 max-w-[calc(100%-20px)] gap-1.5 px-[9px] text-xs",
               size === "md" && "bottom-2 left-2 h-[22px] max-w-[calc(100%-16px)] gap-[5px] px-2 text-[11.5px]",
               size === "sm" && "bottom-2 left-2 h-5 max-w-[calc(100%-16px)] gap-1 px-[7px] text-[11px]",
+              // Кнопка «⋯» на телефоне видна всегда — имя до неё не доходит.
+              phoneLandscape && !isSelf && tileMenu && "max-w-[calc(100%-50px)]",
             )}
           >
             {micOff ? (
@@ -395,7 +433,7 @@ export function RoomVideoGrid({
               {isSelf ? " (вы)" : (size === "lg" || size === "md") && roleSuffix ? ` · ${roleSuffix}` : ""}
             </span>
           </ParticipantStatsPopover>
-        ) : (
+        ) : variant === "float" && camsCollapsed ? null : (
           // Лента телефона: короткое имя внизу плитки, иначе ученики с
           // одинаковым знаком неразличимы.
           <span className="pointer-events-none absolute inset-x-1 bottom-1 flex items-center justify-center gap-0.5 rounded-md bg-[rgba(16,24,40,.62)] px-1 text-[10px] font-medium leading-4 text-white">
@@ -403,6 +441,28 @@ export function RoomVideoGrid({
             <span className="truncate">{isSelf ? "Вы" : shortName(p.fullName)}</span>
           </span>
         )}
+
+        {pinnable ? (
+          <button
+            type="button"
+            aria-pressed={pinnedHere}
+            aria-label={pinnedHere ? `Открепить: ${p.fullName}` : `Закрепить во втором окне: ${p.fullName}`}
+            onClick={() => pinSecond(pinnedHere ? null : p.userId)}
+            // Окно нажимается целиком — в значок 20 px пальцем не попасть.
+            className="group/pin absolute inset-0 flex items-start justify-end rounded-[inherit] p-1.5"
+          >
+            <span
+              className={cn(
+                "flex size-5 items-center justify-center rounded-full transition-colors",
+                pinnedHere || pinnedForAll
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-[rgba(16,24,40,.6)] text-white group-hover/pin:bg-[rgba(16,24,40,.8)]",
+              )}
+            >
+              <Pin className="size-3" aria-hidden />
+            </span>
+          </button>
+        ) : null}
 
         {tileMenu && size !== "xs" && p.userId.indexOf(MEDIA_SESSION_SEPARATOR) < 0 ? (
           <span
@@ -466,6 +526,42 @@ export function RoomVideoGrid({
   };
 
   if (tiles.length === 0) return null;
+
+  if (variant === "float") {
+    if (!cams) return null;
+    return (
+      <div className="pointer-events-none absolute left-2 top-2 z-20 flex items-start gap-1.5" data-floating-cams="">
+        {tiles.map((p, i) => (
+          // Ключ — место, а не участник: смена отвечающего не двигает окна.
+          <div
+            key={i}
+            style={{ width: cams.camW, height: cams.camH }}
+            className={cn(
+              "pointer-events-auto relative shrink-0 rounded-xl transition-[width,height] duration-300 ease-ds motion-reduce:transition-none",
+              FLOATING_SHADOW,
+            )}
+          >
+            {renderTile(p, "xs", "size-full")}
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => setCamsCollapsed(!camsCollapsed)}
+          aria-expanded={!camsCollapsed}
+          aria-label={camsCollapsed ? "Развернуть камеры" : "Свернуть камеры"}
+          className={cn(
+            "pointer-events-auto relative flex shrink-0 items-center justify-center rounded-full border border-border bg-card text-text-2 transition-colors hover:bg-surface-2",
+            // Поле нажатия 44 px при кружке 28 px.
+            "after:absolute after:-bottom-4 after:-right-4 after:left-0 after:top-0",
+            FLOATING_SHADOW,
+          )}
+          style={{ width: CAM_TOGGLE, height: CAM_TOGGLE }}
+        >
+          {camsCollapsed ? <ChevronDown className="size-4" aria-hidden /> : <ChevronUp className="size-4" aria-hidden />}
+        </button>
+      </div>
+    );
+  }
 
   if (variant === "pip") {
     const teacher =

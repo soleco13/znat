@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Excalidraw, convertToExcalidrawElements } from "@excalidraw/excalidraw";
+import { Excalidraw, convertToExcalidrawElements, getCommonBounds } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI, NormalizedZoomValue } from "@excalidraw/excalidraw/types";
 import type { BinaryFileData, DataURL } from "@excalidraw/excalidraw/types";
 import type { FileId, OrderedExcalidrawElement } from "@excalidraw/excalidraw/element/types";
@@ -48,7 +48,7 @@ import { MobileToolRail, type RailTool } from "./MobileToolRail.js";
 import { SlideSearch } from "./SlideSearch.js";
 import { MediaLoader } from "@/shared/ui/media-loader";
 import { createCoalescingApi, paceUpstream, throttleWhen, useBoardLinkPoor } from "./board-link.js";
-import { acquireBoardSession, recalledViewport, releaseBoardSession, rememberViewport } from "./board-session.js";
+import { acquireBoardSession, recalledViewport, releaseBoardSession, rememberViewport, type BoardViewport } from "./board-session.js";
 import { undoManagerFor } from "./board-undo.js";
 import "@excalidraw/excalidraw/index.css";
 import "./Board.css";
@@ -203,6 +203,37 @@ const SLIDE_FIT_WIDTH = 1000;
 function clampZoom(value: number): number {
   return Math.min(30, Math.max(0.1, value));
 }
+
+/** Границы слайда или записей листа в координатах холста. */
+function contentBounds(api: ExcalidrawImperativeAPI, slide: SlidePageRef | null) {
+  return slide
+    ? ([0, 0, SLIDE_FIT_WIDTH, SLIDE_FIT_WIDTH * (slide.width > 0 ? slide.height / slide.width : 0.75)] as const)
+    : getCommonBounds(api.getSceneElements());
+}
+
+/** Строка инструментов снизу (телефон горизонтально) вместе с отступами. */
+const TOOL_ROW_H = 60;
+
+/** Вписать слайд или записи листа между окнами камер и инструментами. Крупнее 100 % не делаем. */
+function fitBetween(
+  api: ExcalidrawImperativeAPI,
+  size: { width: number; height: number },
+  inset: { top: number; bottom: number },
+  slide: SlidePageRef | null,
+) {
+  const [x1, y1, x2, y2] = contentBounds(api, slide);
+  const h = Math.max(1, size.height - inset.top - inset.bottom);
+  const zoom = clampZoom(Math.min(1, Math.min(size.width / Math.max(1, x2 - x1), h / Math.max(1, y2 - y1)) * 0.94));
+  const view = {
+    scrollX: size.width / 2 / zoom - (x1 + x2) / 2,
+    scrollY: (inset.top + h / 2) / zoom - (y1 + y2) / 2,
+    zoom,
+  };
+  api.updateScene({
+    appState: { scrollX: view.scrollX, scrollY: view.scrollY, zoom: { value: zoom as NormalizedZoomValue } },
+  });
+  return view;
+}
 type UserAwarenessState = { id: string; name: string; color: string; role: string };
 
 /**
@@ -270,6 +301,7 @@ export function Board({
   deckRequest = null,
   onDeckRequestDone,
   onImportedDecksChange,
+  cams,
 }: {
   lessonId: string;
   canDraw: boolean;
@@ -317,6 +349,11 @@ export function Board({
   onDeckRequestDone?: () => void;
   /** Какие презентации сейчас на холсте — для отметки «На доске» в панели. */
   onImportedDecksChange?: (deckIds: string[]) => void;
+  /**
+   * Телефон горизонтально: левый верхний угол доски занят окнами камер такого
+   * размера. Задано — инструменты строкой снизу, а содержимое вписывается мимо камер.
+   */
+  cams?: { w: number; h: number };
 }) {
   const [excalidrawAPI, setExcalidrawAPI] = useState<ExcalidrawImperativeAPI | null>(null);
   /**
@@ -880,9 +917,17 @@ export function Board({
       clearTimeout(timer);
     };
   }, [ydoc, activePageId, excalidrawAPI]);
+  const phoneInset = cams ? { top: cams.h, bottom: canDraw ? TOOL_ROW_H : 0 } : null;
+  const phoneInsetRef = useRef(phoneInset);
+  phoneInsetRef.current = phoneInset;
   const showAll = () => {
     setOffscreenEdit(false);
-    excalidrawAPI?.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.9, animate: true });
+    excalidrawAPI?.scrollToContent(undefined, {
+      fitToViewport: true,
+      viewportZoomFactor: 0.9,
+      animate: true,
+      ...(phoneInset ? { canvasOffsets: phoneInset } : {}),
+    });
   };
 
   /**
@@ -1047,16 +1092,57 @@ export function Board({
     return () => awareness.off("change", applyFollowedViewport);
   }, [followUserId, excalidrawAPI, provider]);
 
+  const onPhoneLandscape = Boolean(cams);
+  const refitRef = useRef<(() => void) | null>(null);
+  const wasLandscapeRef = useRef(false);
   // Масштаб и положение — свои у каждой страницы и переживают пересоздание
   // доски (board-session.ts). Новый слайд без сохранённого вида — целиком в
   // окне. Кто следует за чужим видом (ученик, запись), тот не запоминает.
   useEffect(() => {
     if (!excalidrawAPI || !excalidrawReady || !ydoc || !activePageId || followTeacher || followUserId) return;
     const pageId = activePageId;
-    const saved = recalledViewport(lessonId, pageId);
+    // Горизонтальный экран телефона помнит свой вид: вертикальный ему не подходит.
+    const viewKey = onPhoneLandscape ? `${pageId}|landscape` : pageId;
+    const saved = recalledViewport(lessonId, viewKey);
     const container = boardContainerRef.current;
     const slide = ydoc.getMap<PageMeta>("pages").get(pageId)?.slide;
-    if (saved) {
+    const wrapper = excalidrawWrapperRef.current;
+    if (!saved && onPhoneLandscape && wrapper) {
+      wasLandscapeRef.current = true;
+      // Страница впервые открыта — всё содержимое видно целиком. Пока человек
+      // не подвинул вид сам, вписываем заново при каждой смене размера доски:
+      // поворот, панели браузера, свёрнутые камеры, колонка слайдов.
+      let fitted: BoardViewport | null = null;
+      const refit = () => {
+        const inset = phoneInsetRef.current;
+        if (!inset || wrapper.clientWidth === 0 || wrapper.clientHeight === 0) return;
+        if (!slide && excalidrawAPI.getSceneElements().length === 0) return;
+        fitted = fitBetween(excalidrawAPI, { width: wrapper.clientWidth, height: wrapper.clientHeight }, inset, slide ?? null);
+      };
+      refit();
+      const untouched = (x: number, y: number, zoom: number) =>
+        fitted !== null && Math.abs(x - fitted.scrollX) < 1 && Math.abs(y - fitted.scrollY) < 1 && Math.abs(zoom - fitted.zoom) < 0.001;
+      refitRef.current = () => {
+        const view = excalidrawAPI.getAppState();
+        if (untouched(view.scrollX, view.scrollY, view.zoom.value)) refit();
+      };
+      const ro = new ResizeObserver(() => refitRef.current?.());
+      ro.observe(wrapper);
+      const off = excalidrawAPI.onScrollChange((scrollX, scrollY, zoom) => {
+        if (!untouched(scrollX, scrollY, zoom.value)) rememberViewport(lessonId, viewKey, { scrollX, scrollY, zoom: zoom.value });
+      });
+      return () => {
+        refitRef.current = null;
+        ro.disconnect();
+        off();
+      };
+    }
+    const turnedUpright = wasLandscapeRef.current && !onPhoneLandscape;
+    wasLandscapeRef.current = onPhoneLandscape;
+    if (turnedUpright && !saved && !slide) {
+      // Вернули телефон вертикально: вид, подогнанный под низкий экран, не нужен.
+      excalidrawAPI.updateScene({ appState: { scrollX: 0, scrollY: 0, zoom: { value: 1 as NormalizedZoomValue } } });
+    } else if (saved) {
       excalidrawAPI.updateScene({
         appState: { scrollX: saved.scrollX, scrollY: saved.scrollY, zoom: { value: saved.zoom as NormalizedZoomValue } },
       });
@@ -1073,9 +1159,12 @@ export function Board({
       });
     }
     return excalidrawAPI.onScrollChange((scrollX, scrollY, zoom) =>
-      rememberViewport(lessonId, pageId, { scrollX, scrollY, zoom: zoom.value }),
+      rememberViewport(lessonId, viewKey, { scrollX, scrollY, zoom: zoom.value }),
     );
-  }, [excalidrawAPI, excalidrawReady, ydoc, activePageId, followTeacher, followUserId, lessonId]);
+  }, [excalidrawAPI, excalidrawReady, ydoc, activePageId, followTeacher, followUserId, lessonId, onPhoneLandscape]);
+  // Камеры свернули или развернули — размер доски тот же, а место под ними другое.
+  const insetTop = phoneInset?.top;
+  useEffect(() => refitRef.current?.(), [insetTop]);
 
   function switchPage(pageId: string) {
     ydoc?.getMap("meta").set("activePageId", pageId);
@@ -1428,12 +1517,12 @@ export function Board({
       className={cn(
         // Лента слайдов — над доской, а не поверх неё (2026-12-11), поэтому
         // шапка всегда на своём месте.
-        "board-chrome pointer-events-none absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5",
+        "board-chrome pointer-events-none absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem-var(--cams-w,0px))] items-center gap-1.5",
       )}
     >
       {/* Страницы — компактная лента */}
-      <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-sm">
-        <div className="flex max-w-[40vw] items-center gap-0.5 overflow-x-auto">
+      <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-sm">
+        <div className="flex min-w-0 max-w-[40vw] items-center gap-0.5 overflow-x-auto">
           {nonSlidePages.map(([pageId], index) => (
             <button
               key={pageId}
@@ -1493,7 +1582,7 @@ export function Board({
       </div>
 
       {/* Действия: undo/redo, фото, ⋯ (доп.), скрыть доску */}
-      <div className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-border bg-card p-1 shadow-sm">
+      <div className="pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-xl border border-border bg-card p-1 shadow-sm">
         {canDraw && undoState && (
           <>
             <SimpleTooltip content="Отменить (Ctrl+Z)">
@@ -1737,12 +1826,12 @@ export function Board({
             видна — свой нативный вертикальный тулбар Excalidraw уже слева
             (Board.css), здесь просто не нужна вторая копия того же самого. */}
         {!readOnlyChrome && canDraw && excalidrawAPI && (
-          <div className="mobile-tool-rail pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2">
-            <MobileToolRail excalidrawAPI={excalidrawAPI} activeTool={railActiveTool} locked={railLocked} />
+          <div className={cn("mobile-tool-rail pointer-events-none absolute left-3 z-10", cams ? "bottom-2" : "top-1/2 -translate-y-1/2")}>
+            <MobileToolRail excalidrawAPI={excalidrawAPI} activeTool={railActiveTool} locked={railLocked} horizontal={Boolean(cams)} />
           </div>
         )}
         {offscreenEdit && !readOnlyChrome && (
-          <div className="absolute left-3 right-[calc(var(--slide-rail-reserve,0px)+0.75rem)] top-16 z-20 flex justify-center">
+          <div className="absolute left-3 right-[calc(var(--slide-rail-reserve,0px)+0.75rem)] top-[max(4rem,var(--cams-h,0px))] z-20 flex justify-center">
             <button
               type="button"
               onClick={showAll}
@@ -1754,7 +1843,7 @@ export function Board({
           </div>
         )}
         {(importNote || uploadError || pageElementCount >= PAGE_ELEMENT_WARN_AT) && (
-          <div className="pointer-events-none absolute left-3 right-[calc(var(--slide-rail-reserve,0px)+0.75rem)] top-16 z-10 flex flex-col items-center gap-1 text-center">
+          <div className="pointer-events-none absolute left-3 right-[calc(var(--slide-rail-reserve,0px)+0.75rem)] top-[max(4rem,var(--cams-h,0px))] z-10 flex flex-col items-center gap-1 text-center">
             {importNote && (
               <span className="rounded-md bg-card px-2 py-1 text-xs text-muted-foreground shadow-sm">
                 {importNote}
