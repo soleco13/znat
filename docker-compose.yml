@@ -133,8 +133,10 @@ services:
     # (bwe-recovery.patch). Стенд, доля времени с живыми камерами после второго
     # провала: 5 учеников 61 → 84 %, 30 учеников 55 → 67 %; повторных заторов
     # меньше, звук отстаёт вдвое меньше.
-    # Откат: image znat/livekit-server:v1.13.10-twcc-r30-p5013 (собран, лежит
-    # локально) и `docker compose up -d livekit` без --build.
+    # Откат – ОБА шага, иначе сервер не запустится (старый образ не знает
+    # inherent_loss и отвергает конфиг): 1) убрать ниже блок send_side_bwe;
+    # 2) image znat/livekit-server:v1.13.10-twcc-r30-p5013 (лежит локально) и
+    # `docker compose up -d --no-build livekit`.
     image: znat/livekit-server:v1.13.10-bwe-1219
     build: services/livekit
     restart: unless-stopped
