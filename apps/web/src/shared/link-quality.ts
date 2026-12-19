@@ -149,6 +149,11 @@ class LinkQuality {
 
   getSnapshot = (): boolean => this.poor;
 
+  /** Связь доказанно хорошая последние полминуты — можно занять канал фоновой загрузкой. */
+  isProvenGood(now = Date.now()): boolean {
+    return !this.poor && this.isStrongGood(now);
+  }
+
   private isStrongGood(now: number): boolean {
     if (now - this.lastBadAt < STRONG_WINDOW_MS) return false;
     const recent = this.rtts.filter((s) => now - s.at < STRONG_WINDOW_MS);

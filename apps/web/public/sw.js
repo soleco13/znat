@@ -111,7 +111,7 @@ self.addEventListener("fetch", (event) => {
 async function precacheLesson(pageEntry) {
   const response = await fetch("/sw-assets.json", { cache: "no-store" });
   if (!response.ok) return;
-  const { assets } = await response.json();
+  const { assets, chunks } = await response.json();
   // Страница открылась из старой копии (сеть не ответила) — это не текущая
   // сборка; чистка удалила бы её собственные файлы.
   if (!assets.includes(pageEntry)) return;
@@ -128,7 +128,9 @@ async function precacheLesson(pageEntry) {
   // Из старых сборок удаляем то, что не нужно ни текущему уроку, ни
   // сохранённой копии страницы (она может открыться на медленной сети и
   // сослаться на свои файлы) — иначе кэш рос бы с каждым деплоем.
-  const keep = new Set(assets);
+  // Куски по требованию (шумоподавление, pdf.js) заранее не качаем, но уже
+  // скачанные этой сборки оставляем.
+  const keep = new Set([...assets, ...Object.values(chunks || {}).flat()]);
   const shellCache = await openCache(SHELL_CACHE);
   const shell = shellCache ? await shellCache.match(SHELL_KEY) : undefined;
   if (shell) {

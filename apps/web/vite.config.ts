@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
@@ -79,6 +79,40 @@ function lessonAssetsManifest(): Plugin {
   };
 }
 
+/** Кусок модуля шумоподавления: ~80 КБ в brotli. */
+const RNNOISE_PART_BYTES = 128 * 1024;
+
+/**
+ * Worker RNNoise (4,8 МБ, 3,1 МБ в brotli) — на мелкие куски: урок тихо качает
+ * их по одному на хорошей связи (`features/room/rnnoise-loader.ts`) и собирает
+ * обратно. Список — `chunks.rnnoise` в `sw-assets.json`. Целый файл из сборки
+ * убираем: его никто не запрашивает. Должен стоять до `brotliAssets`.
+ */
+function rnnoiseParts(): Plugin {
+  return {
+    name: "rnnoise-parts",
+    apply: "build",
+    writeBundle(options) {
+      const dir = options.dir!;
+      const assets = join(dir, "assets");
+      const names = readdirSync(assets).filter((name) => /^rnnoise-worker-.+\.js$/.test(name));
+      if (names.length !== 1) this.error(`rnnoise-parts: ожидался один файл Worker, найдено ${names.length}`);
+      const source = readFileSync(join(assets, names[0]!));
+      const files: string[] = [];
+      for (let at = 0; at < source.length; at += RNNOISE_PART_BYTES) {
+        const name = names[0]!.replace(/\.js$/, `.p${String(files.length).padStart(2, "0")}.js`);
+        writeFileSync(join(assets, name), source.subarray(at, at + RNNOISE_PART_BYTES));
+        files.push(`/assets/${name}`);
+      }
+      rmSync(join(assets, names[0]!));
+      const manifestPath = join(dir, "sw-assets.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { chunks: Record<string, string[]> };
+      manifest.chunks.rnnoise = files;
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+    },
+  };
+}
+
 /**
  * Brotli-копии рядом с файлами сборки (`*.br`) — сервер (`@fastify/static`,
  * `preCompressed`) отдаёт их браузерам, которые понимают brotli: на ~20%
@@ -140,7 +174,7 @@ function excalidrawNoCdnFallback(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), lessonAssetsManifest(), brotliAssets(), excalidrawNoCdnFallback()],
+  plugins: [react(), lessonAssetsManifest(), rnnoiseParts(), brotliAssets(), excalidrawNoCdnFallback()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

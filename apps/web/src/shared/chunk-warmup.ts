@@ -83,17 +83,22 @@ async function loadManifest(): Promise<Manifest | null> {
   return null;
 }
 
+/** Файлы куска `module` из `sw-assets.json`; `null` — списка нет (разработка, сбой сети). */
+export async function chunkFiles(module: string): Promise<string[] | null> {
+  if (import.meta.env.DEV) return null;
+  manifest ??= loadManifest().then((result) => {
+    if (!result) manifest = null; // не удалось — попробуем в следующий раз
+    return result;
+  });
+  return (await manifest)?.[module] ?? null;
+}
+
 /**
  * Докачивает файлы куска `module` (путь исходника, как в `LESSON_ENTRY_MODULES`).
  * Не бросает: без списка или при неудаче `import()` просто пойдёт в сеть сам.
  */
 export async function warmChunk(module: string): Promise<void> {
-  if (import.meta.env.DEV) return;
-  manifest ??= loadManifest().then((result) => {
-    if (!result) manifest = null; // не удалось — попробуем в следующий раз
-    return result;
-  });
-  const files = (await manifest)?.[module];
+  const files = await chunkFiles(module);
   if (!files) return;
   await Promise.all(
     files.map((file) => {

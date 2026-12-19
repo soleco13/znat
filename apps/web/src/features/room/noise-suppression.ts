@@ -6,6 +6,7 @@ import {
   Track,
   type AudioProcessorOptions,
   type LocalAudioTrack,
+  type LocalParticipant,
   type LocalTrackPublication,
   type TrackProcessor,
 } from "livekit-client";
@@ -16,11 +17,12 @@ import { cpuLoadLevel, currentPressure, subscribeCpuLoadLevel } from "./cpu-load
 import { deviceProfileNow, type DeviceProfile } from "./device-profile.js";
 import workletUrl from "./rnnoise-worklet.ts?worker&url";
 import RnnoiseWorker from "./rnnoise-worker.ts?worker";
+import { loadRnnoise, rnnoiseWorkerUrl } from "./rnnoise-loader.js";
 
 /**
  * Шумоподавление микрофона по силе устройства (запрос 2026-10-17):
  *  - сильное устройство (скорость ядра ≥ STRONG_SCORE и не «слабое» ни по чему,
- *    кроме двух ядер) — RNNoise (WASM в отдельном Worker `rnnoise-worker.ts`,
+ *    и больше двух ядер) — RNNoise (WASM в отдельном Worker `rnnoise-worker.ts`,
  *    AudioWorklet `rnnoise-worklet.ts` лишь обменивается кадрами и при опоздании
  *    Worker пропускает необработанный звук; не успевает в половине кадров за
  *    минуту — переходим на встроенное),
@@ -30,6 +32,8 @@ import RnnoiseWorker from "./rnnoise-worker.ts?worker";
  *  - очень слабое — встроенное (выключать совсем нельзя: шум хуже, а фильтр
  *    браузера почти бесплатен; Контур Толк в «экономичном режиме» тоже
  *    переходит на встроенное, а не выключает).
+ * Урок всегда начинается со встроенным: модуль RNNoise (3,1 МБ) тихо
+ * докачивается на стабильной связи (`rnnoise-loader.ts`) и включается, когда готов.
  * Школа задаёт режим по умолчанию (`noiseSuppressionMode`), участник может
  * выбрать свой в настройках урока; «Сильное» на слабом устройстве недоступно.
  * Выбор участника живёт до закрытия страницы (без localStorage, CLAUDE.md).
@@ -50,8 +54,9 @@ export type NoiseEffective = "strong" | "standard" | "off";
 
 /**
  * Не ниже — пробуем RNNoise (≈ 1–2 % одного ядра на i5, считается в своём
- * Worker). Число ядер не важно: двухъядерный MacBook (урок 2026-10-19, score
- * 35,8) тянет его спокойно, а если устройство всё же захлебнётся — молча
+ * Worker). Двух ядер мало даже при хорошем score: в журнале 11–19.12 на
+ * двухъядерных Mac RNNoise не успевал в 2 сессиях из 3 (`rnnoise_late`) —
+ * там и не качаем. Если захлебнётся и мощное устройство — молча
  * откатываемся на встроенное (ступень CPU `CPU_FALLBACK_LEVEL` или Worker
  * не успевает за кадрами).
  */
@@ -76,10 +81,8 @@ const PROCESSOR_NAME = "matis-rnnoise";
 export function noiseTier(profile: DeviceProfile | null): NoiseTier {
   if (!profile || profile.score === 0 || !profile.benchmarkTrusted) return "weak";
   if (profile.score < VERY_WEAK_SCORE) return "very_weak";
-  // «Слабое» только из-за двух ядер (MacBook Юли) RNNoise не мешает; слабое
-  // по замеру или по памяти (4 потока и ≤ 4 ГБ, ПК Елены) — встроенное.
-  const weakBeyondCores = profile.weak && !(profile.cores > 0 && profile.cores <= 2);
-  if (profile.score >= STRONG_SCORE && !weakBeyondCores) return "strong";
+  // `weak` — два ядра, низкий замер или мало памяти (4 потока и ≤ 4 ГБ, ПК Елены).
+  if (profile.score >= STRONG_SCORE && !profile.weak) return "strong";
   return "weak";
 }
 
@@ -133,6 +136,34 @@ export function strongNoiseAvailable(): boolean {
   return noiseTier(deviceProfileNow()) === "strong" && rnnoiseSupported() && strongBlocked === null;
 }
 
+/** Модуль RNNoise уже на устройстве — можно включать без загрузки. */
+function moduleReady(): boolean {
+  return import.meta.env.DEV || (switchAllowed && rnnoiseWorkerUrl() !== null);
+}
+
+/** Модуль скачан и дождались паузы в речи — дальше включаем сразу (и после переподключения). */
+let switchAllowed = false;
+const PAUSE_MS = 1_200;
+const PAUSE_WAIT_MAX_MS = 180_000;
+
+/**
+ * Переключение посреди урока переоткрывает микрофон — голос пропадает на
+ * ~0,4 с (стенд 2026-12-19). Поэтому ждём, пока человек помолчит; говорит без
+ * остановки `PAUSE_WAIT_MAX_MS` — переключаем как есть. `false` — остановили.
+ */
+async function waitForPause(me: LocalParticipant, signal: AbortSignal): Promise<boolean> {
+  const startedAt = Date.now();
+  let quietSince = 0;
+  while (!signal.aborted) {
+    const now = Date.now();
+    quietSince = me.isSpeaking || !me.isMicrophoneEnabled ? 0 : quietSince || now;
+    if (quietSince && now - quietSince >= PAUSE_MS) return true;
+    if (me.isMicrophoneEnabled && now - startedAt >= PAUSE_WAIT_MAX_MS) return true;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return false;
+}
+
 export function resolveNoise(mode: NoiseSuppressionMode, tier: NoiseTier, strongOk: boolean): NoiseEffective {
   if (mode === "off") return "off";
   if (mode === "standard") return "standard";
@@ -144,12 +175,12 @@ export function currentNoiseMode(school: NoiseSuppressionMode): NoiseSuppression
 }
 
 export function effectiveNoise(school: NoiseSuppressionMode): NoiseEffective {
-  return resolveNoise(currentNoiseMode(school), noiseTier(deviceProfileNow()), strongNoiseAvailable());
+  return resolveNoise(currentNoiseMode(school), noiseTier(deviceProfileNow()), strongNoiseAvailable() && moduleReady());
 }
 
 /** Во что на этом устройстве превращается «Авто». */
 export function autoNoise(): NoiseEffective {
-  return resolveNoise("auto", noiseTier(deviceProfileNow()), strongNoiseAvailable());
+  return resolveNoise("auto", noiseTier(deviceProfileNow()), strongNoiseAvailable() && moduleReady());
 }
 
 /** Перерисовать при смене выбора участника или отключении RNNoise. */
@@ -229,7 +260,14 @@ class RnnoiseProcessor implements TrackProcessor<Track.Kind.Audio, AudioProcesso
   private worker: Worker | null = null;
 
   async init(opts: AudioProcessorOptions) {
-    await this.build(opts.track);
+    try {
+      await this.build(opts.track);
+    } catch (err) {
+      // Не запустился — LiveKit такой процессор не запоминает и `destroy` не
+      // вызовет: без уборки Worker и AudioContext работали бы до конца урока.
+      await this.destroy();
+      throw err;
+    }
   }
 
   async restart(opts: AudioProcessorOptions) {
@@ -275,7 +313,8 @@ class RnnoiseProcessor implements TrackProcessor<Track.Kind.Audio, AudioProcesso
         }
       };
     });
-    const worker = new RnnoiseWorker();
+    const url = rnnoiseWorkerUrl();
+    const worker = url ? new Worker(url) : new RnnoiseWorker();
     const channel = new MessageChannel();
     worker.postMessage({ type: "port", port: channel.port2 }, [channel.port2]);
     node.port.postMessage({ type: "port", port: channel.port1 }, [channel.port1]);
@@ -356,6 +395,24 @@ export function NoiseSuppressionController({ schoolMode }: { schoolMode: NoiseSu
   useNoiseVersion();
   const mode = currentNoiseMode(schoolMode);
   const effective = effectiveNoise(schoolMode);
+
+  // Мощное устройство и «Сильное» не выключено — тихо докачиваем модуль;
+  // готов — `notify` пересчитает `effective`, и эффект ниже включит RNNoise.
+  const wantModule = mode !== "off" && mode !== "standard" && strongNoiseAvailable() && !moduleReady();
+  useEffect(() => {
+    if (!wantModule) return;
+    const controller = new AbortController();
+    const me = room.localParticipant;
+    void loadRnnoise(controller.signal, () => me.isMicrophoneEnabled)
+      .then((ready) => ready && waitForPause(me, controller.signal))
+      .then((ready) => {
+        if (ready) {
+          switchAllowed = true;
+          notify();
+        }
+      });
+    return () => controller.abort();
+  }, [room, wantModule]);
 
   useEffect(() => {
     let chain: Promise<unknown> = Promise.resolve();
