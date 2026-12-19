@@ -6,6 +6,7 @@ import { linkQuality } from "@/shared/link-quality";
 import { track as trackEvent } from "@/shared/telemetry";
 import { peerStats, selectedPair, statsEntries } from "./peer-stats.js";
 import { markReceivePressure } from "./receive-pressure.js";
+import { applyVideoBuffer, VideoBufferPlan } from "./video-buffer.js";
 
 /**
  * Звук собеседника «застрял» с задержкой после скачка сети (UX-аудит
@@ -128,6 +129,8 @@ export function AudioLagGuard() {
     /** Начало прогрева дорожки: подписка или последний сброс. */
     const warmFrom = new Map<string, number>();
     let nextAt = 0;
+    /** Запас видео на неровном приёме — по тем же отчётам, без лишнего `getStats()`. */
+    const videoBuffer = new VideoBufferPlan();
 
     const tick = async () => {
       if (running || disposed) return;
@@ -160,6 +163,18 @@ export function AudioLagGuard() {
         for (const r of statsEntries(reports, "inbound-rtp")) {
           if (r.kind === "audio" && typeof r.trackIdentifier === "string") inbound.set(r.trackIdentifier, r);
         }
+        const at = Date.now();
+        videoBuffer.update(
+          subs.flatMap(({ pub, identity, trackId }) => {
+            const r = pub.source === Track.Source.Microphone ? inbound.get(trackId) : undefined;
+            if (!r) return [];
+            const minDelay = typeof r.jitterBufferMinimumDelay === "number" ? r.jitterBufferMinimumDelay : null;
+            const emitted = typeof r.jitterBufferEmittedCount === "number" ? r.jitterBufferEmittedCount : 0;
+            return [{ identity, sid: pub.trackSid, minDelay, emitted }];
+          }),
+          at,
+        );
+        applyVideoBuffer(room, videoBuffer, at);
         const pair = selectedPair(reports);
         const rtt = typeof pair?.currentRoundTripTime === "number" ? pair.currentRoundTripTime : 0;
         if (rtt > RTT_SPIKE_S) lastNetTroubleAt = now;
@@ -266,6 +281,7 @@ export function AudioLagGuard() {
     return () => {
       disposed = true;
       clearInterval(timer);
+      applyVideoBuffer(room, null);
     };
   }, [room]);
   return null;

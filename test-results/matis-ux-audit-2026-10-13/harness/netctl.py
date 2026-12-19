@@ -106,6 +106,9 @@ def apply_shape(pid, p):
     ensure_tree(pid)
     up = netem_args(p["up"], p["lat"], p["jit"], p["loss"])
     down = netem_args(p["down"], p["lat"], p["jit"], p["loss"])
+    # slot — приём пачками, как у Wi-Fi с помехами (s81, 2026-12-19): пакеты копятся и приходят разом
+    # «change» без slot оставляет прежний (серия 19.12 испорчена этим) — всегда задаём явно, 0 выключает.
+    down += f" slot {p.get('slot') or '0ms 0ms'}"
     out = sh(pid, f"tc qdisc change dev eth0 parent 1:3 handle 30: netem {up}; tc qdisc change dev ifb0 root handle 1: netem {down}")
     return {"up": up, "down": down, "out": out, "qdisc": sh(pid, "tc qdisc show dev eth0; tc qdisc show dev ifb0")[:800]}
 
@@ -142,13 +145,13 @@ def targets(who):
 def handle(req):
     cmd = req["cmd"]
     if cmd == "profile" or cmd == "custom":
-        p = PROFILES[req["profile"]] if cmd == "profile" else {k: req[k] for k in ("down", "up", "lat", "jit", "loss")}
+        p = PROFILES[req["profile"]] if cmd == "profile" else {k: req[k] for k in ("down", "up", "lat", "jit", "loss", "slot") if k in req}
         return {w: apply_shape(pid, p) for w, pid in targets(req["who"])}
     if cmd == "clear":
         for _, pid in targets(req["who"]):
             ensure_tree(pid)
             # «change … delay 0ms» оставлял прежний rate — сеть «очищалась» не до конца (обвязка 2026-10-13).
-            sh(pid, "tc qdisc change dev eth0 parent 1:3 handle 30: netem delay 0ms rate 10gbit limit 1000; tc qdisc change dev ifb0 root handle 1: netem delay 0ms rate 10gbit limit 1000")
+            sh(pid, "tc qdisc change dev eth0 parent 1:3 handle 30: netem delay 0ms rate 10gbit limit 1000; tc qdisc change dev ifb0 root handle 1: netem delay 0ms rate 10gbit limit 1000 slot 0ms 0ms")
         return {"ok": True}
     if cmd == "cut":
         return {w: set_cut(pid, req["on"]) for w, pid in targets(req["who"])}

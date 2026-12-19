@@ -4,6 +4,7 @@ import { ConnectionState, DisconnectReason, ParticipantEvent, RoomEvent, Track, 
 import { errorFields, track } from "../../shared/telemetry.js";
 import { currentPressure } from "./cpu-load-engine.js";
 import { receivePressure } from "./receive-pressure.js";
+import { videoBufferMs } from "./video-buffer.js";
 import { peerStats, statsEntries } from "./peer-stats.js";
 
 /**
@@ -482,6 +483,8 @@ class MediaStatsSampler {
       recvDecodeMs: decoded > 0 ? Math.round((decodeS / decoded) * 10000) / 10 : null,
       recvFramesDropped,
       receivePressure: receivePressure(),
+      // Запас видео на неровном приёме (`video-buffer.ts`), 0 — нет.
+      videoBufferMs: videoBufferMs(),
     });
     await this.sampleMic(mic, base);
     const health = await this.connectionTotals(camera?.mediaStreamTrack?.getSettings().height ?? null, sendHeight);
