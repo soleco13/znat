@@ -129,15 +129,10 @@ services:
     # #5013 (services/livekit/Dockerfile). A/B 2026-10-17 против 1.13.9:
     # «3G» — замираний ~45 % меньше, «Елена» — возврат видео 6–8 с (1.13.9 в
     # одном прогоне из двух не вернулось за 72 с).
-    # 2026-12-19: возврат видео после провала сети по образцу mediasoup
-    # (bwe-recovery.patch). Стенд, доля времени с живыми камерами после второго
-    # провала: 5 учеников 61 → 84 %, 30 учеников 55 → 67 %; повторных заторов
-    # меньше, звук отстаёт вдвое меньше.
-    # Откат – ОБА шага, иначе сервер не запустится (старый образ не знает
-    # inherent_loss и отвергает конфиг): 1) убрать ниже блок send_side_bwe;
-    # 2) image znat/livekit-server:v1.13.10-twcc-r30-p5013 (лежит локально) и
-    # `docker compose up -d --no-build livekit`.
-    image: znat/livekit-server:v1.13.10-bwe-1219
+    # Откат: image znat/livekit-server:v1.13.9-twcc-r30-probe,
+    # v1.13.9-twcc / v1.13.8-twcc (собраны, лежат локально) или
+    # livekit/livekit-server:v1.13.6 без build и `docker compose up -d livekit`.
+    image: znat/livekit-server:v1.13.10-twcc-r30-p5013
     build: services/livekit
     restart: unless-stopped
     network_mode: host
@@ -248,15 +243,6 @@ services:
           congestion_control:
             allow_pause: true
             use_send_side_bwe: true
-            # inherent_loss (2026-12-19, bwe-inherent-loss.patch, принцип
-            # LossBasedBweV2 из libwebrtc): потери, которые не уменьшаются
-            # вместе со скоростью, – свойство Wi-Fi или мобильной сети, видео
-            # из-за них не режем. Стенд, 10 % потерь на канале 10 Мбит/с: живые
-            # камеры 24 → 45 % времени, после конца потерь 0 → 91 %. Цена: при
-            # потерях от 15 % видео чаще рваное, а не стоит. Выключить: false.
-            send_side_bwe:
-              congestion_detector:
-                inherent_loss: true
         # Safari принимает RED, но сам не отправляет: голос с iPhone и с Mac/
         # iPad учителя шёл без избыточности. Сервер сам добавляет в пакет два
         # предыдущих — поток такого голоса у получателей ~×3, поэтому ученики
