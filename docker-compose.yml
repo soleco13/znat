@@ -129,10 +129,13 @@ services:
     # #5013 (services/livekit/Dockerfile). A/B 2026-10-17 против 1.13.9:
     # «3G» — замираний ~45 % меньше, «Елена» — возврат видео 6–8 с (1.13.9 в
     # одном прогоне из двух не вернулось за 72 с).
-    # Откат: image znat/livekit-server:v1.13.9-twcc-r30-probe,
-    # v1.13.9-twcc / v1.13.8-twcc (собраны, лежат локально) или
-    # livekit/livekit-server:v1.13.6 без build и `docker compose up -d livekit`.
-    image: znat/livekit-server:v1.13.10-twcc-r30-p5013
+    # 2026-12-19: возврат видео после провала сети по образцу mediasoup
+    # (bwe-recovery.patch). Стенд, доля времени с живыми камерами после второго
+    # провала: 5 учеников 61 → 84 %, 30 учеников 55 → 67 %; повторных заторов
+    # меньше, звук отстаёт вдвое меньше.
+    # Откат: image znat/livekit-server:v1.13.10-twcc-r30-p5013 (собран, лежит
+    # локально) и `docker compose up -d livekit` без --build.
+    image: znat/livekit-server:v1.13.10-recovery-1219
     build: services/livekit
     restart: unless-stopped
     network_mode: host

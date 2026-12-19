@@ -51,10 +51,21 @@ COPY probe-padding-upstream-5013.patch /src/
 RUN patch -d livekit -p1 < probe-padding-upstream-5013.patch \
  && grep -q 'probe with padding to keep the probe cluster progressing' livekit/pkg/sfu/downtrack.go
 
+# Возврат видео после провала сети (2026-12-19), по образцу ProbeController из
+# mediasoup/libwebrtc. Было: после сброса оценки одна удачная проба на
+# 200 кбит/с принималась за канал 100 Мбит/с, все камеры включались разом и
+# снова забивали слабый канал. Стало: верим измеренной скорости, проба меряется
+# от своего первого пакета (тишина перед ней не считается), удачная проба сразу
+# удваивает следующую.
+COPY bwe-recovery.patch /src/
+RUN patch -d livekit -p1 < bwe-recovery.patch \
+ && grep -q 'ProbeFollowUpScale' livekit/pkg/sfu/streamallocator/followupprobe.go
+
 WORKDIR /src/livekit
 RUN go mod edit -replace github.com/livekit/mediatransportutil=../mediatransportutil \
  && go mod download
 RUN (cd ../mediatransportutil && go test ./pkg/twcc/...) \
+ && go test ./pkg/sfu/bwe/... ./pkg/sfu/ccutils/... ./pkg/sfu/streamallocator/... \
  && CGO_ENABLED=0 GOOS=linux go build -a -o /livekit-server ./cmd/server
 
 FROM alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
