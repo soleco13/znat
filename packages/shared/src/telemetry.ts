@@ -41,6 +41,9 @@ export const CLIENT_EVENT_NAMES = [
   "media_track_lost",
   /** Отвалившееся устройство вернули в урок автоматически (local-device-recovery.ts). */
   "media_track_recovered",
+  /** Камера не открылась как просили: сработал другой способ / не сработал ни один (camera-open.ts). */
+  "media_camera_rescued",
+  "media_camera_rescue_failed",
   /** Восстановление медиа LiveKit длилось дольше 30 с. */
   "livekit_restore_slow",
   /** Сеть вернулась, а попытка LiveKit висит — её сокет закрыт, чтобы началась новая (use-stuck-signal.ts). */

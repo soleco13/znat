@@ -11,6 +11,7 @@ import {
 } from "livekit-client";
 
 import { track } from "@/shared/telemetry";
+import { cameraAttemptsExhausted } from "./camera-open.js";
 
 /**
  * Камера или микрофон отвалились посреди урока (урок 2026-12-11, Windows:
@@ -27,9 +28,23 @@ type Kind = "camera" | "microphone";
 
 const lost = new Set<Kind>();
 
+/** Столько после неудачного включения ждём, что камеру переподключат. */
+const FAILED_START_MS = 120_000;
+let failedCameraUntil = 0;
+
+/**
+ * Камеру включали, а она не ответила. Переподключили в ближайшие две минуты
+ * (`devicechange`) — включаем сами; позже не трогаем: внезапно включившаяся
+ * камера хуже выключенной.
+ */
+export function cameraStartFailed(): void {
+  failedCameraUntil = Date.now() + FAILED_START_MS;
+}
+
 /** Человек сам нажал кнопку камеры/микрофона — его решение важнее автоматики. */
 export function clearLostDevice(kind: Kind): void {
   lost.delete(kind);
+  if (kind === "camera") failedCameraUntil = 0;
 }
 
 /** Через сколько после `ended` смотреть, справился ли сам LiveKit. */
@@ -44,7 +59,7 @@ export async function withBusyRetry<T>(fn: () => Promise<T>, delayMs = 1_500): P
   try {
     return await fn();
   } catch (err) {
-    if (!(err instanceof Error) || !BUSY.has(err.name)) throw err;
+    if (!(err instanceof Error) || !BUSY.has(err.name) || cameraAttemptsExhausted(err)) throw err;
     await new Promise((r) => setTimeout(r, delayMs));
     return fn();
   }
@@ -154,10 +169,23 @@ export function LocalDeviceRecovery({
       watched.set(t, handler);
     };
 
-    const onPublished = (pub: LocalTrackPublication) => watch(pub.track);
+    const onPublished = (pub: LocalTrackPublication) => {
+      if (pub.source === Track.Source.Camera) failedCameraUntil = 0;
+      watch(pub.track);
+    };
     for (const pub of local.trackPublications.values()) watch(pub.track as LocalTrack | undefined);
     local.on(ParticipantEvent.LocalTrackPublished, onPublished);
-    const onDevices = () => void attempt("devicechange");
+    const onDevices = () => {
+      // Событие приходит и на отключение, и на подключение: ждём до срока.
+      if (failedCameraUntil > 0) {
+        if (Date.now() < failedCameraUntil) lost.add("camera");
+        else {
+          lost.delete("camera");
+          failedCameraUntil = 0;
+        }
+      }
+      void attempt("devicechange");
+    };
     room.on(RoomEvent.MediaDevicesChanged, onDevices);
 
     return () => {
@@ -167,6 +195,7 @@ export function LocalDeviceRecovery({
       for (const [t, handler] of watched) t.off(TrackEvent.Ended, handler);
       for (const t of timers) clearTimeout(t);
       lost.clear();
+      failedCameraUntil = 0;
     };
   }, [room]);
   return null;

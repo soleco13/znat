@@ -85,7 +85,9 @@ async function getStreamWithFallback(constraints: { audio: string | null | false
     try {
       return await navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, useId), video: build(constraints.video, useId, true) });
     } catch (err) {
-      if (!isDeviceBusy(err)) throw err;
+      // Общий запрос повторять незачем: `start()` откроет устройства по одному,
+      // а камеру одну `installCameraFallback` перебирает сама.
+      if (!isDeviceBusy(err) || constraints.video !== false) throw err;
       await new Promise((r) => setTimeout(r, DEVICE_RETRY_MS));
       return navigator.mediaDevices.getUserMedia({ audio: build(constraints.audio, useId), video: build(constraints.video, useId, true) });
     }
@@ -374,7 +376,7 @@ export function DeviceCheckScreen({
         setCamError("Камера не найдена.");
       } else if (isDeviceBusy(err)) {
         setCamPermission("denied");
-        setCamError("Камера занята другой программой. Закройте её и нажмите «Ещё раз».");
+        setCamError("Камера не отвечает. Переподключите её или выберите другую и нажмите «Ещё раз».");
       } else {
         setCamPermission("denied");
         setCamError("Нет доступа к камере. Разрешите её в браузере и попробуйте снова.");

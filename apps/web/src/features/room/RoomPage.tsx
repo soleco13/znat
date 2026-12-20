@@ -100,6 +100,7 @@ import { useIsNarrowViewport, useIsPhoneLandscape, useMinViewportWidth } from ".
 import { KnockRequests } from "./KnockRequests.js";
 import { MicPrewarm, SelfMicButton, setOwnMicrophone } from "./MicControls.js";
 import { LocalDeviceRecovery } from "./local-device-recovery.js";
+import { installCameraFallback } from "./camera-open.js";
 import { MicSync } from "./MicSync.js";
 import { detectDeviceProfile, deviceProfileNow, type DeviceProfile } from "./device-profile.js";
 import { disposeBoardSessions } from "../canvas/board-session.js";
@@ -228,6 +229,8 @@ const CAMERA_LOW_LAYER = new VideoPreset(320, 180, 100_000, 15, "medium");
 
 /** Голос учителя без «высокого качества микрофона» (см. `buildRoomOptions`). */
 const TEACHER_VOICE_PRESET = { maxBitrate: 32_000 };
+
+installCameraFallback();
 
 /**
  * Захват камеры ученика — 720p, как у учителя и как у Контур Толка

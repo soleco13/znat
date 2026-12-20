@@ -5,6 +5,8 @@ import { MicOff, VideoOff } from "lucide-react";
 
 import { errorFields, track } from "@/shared/telemetry";
 import { notify } from "@/shared/ui/notify";
+import { cameraAttemptsExhausted } from "./camera-open.js";
+import { cameraStartFailed } from "./local-device-recovery.js";
 
 type DeviceKind = "microphone" | "camera";
 
@@ -24,6 +26,9 @@ function deviceErrorMessage(kind: DeviceKind, err: unknown): { title: string; te
     };
   }
   if (name === "NotReadableError" || name === "AbortError") {
+    // Браузер не отличает занятую камеру от зависшей: «занята» говорили и про
+    // свободную (урок 2026-12-20).
+    if (kind === "camera") return { title: "Камера не отвечает", text: "Переподключите её или выберите другую в настройках" };
     return { title: `${it} занят${ending} другой программой`, text: "Закройте её и попробуйте ещё раз" };
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
@@ -43,6 +48,7 @@ export function reportMediaDeviceError(kind: DeviceKind, err: unknown): void {
 }
 
 function showMediaDeviceError(kind: DeviceKind, err: unknown): void {
+  if (kind === "camera" && !(err instanceof Error && err.name === "NotAllowedError")) cameraStartFailed();
   const { title, text } = deviceErrorMessage(kind, err);
   notify(title, { id: `media-device-${kind}`, icon: kind === "camera" ? VideoOff : MicOff, text, duration: 8_000 });
 }
@@ -71,7 +77,7 @@ export function MediaDeviceErrorNotice({
       if (kind === "audioinput") showMediaDeviceError("microphone", err);
       else if (kind === "videoinput") {
         const retry = retryRef.current;
-        if (retry && !retried && (err.name === "NotReadableError" || err.name === "AbortError")) {
+        if (retry && !retried && !cameraAttemptsExhausted(err) && (err.name === "NotReadableError" || err.name === "AbortError")) {
           retried = true;
           timer = setTimeout(() => {
             retry(room.localParticipant).catch((again: unknown) => reportMediaDeviceError("camera", again));
