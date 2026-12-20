@@ -93,16 +93,63 @@ export async function openCamera(constraints: MediaStreamConstraints, deps: Deps
   throw first;
 }
 
+/**
+ * Камера с экрана проверки, которую сейчас заберёт урок. Раньше экран её
+ * закрывал, а урок через мгновение открывал заново — дешёвые USB-камеры на
+ * таком рывке могут зависнуть. Не забрали за `PARK_MS` (ждёт допуска, вход не
+ * удался) — закрываем: огонёк камеры не должен гореть без дела.
+ */
+let parked: { track: MediaStreamTrack; timer: ReturnType<typeof setTimeout> } | null = null;
+const PARK_MS = 20_000;
+
+export function releaseParkedCamera(): void {
+  if (!parked) return;
+  clearTimeout(parked.timer);
+  parked.track.stop();
+  parked = null;
+}
+
+export function parkCamera(stream: MediaStream): void {
+  releaseParkedCamera();
+  const camera = stream.getVideoTracks()[0];
+  if (camera?.readyState !== "live") return;
+  parked = { track: camera, timer: setTimeout(releaseParkedCamera, PARK_MS) };
+}
+
+async function takeParkedCamera(video: MediaTrackConstraints): Promise<MediaStream | null> {
+  if (!parked) return null;
+  const { track: camera, timer } = parked;
+  const pinned = pinnedDevice(video);
+  const settings = camera.getSettings();
+  if (camera.readyState !== "live" || (pinned && pinned !== settings.deviceId) || video.facingMode) {
+    releaseParkedCamera();
+    return null;
+  }
+  clearTimeout(timer);
+  parked = null;
+  // Размер и частота урока (у учителя — настройки школы). Не вышло — остаётся
+  // режим экрана проверки: работающая камера важнее точного режима.
+  const { width, height, frameRate } = video;
+  await camera.applyConstraints({ width, height, frameRate }).catch(() => undefined);
+  if (camera.readyState !== "live") return null;
+  return new MediaStream([camera]);
+}
+
 let installed = false;
 
-/** Один раз на страницу урока. */
+/** Один раз на вкладку: экран проверки бывает и до урока (вход по ссылке). */
 export function installCameraFallback(): void {
   const md = typeof navigator === "undefined" ? undefined : navigator.mediaDevices;
   if (installed || !md?.getUserMedia) return;
   installed = true;
   const native = md.getUserMedia.bind(md);
-  md.getUserMedia = (constraints?: MediaStreamConstraints) => {
+  md.getUserMedia = async (constraints?: MediaStreamConstraints) => {
     if (!constraints?.video || constraints.audio) return native(constraints);
+    const ready = await takeParkedCamera(typeof constraints.video === "object" ? constraints.video : {});
+    if (ready) {
+      track("media_camera_reused");
+      return ready;
+    }
     return openCamera(constraints, {
       open: native,
       cameras: async () => (await md.enumerateDevices()).filter((d) => d.kind === "videoinput"),

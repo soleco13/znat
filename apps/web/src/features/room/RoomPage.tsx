@@ -100,7 +100,7 @@ import { useIsNarrowViewport, useIsPhoneLandscape, useMinViewportWidth } from ".
 import { KnockRequests } from "./KnockRequests.js";
 import { MicPrewarm, SelfMicButton, setOwnMicrophone } from "./MicControls.js";
 import { LocalDeviceRecovery } from "./local-device-recovery.js";
-import { installCameraFallback } from "./camera-open.js";
+import { installCameraFallback, releaseParkedCamera } from "./camera-open.js";
 import { MicSync } from "./MicSync.js";
 import { detectDeviceProfile, deviceProfileNow, type DeviceProfile } from "./device-profile.js";
 import { disposeBoardSessions } from "../canvas/board-session.js";
@@ -929,6 +929,13 @@ export function RoomPage() {
   const self = participants.find((p) => p.userId === selfId);
   /** Админ в уроке невидимкой: без микрофона, камеры и демонстрации. */
   const selfHidden = self?.hidden === true;
+
+  // Камеру с экрана проверки урок не заберёт (учитель не разрешил) — закрываем
+  // сразу, не дожидаясь срока.
+  const cameraNotNeeded = self !== undefined && (selfHidden || !(isTeacher || self.permissions.canPublishVideo));
+  useEffect(() => {
+    if (cameraNotNeeded) releaseParkedCamera();
+  }, [cameraNotNeeded]);
 
   // Учитель дал или забрал слово — ученику короткая плашка: иначе он не
   // понимает, почему микрофон вдруг стал недоступен или снова доступен.

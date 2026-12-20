@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { errorFields, track } from "@/shared/telemetry";
+import { installCameraFallback, parkCamera, releaseParkedCamera } from "./camera-open.js";
 import {
   AlertTriangle,
   ArrowRight,
@@ -114,6 +116,20 @@ const DEVICE_RETRY_MS = 1_500;
 function isDeviceBusy(err: unknown): boolean {
   return err instanceof DOMException && (err.name === "NotReadableError" || err.name === "AbortError");
 }
+
+/** Что было с камерой до входа: без этого не видно, сломалась она в уроке или раньше (урок 2026-12-20). */
+function reportCheckCamera(stream: MediaStream): void {
+  const camera = stream.getVideoTracks()[0];
+  if (!camera) return;
+  const { width, height, frameRate } = camera.getSettings();
+  track("media_camera", { stage: "check", width: width ?? null, height: height ?? null, fps: frameRate ? Math.round(frameRate) : null, label: camera.label.slice(0, 80) || null });
+}
+
+function reportCheckFailure(kind: "camera" | "microphone" | "both", err: unknown): void {
+  track("media_device_failed", { stage: "check", kind, ...errorFields(err) });
+}
+
+installCameraFallback();
 
 /** Короткий синус-бип 440 Гц для теста динамиков (WAV data-URI, без сети). */
 const BEEP_SRC = makeBeep();
@@ -335,6 +351,7 @@ export function DeviceCheckScreen({
       const activeId = stream.getAudioTracks()[0]?.getSettings().deviceId;
       if (activeId) setMicId(activeId);
     } catch (err) {
+      reportCheckFailure("microphone", err);
       stopStream();
       stopMeter();
       if (
@@ -360,6 +377,7 @@ export function DeviceCheckScreen({
       const stream = await getStreamWithFallback({ audio: false, video: deviceId });
       stopCamStream();
       camStreamRef.current = stream;
+      reportCheckCamera(stream);
       setCamPermission("granted");
       setCamEnabled(true);
       if (camVideoRef.current) camVideoRef.current.srcObject = stream;
@@ -367,6 +385,7 @@ export function DeviceCheckScreen({
       const activeId = stream.getVideoTracks()[0]?.getSettings().deviceId;
       if (activeId) setCamId(activeId);
     } catch (err) {
+      reportCheckFailure("camera", err);
       stopCamStream();
       if (
         err instanceof DOMException &&
@@ -411,7 +430,8 @@ export function DeviceCheckScreen({
     let stream: MediaStream | null = null;
     try {
       stream = await getStreamWithFallback({ audio: askMic ? micPick || null : false, video: askCam ? camPick || null : false });
-    } catch {
+    } catch (err) {
+      reportCheckFailure(askMic && askCam ? "both" : askMic ? "microphone" : "camera", err);
       // Общий запрос не прошёл (нет камеры, отказ в одном из двух) — по
       // отдельности: тогда каждое устройство покажет своё состояние.
       if (cancelled()) return;
@@ -448,6 +468,7 @@ export function DeviceCheckScreen({
       } else audio.stop();
     }
     if (video) {
+      reportCheckCamera(stream);
       setCamPermission("granted");
       const id = video.getSettings().deviceId;
       if (id) setCamId(id);
@@ -461,6 +482,7 @@ export function DeviceCheckScreen({
 
   useEffect(() => {
     let cancelled = false;
+    releaseParkedCamera();
     void start(() => cancelled);
     return () => {
       cancelled = true;
@@ -558,6 +580,11 @@ export function DeviceCheckScreen({
   function handleContinue(invisible = false) {
     const micOn = micPermission === "granted" && micEnabled;
     const camOn = camPermission === "granted" && camEnabled;
+    // Включённую камеру не закрываем — её заберёт урок. Невидимке камера не нужна.
+    if (camOn && !invisible && camStreamRef.current) {
+      parkCamera(camStreamRef.current);
+      camStreamRef.current = null;
+    }
     onContinue({
       micDeviceId: micOn ? micPick || null : null,
       camDeviceId: camOn ? camPick || null : null,
