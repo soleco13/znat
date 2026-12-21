@@ -2,6 +2,7 @@
 //
 //	rawrec record   — воркер записи: берёт задания у API, пишет дорожки урока;
 //	rawrec render   — воркер сборки: после урока собирает MP4;
+//	rawrec compress — пережатие готовых записей Egress (несколько одновременно);
 //	rawrec convert  <recordingDir> <outDir> <t0Ms> — только конвертация (отладка).
 //
 // Настройки — переменные окружения (см. docker-compose.raw-recorder.yml).
@@ -52,7 +53,7 @@ func main() {
 	host, _ := os.Hostname()
 	storage := env("STORAGE_ROOT", "/data/assets")
 	switch os.Args[1] {
-	case "record", "render":
+	case "record", "render", "compress":
 		apiURL := env("MATIS_API_URL", "http://127.0.0.1:3000")
 		secret := os.Getenv("RAW_RECORDER_SECRET")
 		if len(secret) < 32 {
@@ -61,7 +62,16 @@ func main() {
 		}
 		api := apiclient.New(apiURL, secret)
 		workerID := env("WORKER_ID", host) + "/" + os.Args[1]
-		if os.Args[1] == "record" {
+		if os.Args[1] == "compress" {
+			parallel := envInt("COMPRESS_PARALLEL", 2)
+			log.Info("compress workers started", "worker", workerID, "parallel", parallel)
+			render.RunCompress(ctx, render.CompressConfig{
+				StorageRoot: storage,
+				WorkerID:    workerID,
+				Parallel:    parallel,
+				Threads:     envInt("COMPRESS_THREADS", 4),
+			}, api, log)
+		} else if os.Args[1] == "record" {
 			logger.InitFromConfig(&logger.Config{Level: env("LIVEKIT_LOG_LEVEL", "warn"), JSON: true}, "rawrec")
 			lksdk.SetLogger(logger.GetLogger())
 			log.Info("raw recorder started", "worker", workerID, "api", apiURL)

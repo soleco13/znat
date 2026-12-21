@@ -69,6 +69,22 @@ services:
       FRAME_STEP_MS: "${FRAME_STEP_MS:-500}"
       CHROME_SANDBOX: "true"
 
+  # После урока: пережатие готовой записи Egress (~1 ГБ → ~0,1 ГБ, 2026-12-21).
+  # Отдельно от raw-render, чтобы не ждать сборку экспериментальной записи.
+  # Две записи одновременно, по 4 потока x264; те же ядра записи, но вес
+  # ниже egress (512) — идущая запись урока при конкуренции выигрывает.
+  # 45 минут урока — ~2,8 мин на свободных ядрах.
+  raw-compress:
+    <<: *common
+    command: ["compress"]
+    cpuset: "4,5,10,11"
+    cpus: "4"
+    cpu_shares: 256
+    environment:
+      <<: *common-env
+      COMPRESS_PARALLEL: "${COMPRESS_PARALLEL:-2}"
+      COMPRESS_THREADS: "${COMPRESS_THREADS:-4}"
+
 volumes:
   assets:
     # Том файлов приложения (app → STORAGE_ROOT), созданный основным проектом.

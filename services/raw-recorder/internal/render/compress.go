@@ -2,10 +2,13 @@ package render
 
 // Пережатие готовой записи Egress после урока (2026-12-21).
 //
-// Egress пишет на лету до 3 Мбит/с: ~1 ГБ за 45 минут. После урока тот же
-// воркер сборки пережимает файл в H.264 CRF 23 (veryfast): на записях
-// 21.12 в ~9 раз меньше, на глаз без разницы (SSIM 0,990/0,997), 45 минут
-// урока — ~6 минут на ядрах записи. Звук копируется как есть.
+// Egress пишет на лету до 3 Мбит/с: ~1 ГБ за 45 минут. После урока отдельный
+// сервис (`rawrec compress`, ядра записи) пережимает файл в H.264 CRF 23:
+// veryfast с облегчённым поиском движения (ref=1, subme=1, me=dia,
+// lookahead 10) — на записи 21.12 тот же размер, что у veryfast (~9 раз
+// меньше исходного, SSIM 0,996), но на 14 % быстрее: 45 минут урока —
+// ~2,8 мин на 4 свободных ядрах записи. Звук копируется как есть.
+// Несколько записей — одновременно (`Parallel`), очередь не копится.
 //
 // Результат пишется рядом (`<ключ>.compress.tmp.mp4`), проверяется
 // (длительность, размер кадра, декодирование начала/середины/конца) и
@@ -21,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"matis/raw-recorder/internal/apiclient"
@@ -29,8 +33,46 @@ import (
 // Пережатый файл берём, только если он заметно меньше исходного.
 const compressMinGain = 0.9
 
+type CompressConfig struct {
+	StorageRoot string
+	WorkerID    string
+	// Parallel — сколько записей пережимать одновременно.
+	Parallel int
+	// Threads — потоков x264 на одну запись (ядра делит ОС).
+	Threads int
+}
+
+// RunCompress — Parallel независимых циклов «взять задание → пережать».
+func RunCompress(ctx context.Context, cfg CompressConfig, api *apiclient.Client, log *slog.Logger) {
+	if cfg.Parallel <= 0 {
+		cfg.Parallel = 1
+	}
+	if cfg.Threads <= 0 {
+		cfg.Threads = 4
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < cfg.Parallel; i++ {
+		w := &Worker{cfg: Config{StorageRoot: cfg.StorageRoot, WorkerID: fmt.Sprintf("%s/%d", cfg.WorkerID, i)}, api: api, log: log}
+		threads := cfg.Threads
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				if w.tryCompress(ctx, threads) {
+					continue
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(3 * time.Second):
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 // tryCompress — взять и выполнить одно задание пережатия; false — заданий нет.
-func (w *Worker) tryCompress(parent context.Context) bool {
+func (w *Worker) tryCompress(parent context.Context, threads int) bool {
 	job, err := w.api.ClaimCompress(parent, w.cfg.WorkerID)
 	if err != nil {
 		if parent.Err() == nil {
@@ -67,7 +109,7 @@ func (w *Worker) tryCompress(parent context.Context) bool {
 	}()
 
 	started := time.Now()
-	res, err := w.compress(ctx, job, log)
+	res, err := w.compress(ctx, job, threads, log)
 	if ctx.Err() != nil && parent.Err() == nil && err != nil {
 		return true // лиза потеряна — задание у другого
 	}
@@ -90,7 +132,7 @@ func (w *Worker) tryCompress(parent context.Context) bool {
 	return true
 }
 
-func (w *Worker) compress(ctx context.Context, job *apiclient.CompressJob, log *slog.Logger) (apiclient.CompressResult, error) {
+func (w *Worker) compress(ctx context.Context, job *apiclient.CompressJob, threads int, log *slog.Logger) (apiclient.CompressResult, error) {
 	var res apiclient.CompressResult
 	input := filepath.Join(w.cfg.StorageRoot, filepath.Clean("/"+job.StorageKey))
 	st, err := os.Stat(input)
@@ -118,7 +160,8 @@ func (w *Worker) compress(ctx context.Context, job *apiclient.CompressJob, log *
 	args := []string{"-n", "19", "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", input,
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(job.CRF),
-		"-pix_fmt", "yuv420p", "-threads", "2",
+		"-x264-params", "rc-lookahead=10:ref=1:subme=1:me=dia",
+		"-pix_fmt", "yuv420p", "-threads", strconv.Itoa(threads),
 		"-c:a", "copy", "-movflags", "+faststart", tmp}
 	log.Info("compress start", "durationSec", round2(src.DurationSec), "sizeBytes", res.OriginalSizeBytes)
 	if _, err := runTool(encCtx, &cpu, "nice", args...); err != nil {
