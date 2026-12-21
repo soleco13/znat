@@ -18,10 +18,15 @@
  *    замер на записи речи: корреляция 0,985). Раньше вместо опоздавшего
  *    кадра шёл необработанный кадр «на 20 мс вперёд» — скачок во времени и
  *    щелчок; теперь сырой звук берём с той же задержкой.
- *  - Уход на сырой звук был мгновенным (плавным — только возврат). Теперь, если
- *    к последним `FADE` отсчётам кадра следующий обработанный ещё не пришёл,
- *    затухаем заранее, пока текущий обработанный кадр ещё есть.
- * Модель на записи речи, 0,4 % опоздавших кадров: щелчков 5 → 0.
+ *  - Уход на сырой звук мгновенный (обработанного кадра нет — затухать не из
+ *    чего), но разницу уровней на стыке плавно убираем за ~2 мс.
+ *  - Первая версия (315c45a) затухала заранее, если следующий кадр не пришёл
+ *    за 7 мс до начала, — в браузере ответы приходят пачками, и звук дёргался
+ *    почти на каждом кадре: щелчков стало больше. Модель с пачками по 10 мс:
+ *    испорченных кадров 36 (до) → 352 (315c45a). Решение — только по текущему.
+ * Проверка в настоящем Chrome (звук в реальном времени, порции по 10 мс), 26 с
+ * речи, кадров, заметно отличных от чистого RNNoise: до 315c45a — 0 / 20 (с
+ * редкими зависаниями Worker), 315c45a — 130 / 151, эта версия — 0 / 7.
  */
 
 declare abstract class AudioWorkletProcessor {
@@ -33,12 +38,19 @@ declare function registerProcessor(name: string, ctor: new () => AudioWorkletPro
 /** RNNoise ждёт 16-битный диапазон, Web Audio даёт [-1, 1]. */
 const PCM_SCALE = 32768;
 const FRAME = 480;
-/** Задержка выхода: столько кадров ждём ответа Worker (≈ 30 мс с накоплением). */
-const DELAY_FRAMES = 2;
+/**
+ * Задержка выхода: столько кадров ждём ответа Worker (≈ 40 мс с накоплением).
+ * Было 2: браузер считает звук порциями по ~10 мс и отдаёт ответы Worker
+ * пачками; при пачке ≥ 16 мс двух кадров не хватало (2026-12-21: прогон в
+ * настоящем Chrome и модель с пачками — 3 кадра держат и 16-мс пачки).
+ */
+const DELAY_FRAMES = 3;
 const SLOTS = 16;
 const FADE = 128;
 /** Собственная задержка RNNoise: обработанный кадр N — это вход кадра N − 2. */
 const RNNOISE_LAG_FRAMES = 2;
+/** Затухание поправки на стыке «обработанный → сырой»: за ~100 отсчётов (2 мс) до 1 %. */
+const DECLICK_DECAY = 0.955;
 /** Окно отчёта «успевает ли Worker»: 10 с кадров по 10 мс. */
 const WINDOW_FRAMES = 1000;
 
@@ -58,6 +70,10 @@ class MatisRnnoiseProcessor extends AudioWorkletProcessor {
   private playPos = 0;
   /** 1 — обработанный, 0 — сырой; плавно движется к цели. */
   private mix = 0;
+  /** Для сглаживания стыка: прошлый отсчёт выхода, был ли он из обработанного, остаток поправки. */
+  private lastOut = 0;
+  private wasDenoised = false;
+  private offset = 0;
   private denoisedFrames = 0;
   private totalFrames = 0;
 
@@ -123,18 +139,27 @@ class MatisRnnoiseProcessor extends AudioWorkletProcessor {
       } else {
         const slot = this.playSeq % SLOTS;
         const den = this.den[slot];
-        // Следующий обработанный ещё не пришёл к концу кадра — уходим на сырой
-        // заранее, пока есть из чего затухать.
-        const next = (this.playSeq + 1) % SLOTS;
-        const nextMissing =
-          this.playPos >= FRAME - FADE && (this.slotSeq[next] !== this.playSeq + 1 || this.den[next] === null);
-        const target = den && !nextMissing ? 1 : 0;
+        // Решение — только по текущему кадру, как до 2026-12-21: ответ Worker
+        // приходит пачками (браузер считает звук порциями по ~10 мс), и проверка
+        // «готов ли следующий» за 7 мс до него срабатывала почти на каждом кадре.
+        const target = den ? 1 : 0;
         if (this.mix !== target) this.mix += target > this.mix ? 1 / FADE : -1 / FADE;
         if (this.mix < 0 || !den) this.mix = 0;
         if (this.mix > 1) this.mix = 1;
         const w = 0.5 - 0.5 * Math.cos(Math.PI * this.mix);
         const r = this.rawAligned(this.playSeq, this.playPos);
-        output[i] = den ? den[this.playPos]! * w + r * (1 - w) : r;
+        let y = den ? den[this.playPos]! * w + r * (1 - w) : r;
+        // Обработанный кадр не пришёл — сырой звук (уже совпадает по времени)
+        // отличается от обработанного на шум: стык сглаживаем, плавно убирая
+        // разницу уровней за ~2 мс, а не переходя скачком.
+        if (!den && this.wasDenoised) this.offset = this.lastOut - y;
+        this.wasDenoised = den !== null;
+        if (this.offset !== 0) {
+          y += this.offset;
+          this.offset = Math.abs(this.offset) < 1e-5 ? 0 : this.offset * DECLICK_DECAY;
+        }
+        this.lastOut = y;
+        output[i] = y;
       }
       this.playPos++;
       if (this.playPos === FRAME) {
