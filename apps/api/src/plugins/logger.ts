@@ -216,6 +216,8 @@ export type LogEventName =
   | "raw_recording_claimed"
   | "raw_recording_recorded"
   | "raw_render_claimed"
+  | "recording_compress_claimed"
+  | "recording_compressed"
   | "raw_recording_ready"
   | "payment_created"
   | "payment_callback"

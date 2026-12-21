@@ -85,6 +85,10 @@ func (w *Worker) Run(ctx context.Context) {
 		} else if job != nil {
 			w.runJob(ctx, job)
 			continue
+		} else if w.tryCompress(ctx) {
+			// Сборка экспериментальной записи важнее — после каждого
+			// пережатия снова смотрим её очередь.
+			continue
 		}
 		select {
 		case <-ctx.Done():

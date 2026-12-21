@@ -299,6 +299,9 @@ describe("applyEgressEvent (Э10 — статус от вебхука к стр�
     expect(patch.sizeBytes).toBe(1024);
     expect((patch.expiresAt as Date).toISOString()).toBe("2026-12-04T11:00:00.000Z"); // +90 дней
     expect(posterMock.enqueuePoster).toHaveBeenCalledWith(expect.stringMatching(/\.mp4$/), 3600);
+    // Пережатие после урока: в очередь, учителю — «обрабатывается».
+    expect(patch.compressState).toBe("pending");
+    expect(patch.compressBlocking).toBe(true);
   });
 
   it("ready: срок хранения — по тарифу школы, если он там задан", async () => {
@@ -348,6 +351,24 @@ describe("getLessonRecordings (Э10.4 — presigned по роли)", () => {
     expect((await service.getLessonRecordings(adminUser, LESSON)).recordings[0]!.posterUrl).toBeNull();
     posterMock.posterExists.mockResolvedValueOnce(true);
     expect((await service.getLessonRecordings(adminUser, LESSON)).recordings[0]!.posterUrl).not.toBeNull();
+  });
+
+  it("свежая запись, пока пережимается, — «обрабатывается» без ссылки; старая и сдавшаяся — с файлом", async () => {
+    const ended = new Date(Date.now() - 5 * 60 * 1000);
+    const longAgo = new Date(Date.now() - 4 * 60 * 60 * 1000);
+    repoMock.listRecordingsForLesson.mockResolvedValue([
+      row({ id: "fresh", status: "ready", storageKey: "k/fresh.mp4", endedAt: ended, compressState: "running", compressBlocking: true }),
+      row({ id: "backfill", status: "ready", storageKey: "k/old.mp4", endedAt: longAgo, compressState: "pending", compressBlocking: false }),
+      row({ id: "stuck", status: "ready", storageKey: "k/stuck.mp4", endedAt: longAgo, compressState: "pending", compressBlocking: true }),
+      row({ id: "failed", status: "ready", storageKey: "k/failed.mp4", endedAt: ended, compressState: "failed", compressBlocking: true }),
+    ]);
+    const res = await service.getLessonRecordings(adminUser, LESSON);
+    const by = (id: string) => res.recordings.find((r) => r.id === id)!;
+    expect(by("fresh").status).toBe("processing");
+    expect(by("fresh").url).toBeNull();
+    expect(by("backfill").status).toBe("ready");
+    expect(by("stuck").status).toBe("ready");
+    expect(by("failed").url).not.toBeNull();
   });
 
   it("ученику — отказ", async () => {

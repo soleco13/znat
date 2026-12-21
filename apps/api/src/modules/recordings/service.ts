@@ -10,6 +10,9 @@ import {
   type RecordingStatus,
   type RecordingSummary,
   type RecordingWithDownload,
+  type RecordingCompressJob,
+  type RecordingCompressFinishedRequest,
+  type RecordingCompressFailedRequest,
   type StorageUsageResponse,
 } from "@school/shared";
 import { AppError } from "../../plugins/errors.js";
@@ -74,7 +77,7 @@ function toSummary(row: RecordingRow): RecordingSummary {
   return {
     id: row.id,
     lessonId: row.lessonId,
-    status: row.status,
+    status: compressHidesFile(row) ? "processing" : row.status,
     durationSec: row.durationSec,
     sizeBytes: row.sizeBytes,
     startedAt: row.startedAt.toISOString(),
@@ -90,7 +93,7 @@ function toSummary(row: RecordingRow): RecordingSummary {
  */
 async function toWithDownload(row: RecordingRow): Promise<RecordingWithDownload> {
   const base = toSummary(row);
-  if (row.status !== "ready" || !row.storageKey) {
+  if (base.status !== "ready" || !row.storageKey) {
     return { ...base, url: null, urlExpiresAt: null, posterUrl: null };
   }
   const url = getSignedFileUrl(row.storageKey, env.RECORDING_URL_TTL_SEC);
@@ -582,6 +585,11 @@ export async function applyEgressEvent(input: {
     patch.sizeBytes = input.fileSizeBytes ?? row.sizeBytes;
     patch.endedAt = endedAt;
     patch.expiresAt = await rawService.recordingExpiresAt(row.schoolId, endedAt);
+    if (row.status !== "ready") {
+      // Пережать после урока; пока идёт — учителю «обрабатывается» (toSummary).
+      patch.compressState = "pending";
+      patch.compressBlocking = true;
+    }
   } else if (isTerminal(input.status)) {
     patch.endedAt = input.endedAtEpochMs ? new Date(input.endedAtEpochMs) : new Date();
   }
@@ -868,3 +876,67 @@ export async function handleLivekitEventForRawRecording(event: {
 
 /** Э15.6: секунд записи школы в этом календарном месяце — лимит тарифа и страница «Тариф». */
 export const recordedSecondsThisMonth = (schoolId: string) => repo.recordedSecondsThisMonth(schoolId);
+
+// --- Пережатие после урока (2026-12-21) ---
+// egress пишет на лету до 3 Мбит/с (~1 ГБ за 45 мин). Воркер сборки
+// (services/raw-recorder, режим render, ядра записи) пережимает файл в H.264
+// CRF 23 — в ~9 раз меньше, на глаз без разницы — и заменяет его под тем же
+// ключом атомарным rename.
+
+const COMPRESS_CRF = 23;
+const MAX_COMPRESS_ATTEMPTS = 3;
+/**
+ * Свежая запись прячется («обрабатывается») не дольше этого: если воркер
+ * лежит, учитель всё равно получит исходный файл.
+ */
+const COMPRESS_HIDE_MAX_MS = 3 * 60 * 60 * 1000;
+
+function compressHidesFile(row: RecordingRow, now = Date.now()): boolean {
+  if (row.status !== "ready" || !row.compressBlocking) return false;
+  if (row.compressState !== "pending" && row.compressState !== "running") return false;
+  const ended = row.endedAt?.getTime() ?? now;
+  return now - ended < COMPRESS_HIDE_MAX_MS;
+}
+
+export async function claimCompressJob(workerId: string): Promise<RecordingCompressJob | null> {
+  await repo.failExhaustedCompressJobs(MAX_COMPRESS_ATTEMPTS);
+  const leaseId = randomUUID();
+  const row = await repo.claimCompressJob(leaseId, MAX_COMPRESS_ATTEMPTS);
+  if (!row || !row.storageKey) return null;
+  logEvent("recording_compress_claimed", { recordingId: row.id, attempt: row.compressAttempts, workerId });
+  return {
+    recordingId: row.id,
+    leaseId,
+    attempt: row.compressAttempts,
+    storageKey: row.storageKey,
+    crf: COMPRESS_CRF,
+    durationSec: row.durationSec,
+  };
+}
+
+export async function compressHeartbeat(id: string, leaseId: string): Promise<void> {
+  if (!(await repo.touchCompressLease(id, leaseId))) {
+    throw new AppError(409, "lease_lost", "Задание пережатия передано другому или завершено");
+  }
+}
+
+export async function compressFinished(id: string, body: RecordingCompressFinishedRequest): Promise<void> {
+  const ok = await repo.finishCompress(id, body.leaseId, {
+    state: "done",
+    ...(body.replaced ? { sizeBytes: body.sizeBytes } : {}),
+    originalSizeBytes: body.originalSizeBytes,
+  });
+  if (!ok) throw new AppError(409, "lease_lost", "Задание пережатия передано другому или завершено");
+  logEvent("recording_compressed", {
+    recordingId: id,
+    replaced: body.replaced,
+    sizeBytes: body.sizeBytes,
+    originalSizeBytes: body.originalSizeBytes,
+  });
+}
+
+export async function compressFailed(id: string, body: RecordingCompressFailedRequest): Promise<void> {
+  const ok = await repo.finishCompress(id, body.leaseId, { state: body.retryable ? "pending" : "failed" });
+  if (!ok) throw new AppError(409, "lease_lost", "Задание пережатия передано другому или завершено");
+  logTaskFailure("recordings.compress", new Error(body.error), { recordingId: id, retryable: body.retryable });
+}

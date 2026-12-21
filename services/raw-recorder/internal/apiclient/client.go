@@ -233,3 +233,50 @@ func (c *Client) Journal(ctx context.Context, id string) ([]JournalEvent, error)
 		after = *page.NextAfterSeq
 	}
 }
+
+// ─── Пережатие готовой записи Egress после урока ───────────────────────────
+
+type CompressJob struct {
+	RecordingID string `json:"recordingId"`
+	LeaseID     string `json:"leaseId"`
+	Attempt     int    `json:"attempt"`
+	StorageKey  string `json:"storageKey"`
+	CRF         int    `json:"crf"`
+	DurationSec *int   `json:"durationSec"`
+}
+
+type CompressResult struct {
+	Replaced          bool     `json:"replaced"`
+	SizeBytes         int64    `json:"sizeBytes"`
+	OriginalSizeBytes int64    `json:"originalSizeBytes"`
+	DurationSec       *float64 `json:"durationSec"`
+}
+
+func (c *Client) ClaimCompress(ctx context.Context, workerID string) (*CompressJob, error) {
+	var job CompressJob
+	status, err := c.do(ctx, http.MethodPost, prefix+"/compress/claim", map[string]string{"workerId": workerID}, &job)
+	if err != nil || status == http.StatusNoContent {
+		return nil, err
+	}
+	return &job, nil
+}
+
+func (c *Client) CompressHeartbeat(ctx context.Context, id, leaseID string) error {
+	_, err := c.do(ctx, http.MethodPost, prefix+"/compress/"+id+"/heartbeat", map[string]string{"leaseId": leaseID}, nil)
+	return err
+}
+
+func (c *Client) CompressFinished(ctx context.Context, id, leaseID string, res CompressResult) error {
+	_, err := c.do(ctx, http.MethodPost, prefix+"/compress/"+id+"/finished", map[string]any{
+		"leaseId": leaseID, "replaced": res.Replaced, "sizeBytes": res.SizeBytes,
+		"originalSizeBytes": res.OriginalSizeBytes, "durationSec": res.DurationSec,
+	}, nil)
+	return err
+}
+
+func (c *Client) CompressFailed(ctx context.Context, id, leaseID, errText string, retryable bool) error {
+	_, err := c.do(ctx, http.MethodPost, prefix+"/compress/"+id+"/failed", map[string]any{
+		"leaseId": leaseID, "error": truncate(errText, 3900), "retryable": retryable,
+	}, nil)
+	return err
+}

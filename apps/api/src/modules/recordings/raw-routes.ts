@@ -14,6 +14,11 @@ import {
   rawRenderFinishedRequestSchema,
   rawRenderHeartbeatRequestSchema,
   rawRenderJobSchema,
+  recordingCompressClaimRequestSchema,
+  recordingCompressFailedRequestSchema,
+  recordingCompressFinishedRequestSchema,
+  recordingCompressHeartbeatRequestSchema,
+  recordingCompressJobSchema,
   rawReplayDataSchema,
   setLessonRecordingModeRequestSchema,
 } from "@school/shared";
@@ -92,6 +97,32 @@ export default async function rawRecordingsRoutes(app: FastifyInstance) {
     internal.post<{ Params: { id: string } }>("/internal/raw-recorder/render/:id/failed", noLimit, async (request, reply) => {
       const body = rawRenderFailedRequestSchema.parse(request.body);
       await recordingsService.renderFailed(parseId(request.params.id), body.leaseId, body);
+      return reply.status(204).send();
+    });
+
+    // Пережатие готовой записи Egress после урока (тот же воркер render).
+    internal.post("/internal/raw-recorder/compress/claim", noLimit, async (request, reply) => {
+      const body = recordingCompressClaimRequestSchema.parse(request.body);
+      const job = await recordingsService.claimCompressJob(body.workerId);
+      if (!job) return reply.status(204).send();
+      return reply.send(recordingCompressJobSchema.parse(job));
+    });
+
+    internal.post<{ Params: { id: string } }>("/internal/raw-recorder/compress/:id/heartbeat", noLimit, async (request, reply) => {
+      const body = recordingCompressHeartbeatRequestSchema.parse(request.body);
+      await recordingsService.compressHeartbeat(parseId(request.params.id), body.leaseId);
+      return reply.status(204).send();
+    });
+
+    internal.post<{ Params: { id: string } }>("/internal/raw-recorder/compress/:id/finished", noLimit, async (request, reply) => {
+      const body = recordingCompressFinishedRequestSchema.parse(request.body);
+      await recordingsService.compressFinished(parseId(request.params.id), body);
+      return reply.status(204).send();
+    });
+
+    internal.post<{ Params: { id: string } }>("/internal/raw-recorder/compress/:id/failed", noLimit, async (request, reply) => {
+      const body = recordingCompressFailedRequestSchema.parse(request.body);
+      await recordingsService.compressFailed(parseId(request.params.id), body);
       return reply.status(204).send();
     });
 

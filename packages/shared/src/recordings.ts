@@ -216,3 +216,43 @@ export const recordingExternalLinkResponseSchema = z.object({
   expiresAt: z.string().datetime(),
 });
 export type RecordingExternalLinkResponse = z.infer<typeof recordingExternalLinkResponseSchema>;
+
+/**
+ * Пережатие готовой записи после урока (2026-12-21). Внутренний протокол
+ * воркера сборки (services/raw-recorder, режим render) — те же правила, что
+ * у рендера экспериментальной записи: взять задание, продлевать лизу, отчитаться.
+ */
+export const recordingCompressClaimRequestSchema = z.object({ workerId: z.string().min(1).max(200) });
+export type RecordingCompressClaimRequest = z.infer<typeof recordingCompressClaimRequestSchema>;
+
+export const recordingCompressJobSchema = z.object({
+  recordingId: z.string().uuid(),
+  leaseId: z.string().min(1),
+  attempt: z.number().int().positive(),
+  /** Ключ файла в хранилище; результат кладётся под тем же ключом. */
+  storageKey: z.string().min(1),
+  /** Качество H.264 (CRF): меньше — лучше и тяжелее. */
+  crf: z.number().int().min(15).max(35),
+  durationSec: z.number().int().nonnegative().nullable(),
+});
+export type RecordingCompressJob = z.infer<typeof recordingCompressJobSchema>;
+
+export const recordingCompressHeartbeatRequestSchema = z.object({ leaseId: z.string().min(1) });
+export type RecordingCompressHeartbeatRequest = z.infer<typeof recordingCompressHeartbeatRequestSchema>;
+
+export const recordingCompressFinishedRequestSchema = z.object({
+  leaseId: z.string().min(1),
+  /** `true` — файл заменён пережатым; `false` — пережатый вышел не меньше, оставлен исходный. */
+  replaced: z.boolean(),
+  sizeBytes: z.number().int().nonnegative(),
+  originalSizeBytes: z.number().int().nonnegative(),
+  durationSec: z.number().nonnegative().nullable(),
+});
+export type RecordingCompressFinishedRequest = z.infer<typeof recordingCompressFinishedRequestSchema>;
+
+export const recordingCompressFailedRequestSchema = z.object({
+  leaseId: z.string().min(1),
+  error: z.string().max(4000),
+  retryable: z.boolean(),
+});
+export type RecordingCompressFailedRequest = z.infer<typeof recordingCompressFailedRequestSchema>;

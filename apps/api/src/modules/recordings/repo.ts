@@ -163,6 +163,8 @@ export interface RecordingUpdate {
   sizeBytes?: number | null;
   endedAt?: Date | null;
   expiresAt?: Date | null;
+  compressState?: string | null;
+  compressBlocking?: boolean;
 }
 
 export async function updateRecording(
@@ -199,4 +201,81 @@ export async function recordedSecondsThisMonth(schoolId: string): Promise<number
     .from(recordings)
     .where(and(eq(recordings.schoolId, schoolId), sql`${recordings.startedAt} >= date_trunc('month', now())`));
   return row?.s ?? 0;
+}
+
+// ─── Пережатие после урока (2026-12-21) ────────────────────────────────────
+
+/** Лиза пережатия считается брошенной, если воркер молчит дольше этого. */
+const COMPRESS_LEASE_STALE_SEC = 120;
+
+/**
+ * Взять следующее задание: сначала свежие (их учитель ждёт), потом старые.
+ * Брошенное воркером (`running` без сердцебиения 2 мин) берётся заново.
+ */
+export async function claimCompressJob(leaseId: string, maxAttempts: number): Promise<RecordingRow | null> {
+  const result = await db.execute<{ id: string }>(sql`
+    UPDATE recordings SET
+      compress_state = 'running',
+      compress_attempts = compress_attempts + 1,
+      compress_lease_id = ${leaseId},
+      compress_heartbeat_at = now()
+    WHERE id = (
+      SELECT id FROM recordings
+      WHERE status = 'ready' AND storage_key IS NOT NULL AND compress_attempts < ${maxAttempts}
+        AND (compress_state = 'pending'
+             OR (compress_state = 'running' AND compress_heartbeat_at < now() - make_interval(secs => ${COMPRESS_LEASE_STALE_SEC})))
+      ORDER BY compress_blocking DESC, ended_at DESC NULLS LAST
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id
+  `);
+  const id = result.rows[0]?.id;
+  if (!id) return null;
+  const [row] = await db.select().from(recordings).where(eq(recordings.id, id)).limit(1);
+  return row ?? null;
+}
+
+/** Задания, исчерпавшие попытки, — в `failed` (исходный файл остаётся). */
+export async function failExhaustedCompressJobs(maxAttempts: number): Promise<void> {
+  await db.execute(sql`
+    UPDATE recordings SET compress_state = 'failed', compress_lease_id = NULL
+    WHERE compress_attempts >= ${maxAttempts}
+      AND (compress_state = 'pending'
+           OR (compress_state = 'running' AND compress_heartbeat_at < now() - make_interval(secs => ${COMPRESS_LEASE_STALE_SEC})))
+  `);
+}
+
+export async function touchCompressLease(id: string, leaseId: string): Promise<boolean> {
+  const rows = await db
+    .update(recordings)
+    .set({ compressHeartbeatAt: sql`now()` })
+    .where(and(eq(recordings.id, id), eq(recordings.compressLeaseId, leaseId), eq(recordings.compressState, "running")))
+    .returning({ id: recordings.id });
+  return rows.length > 0;
+}
+
+export async function finishCompress(
+  id: string,
+  leaseId: string,
+  patch: { state: "done" | "failed" | "pending"; sizeBytes?: number; originalSizeBytes?: number },
+): Promise<boolean> {
+  const rows = await db
+    .update(recordings)
+    .set({
+      compressState: patch.state,
+      compressLeaseId: null,
+      ...(patch.sizeBytes != null ? { sizeBytes: patch.sizeBytes } : {}),
+      ...(patch.originalSizeBytes != null ? { originalSizeBytes: patch.originalSizeBytes } : {}),
+    })
+    .where(
+      and(
+        eq(recordings.id, id),
+        eq(recordings.compressLeaseId, leaseId),
+        eq(recordings.compressState, "running"),
+        eq(recordings.status, "ready"),
+      ),
+    )
+    .returning({ id: recordings.id });
+  return rows.length > 0;
 }

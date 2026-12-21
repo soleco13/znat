@@ -738,6 +738,21 @@ export const recordings = pgTable(
      * автоудаления (Э10.4) выбирает `status = 'ready' AND expires_at < now()`.
      */
     expiresAt: timestamp("expires_at", { withTimezone: true }),
+    /**
+     * Пережатие готового файла после урока (2026-12-21): egress пишет на лету
+     * до 3 Мбит/с (~1 ГБ за 45 мин), CRF 23 после урока — в ~9 раз меньше.
+     * `pending` → `running` → `done` | `failed`; `null` — не нужно.
+     * Делает воркер сборки (services/raw-recorder, режим render) на ядрах
+     * записи; файл заменяется атомарным rename под тем же ключом.
+     */
+    compressState: text("compress_state"),
+    /** Новая запись: пока пережимается, учителю показываем «обрабатывается». */
+    compressBlocking: boolean("compress_blocking").notNull().default(false),
+    compressAttempts: integer("compress_attempts").notNull().default(0),
+    compressLeaseId: text("compress_lease_id"),
+    compressHeartbeatAt: timestamp("compress_heartbeat_at", { withTimezone: true }),
+    /** Размер до пережатия — для отчёта. */
+    originalSizeBytes: bigint("original_size_bytes", { mode: "number" }),
   },
   (t) => [
     // «Идёт ли запись этого урока» + список записей урока (Э10.3/10.4).

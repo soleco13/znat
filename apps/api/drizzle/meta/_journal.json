@@ -337,6 +337,13 @@
       "when": 1797089173433,
       "tag": "0047_materials_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797885844825,
+      "tag": "0048_recordings_compress",
+      "breakpoints": true
     }
   ]
 }
