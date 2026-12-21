@@ -6,11 +6,22 @@
  * Здесь: вход копится кадрами по 480 отсчётов (10 мс при 48 кГц), кадр уходит
  * в Worker, выход отстаёт на `DELAY_FRAMES` кадров. К моменту воспроизведения
  * кадра берём обработанный, если Worker успел, иначе — необработанный
- * (переход между ними — косинусный, `FADE` отсчётов, без щелчков). Каждые
+ * (переход между ними — косинусный, `FADE` отсчётов). Каждые
  * `WINDOW_FRAMES` кадров сообщаем `stats` — сколько кадров ушло
  * обработанными; решение о переходе на встроенное принимает контроллер
  * (`noise-suppression.ts`): сырые кадры вперемешку с обработанными на слух —
  * «шум, который то появляется, то пропадает» (урок 2026-10-26).
+ *
+ * Щелчки (урок 2026-12-21: у учителя при показе экрана Worker опаздывал в
+ * 0,1–0,4 % кадров, щелчки шли в одной и той же точке 10-мс кадра):
+ *  - RNNoise отдаёт звук с задержкой ровно `RNNOISE_LAG_FRAMES` кадров (20 мс,
+ *    замер на записи речи: корреляция 0,985). Раньше вместо опоздавшего
+ *    кадра шёл необработанный кадр «на 20 мс вперёд» — скачок во времени и
+ *    щелчок; теперь сырой звук берём с той же задержкой.
+ *  - Уход на сырой звук был мгновенным (плавным — только возврат). Теперь, если
+ *    к последним `FADE` отсчётам кадра следующий обработанный ещё не пришёл,
+ *    затухаем заранее, пока текущий обработанный кадр ещё есть.
+ * Модель на записи речи, 0,4 % опоздавших кадров: щелчков 5 → 0.
  */
 
 declare abstract class AudioWorkletProcessor {
@@ -26,6 +37,8 @@ const FRAME = 480;
 const DELAY_FRAMES = 2;
 const SLOTS = 16;
 const FADE = 128;
+/** Собственная задержка RNNoise: обработанный кадр N — это вход кадра N − 2. */
+const RNNOISE_LAG_FRAMES = 2;
 /** Окно отчёта «успевает ли Worker»: 10 с кадров по 10 мс. */
 const WINDOW_FRAMES = 1000;
 
@@ -109,14 +122,18 @@ class MatisRnnoiseProcessor extends AudioWorkletProcessor {
         output[i] = 0;
       } else {
         const slot = this.playSeq % SLOTS;
-        const raw = this.raw[slot]!;
         const den = this.den[slot];
-        const target = den ? 1 : 0;
+        // Следующий обработанный ещё не пришёл к концу кадра — уходим на сырой
+        // заранее, пока есть из чего затухать.
+        const next = (this.playSeq + 1) % SLOTS;
+        const nextMissing =
+          this.playPos >= FRAME - FADE && (this.slotSeq[next] !== this.playSeq + 1 || this.den[next] === null);
+        const target = den && !nextMissing ? 1 : 0;
         if (this.mix !== target) this.mix += target > this.mix ? 1 / FADE : -1 / FADE;
-        if (this.mix < 0) this.mix = 0;
+        if (this.mix < 0 || !den) this.mix = 0;
         if (this.mix > 1) this.mix = 1;
         const w = 0.5 - 0.5 * Math.cos(Math.PI * this.mix);
-        const r = raw[this.playPos]!;
+        const r = this.rawAligned(this.playSeq, this.playPos);
         output[i] = den ? den[this.playPos]! * w + r * (1 - w) : r;
       }
       this.playPos++;
@@ -127,6 +144,14 @@ class MatisRnnoiseProcessor extends AudioWorkletProcessor {
       }
     }
     return true;
+  }
+
+  /** Сырой отсчёт, совпадающий по времени с обработанным кадром `seq` (с поправкой на задержку RNNoise). */
+  private rawAligned(seq: number, pos: number): number {
+    const src = seq - RNNOISE_LAG_FRAMES;
+    if (src < 0) return 0;
+    const slot = src % SLOTS;
+    return this.slotSeq[slot] === src ? this.raw[slot]![pos]! : 0;
   }
 
   private countFrame(denoised: boolean) {
