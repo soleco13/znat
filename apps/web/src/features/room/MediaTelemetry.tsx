@@ -232,6 +232,7 @@ class MediaStatsSampler {
   private lastBytesSent: { at: number; bytes: number } | null = null;
   private lastMic: { at: number; energy: number; duration: number; bytes: number } | null = null;
   private lastFreezes = new Map<string, number>();
+  private lastShareFreeze = new Map<string, number>();
   /** Накопительные счётчики соединения с прошлого тика (одним `getStats`). */
   private lastTotals: Record<string, number> | null = null;
   private lastAudio = new Map<string, { silent: number; concealed: number; total: number; jbDelay: number; jbTarget: number; jbEmitted: number }>();
@@ -289,7 +290,7 @@ class MediaStatsSampler {
     const screen = local.getTrackPublication(Track.Source.ScreenShare)?.track;
     const screenReport = screen ? await screen.getRTCStatsReport() : undefined;
 
-    const remoteVideo: { sid: string; report: RTCStatsReport }[] = [];
+    const remoteVideo: { sid: string; report: RTCStatsReport; share: boolean }[] = [];
     const remoteAudio: { sid: string; report: RTCStatsReport }[] = [];
     for (const p of this.room.remoteParticipants.values()) {
       for (const pub of p.trackPublications.values()) {
@@ -298,7 +299,9 @@ class MediaStatsSampler {
         const bucket = t.kind === Track.Kind.Video ? remoteVideo : remoteAudio;
         if (bucket.length >= MAX_RECV_TRACKS) continue;
         const report = await t.getRTCStatsReport();
-        if (report) bucket.push({ sid: pub.trackSid, report });
+        if (!report) continue;
+        if (t.kind === Track.Kind.Video) remoteVideo.push({ sid: pub.trackSid, report, share: pub.source === Track.Source.ScreenShare });
+        else remoteAudio.push({ sid: pub.trackSid, report });
       }
     }
 
@@ -385,8 +388,21 @@ class MediaStatsSampler {
     let decoded = 0;
     let recvFramesDropped: number | null = null;
     const video = new Map<string, { decoded: number; decodeS: number; dropped: number }>();
-    for (const { sid, report } of remoteVideo) {
+    // Замирания чужой демонстрации — отдельно (урок 2026-12-21): статичный
+    // экран идёт ~1 кадр/с, браузер считает паузы замираниями, и общий
+    // `recvFreezeMs` во время показа был бесполезен для оценки камер.
+    let recvShareFreezeMs: number | null = null;
+    const shareFreeze = new Map<string, number>();
+    for (const { sid, report, share } of remoteVideo) {
       for (const i of statsOfType(report, "inbound-rtp")) {
+        if (share) {
+          const dur = num(i.totalFreezesDuration) ?? 0;
+          shareFreeze.set(sid, dur);
+          const prevDur = this.lastShareFreeze.get(sid);
+          if (prevDur !== undefined && dur >= prevDur) {
+            recvShareFreezeMs = (recvShareFreezeMs ?? 0) + Math.round((dur - prevDur) * 1000);
+          } else recvShareFreezeMs ??= 0;
+        }
         const count = num(i.freezeCount) ?? 0;
         freezes.set(sid, count);
         recvFreezes += Math.max(0, count - (this.lastFreezes.get(sid) ?? count));
@@ -404,6 +420,7 @@ class MediaStatsSampler {
     }
     this.lastFreezes = freezes;
     this.lastVideo = video;
+    this.lastShareFreeze = shareFreeze;
     let concealed = 0;
     let total = 0;
     // Тишина, которую браузер «дорисовал», потому что собеседник ничего не
@@ -485,6 +502,8 @@ class MediaStatsSampler {
       receivePressure: receivePressure(),
       // Запас видео на неровном приёме (`video-buffer.ts`), 0 — нет.
       videoBufferMs: videoBufferMs(),
+      // Из них — демонстрация (`null` — демонстрации не было); камеры = recvFreezeMs − это.
+      recvShareFreezeMs,
     });
     await this.sampleMic(mic, base);
     const health = await this.connectionTotals(camera?.mediaStreamTrack?.getSettings().height ?? null, sendHeight);

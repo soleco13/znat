@@ -38,13 +38,37 @@ let failedCameraUntil = 0;
  * камера хуже выключенной.
  */
 export function cameraStartFailed(): void {
+  if (silentCameraRetry) return;
   failedCameraUntil = Date.now() + FAILED_START_MS;
+  if (Date.now() < retrySeriesUntil) return; // серия уже идёт
+  retrySeriesUntil = failedCameraUntil;
+  for (const listener of startFailedListeners) listener();
+}
+
+/**
+ * Камера «занята» (NotReadableError) — часто её держит секунды другая
+ * программа или сам драйвер (урок 2026-12-21: ученик дважды нажимал кнопку,
+ * оба раза отказ через 1,5 с, а после F5 камера открылась через 8 с). Не
+ * ждём только `devicechange` — тихо пробуем ещё несколько раз в пределах
+ * тех же двух минут.
+ */
+const START_FAILED_RETRY_MS = [3_000, 8_000, 15_000, 30_000, 60_000, 100_000];
+const startFailedListeners = new Set<() => void>();
+/** Идёт тихий повтор: его отказ — не повод для плашки и новой серии повторов. */
+let silentCameraRetry = false;
+let retrySeriesUntil = 0;
+
+export function isSilentCameraRetry(): boolean {
+  return silentCameraRetry;
 }
 
 /** Человек сам нажал кнопку камеры/микрофона — его решение важнее автоматики. */
 export function clearLostDevice(kind: Kind): void {
   lost.delete(kind);
-  if (kind === "camera") failedCameraUntil = 0;
+  if (kind === "camera") {
+    failedCameraUntil = 0;
+    retrySeriesUntil = 0;
+  }
 }
 
 /** Через сколько после `ended` смотреть, справился ли сам LiveKit. */
@@ -187,15 +211,30 @@ export function LocalDeviceRecovery({
       void attempt("devicechange");
     };
     room.on(RoomEvent.MediaDevicesChanged, onDevices);
+    const onStartFailed = () => {
+      for (const ms of START_FAILED_RETRY_MS) {
+        later(ms, () => {
+          if (failedCameraUntil === 0 || Date.now() >= failedCameraUntil) return; // включили сами или срок вышел
+          lost.add("camera");
+          silentCameraRetry = true;
+          void attempt("start_retry").finally(() => {
+            silentCameraRetry = false;
+          });
+        });
+      }
+    };
+    startFailedListeners.add(onStartFailed);
 
     return () => {
       disposed = true;
+      startFailedListeners.delete(onStartFailed);
       local.off(ParticipantEvent.LocalTrackPublished, onPublished);
       room.off(RoomEvent.MediaDevicesChanged, onDevices);
       for (const [t, handler] of watched) t.off(TrackEvent.Ended, handler);
       for (const t of timers) clearTimeout(t);
       lost.clear();
       failedCameraUntil = 0;
+      retrySeriesUntil = 0;
     };
   }, [room]);
   return null;

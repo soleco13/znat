@@ -339,6 +339,35 @@ function useReceiveLevel(poor: boolean): VideoQuality {
   return level;
 }
 
+/** Есть ли в уроке чужая демонстрация экрана (опубликована кем-то, кроме меня). */
+function useRemoteScreenShare(room: ReturnType<typeof useRoomContext>): boolean {
+  const [sharing, setSharing] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      let found = false;
+      for (const participant of room.remoteParticipants.values()) {
+        for (const pub of participant.trackPublications.values()) {
+          if (pub.source === Track.Source.ScreenShare) found = true;
+        }
+      }
+      setSharing(found);
+    };
+    check();
+    const events = [
+      RoomEvent.TrackPublished,
+      RoomEvent.TrackUnpublished,
+      RoomEvent.ParticipantConnected,
+      RoomEvent.ParticipantDisconnected,
+      RoomEvent.Reconnected,
+    ] as const;
+    for (const e of events) room.on(e, check);
+    return () => {
+      for (const e of events) room.off(e, check);
+    };
+  }, [room]);
+  return sharing;
+}
+
 export function PoorLinkMediaAdapter() {
   const room = useRoomContext();
   useReportLiveKitQuality();
@@ -384,6 +413,15 @@ export function PoorLinkMediaAdapter() {
   // канал или устройство не успевают: камеры так же легче, звук важнее.
   const receivePressure = useReceivePressure();
   const lighten = cpuHeavy || receivePressure;
+  // Идёт чужая демонстрация. На узком канале она важнее камер (урок школы
+  // 2026-12-21: у админа экономный режим включался 136 раз за день, и каждый
+  // раз вместе с камерами нижний слой получала и демонстрация). Теперь при
+  // плохой связи и демонстрации камеры ещё и 10 кадр/с — канал разгружается
+  // раньше, и режим быстрее отпускает демонстрацию. Средний слой демонстрации
+  // в экономном режиме (400–1200 кбит/с) НЕ включаем без замера на стенде:
+  // на плохом канале он мог бы забить звук.
+  const remoteShare = useRemoteScreenShare(room);
+  const shareFirst = poor && remoteShare;
 
   // Чужие камеры и демонстрация: нижний слой при плохой связи (у демонстрации
   // он есть с 2026-09-26 — 360p/5 кадр/с), иначе — как решит adaptiveStream.
@@ -398,11 +436,11 @@ export function PoorLinkMediaAdapter() {
       // со старой версии страницы) нижнего слоя нет, просить его нечего.
       if (!video || !pub.isSubscribed || !pub.simulcasted) return;
       const camera = pub.source === Track.Source.Camera;
-      const quality = camera && lighten ? VideoQuality.LOW : receiveLevel;
+      const quality = camera && (lighten || shareFirst) ? VideoQuality.LOW : receiveLevel;
       // Своё устройство или приём не справляются — чужие камеры ещё и реже:
       // сервер отдаёт нижние временные слои VP8 (у Chrome их три в каждом слое
       // simulcast), декодировать и принимать вдвое меньше кадров.
-      if (camera) pub.setVideoFPS(lighten ? CPU_HEAVY_CAMERA_FPS : FULL_CAMERA_FPS);
+      if (camera) pub.setVideoFPS(lighten || shareFirst ? CPU_HEAVY_CAMERA_FPS : FULL_CAMERA_FPS);
       if (phone && camera && quality === VideoQuality.HIGH) pub.setVideoDimensions(PHONE_CAMERA_MAX);
       else pub.setVideoQuality(quality);
     };
@@ -414,7 +452,7 @@ export function PoorLinkMediaAdapter() {
     return () => {
       room.off(RoomEvent.TrackSubscribed, onSubscribed);
     };
-  }, [room, receiveLevel, phone, lighten]);
+  }, [room, receiveLevel, phone, lighten, shareFirst]);
 
   return null;
 }

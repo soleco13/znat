@@ -6,7 +6,7 @@ import { MicOff, VideoOff } from "lucide-react";
 import { errorFields, track } from "@/shared/telemetry";
 import { notify } from "@/shared/ui/notify";
 import { cameraAttemptsExhausted } from "./camera-open.js";
-import { cameraStartFailed } from "./local-device-recovery.js";
+import { cameraStartFailed, isSilentCameraRetry } from "./local-device-recovery.js";
 
 type DeviceKind = "microphone" | "camera";
 
@@ -48,6 +48,8 @@ export function reportMediaDeviceError(kind: DeviceKind, err: unknown): void {
 }
 
 function showMediaDeviceError(kind: DeviceKind, err: unknown): void {
+  // Отказ тихого повтора (local-device-recovery) — без плашки: человек её уже видел.
+  if (kind === "camera" && isSilentCameraRetry()) return;
   if (kind === "camera" && !(err instanceof Error && err.name === "NotAllowedError")) cameraStartFailed();
   const { title, text } = deviceErrorMessage(kind, err);
   notify(title, { id: `media-device-${kind}`, icon: kind === "camera" ? VideoOff : MicOff, text, duration: 8_000 });
