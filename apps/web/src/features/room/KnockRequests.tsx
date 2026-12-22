@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DoorOpen, UsersRound } from "lucide-react";
 import type { LessonKnock, LessonKnocksResponse } from "@school/shared";
 
@@ -64,33 +64,44 @@ export function KnockRequests({
   // Одно уведомление на все запросы: один — «Впустить»/«Отклонить»;
   // несколько — «Впустить всех» или «По одному» (тогда — по старшинству).
   const [oneByOne, setOneByOne] = useState(false);
+  const seenRef = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
+    // Карточка — когда постучал кто-то новый; ушёл или список перечитан опросом —
+    // меняются только счётчик и имена, свёрнутый значок не раскрываем.
+    const fresh = knocks.some((k) => !seenRef.current.has(k.id));
+    seenRef.current = new Set(knocks.map((k) => k.id));
     if (knocks.length === 0) {
       setOneByOne(false);
       notify.dismiss(NOTICE_ID);
       return;
     }
     const first = knocks[0]!;
+    const common = {
+      id: NOTICE_ID,
+      level: "ask",
+      tone: "blue",
+      duration: 12_000,
+      badge: { label: knocks.length > 1 ? "Просят войти" : "Просит войти", look: "blue", count: knocks.length },
+      quiet: !fresh,
+    } as const;
     if (knocks.length === 1 || oneByOne) {
       notify(first.name, {
-        id: NOTICE_ID,
+        ...common,
         icon: DoorOpen,
         text: knocks.length > 1 ? `Просит войти. Ещё ждут: ${knocks.length - 1}` : "Просит войти в урок",
-        duration: Infinity,
         actions: [
-          { label: "Впустить", primary: true, onClick: () => void decide(`${first.id}/admit`) },
-          { label: "Отклонить", onClick: () => void decide(`${first.id}/deny`) },
+          { label: "Впустить", primary: true, keepOpen: true, onClick: () => void decide(`${first.id}/admit`) },
+          { label: "Отклонить", keepOpen: true, onClick: () => void decide(`${first.id}/deny`) },
         ],
       });
       return;
     }
     notify(`Просят войти: ${knocks.length}`, {
-      id: NOTICE_ID,
+      ...common,
       icon: UsersRound,
       text: knocks.map((k) => k.name).join(", "),
-      duration: Infinity,
       actions: [
-        { label: "Впустить всех", primary: true, onClick: () => void decide("admit-all") },
+        { label: "Впустить всех", primary: true, keepOpen: true, onClick: () => void decide("admit-all") },
         { label: "По одному", keepOpen: true, onClick: () => setOneByOne(true) },
       ],
     });

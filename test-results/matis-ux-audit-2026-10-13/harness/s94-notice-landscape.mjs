@@ -1,0 +1,21 @@
+// Повёрнутый телефон (сенсорный): значки под камерами, карточка, доска (2026-12-22).
+import { resetLesson, openBrowsers, P, teacherJoin, guestEnter, check, finish, sleep, waitFor, press, shot, teacherApi, LID } from "./lib.mjs";
+await openBrowsers(["teacher", "s1"]);
+const T = P.teacher, S = P.s1;
+await T.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const W = window.WebSocket; window.__ws = []; window.WebSocket = class extends W { constructor(...a) { super(...a); window.__ws.push(this); } }; })()` });
+check("teacher", await teacherJoin(T)); await resetLesson(T); check("student", await guestEnter(S, "Анна Котова")); await sleep(3000);
+await T.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+await T.send("Emulation.setEmitTouchEventsForMouse", { enabled: false }).catch(() => {});
+await T.send("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: true, screenOrientation: { type: "landscapePrimary", angle: 90 } });
+await sleep(1500); check("phone landscape layout", await T.eval("!!document.querySelector('.phone-rail')"));
+await T.eval(`window.__ws.filter(w => w.readyState === 1 && w.url.includes('/ws?')).forEach(w => w.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'recording_status', active: true }) })))`);
+await press(S, "Поднять руку"); await sleep(1200); await shot(T, "land-card");
+const fit = () => T.eval(`(() => { const n = document.querySelector('[data-notice]')?.getBoundingClientRect(); const r = document.querySelector('.phone-rail').getBoundingClientRect(); return n && { ok: n.right <= r.left + 1 && n.bottom <= innerHeight && n.left >= 0, n: [n.left, n.top, n.right, n.bottom], rail: r.left }; })()`);
+const f = await fit(); check("card clear of the rail", f?.ok, f);
+await sleep(9000); await shot(T, "land-badges");
+await teacherApi(T, "PATCH", `/lessons/${LID}/stage`, { stage: "board" }); await sleep(7000); await shot(T, "land-board");
+const hit = await T.eval(`[...document.querySelectorAll('[data-notice-badge]')].map(b => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return [b.getAttribute('aria-label'), !!e?.closest('[data-notice-badge]'), Math.round(r.x), Math.round(r.y)]; })`);
+check("badges tappable on board", hit.length === 2 && hit.every((h) => h[1]), hit);
+await T.click(`document.querySelector('[data-notice-badge="room-hands"]')`); await sleep(700); await shot(T, "land-board-card");
+const g = await fit(); check("card on board clear of the rail", g?.ok, g);
+await teacherApi(T, "PATCH", `/lessons/${LID}/stage`, { stage: "people" }); await finish();

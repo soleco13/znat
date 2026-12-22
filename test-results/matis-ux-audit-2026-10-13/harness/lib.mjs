@@ -82,7 +82,7 @@ export async function secondTab(p, name) {
 const UI_STATE = `(() => {
   const txt = document.body ? document.body.innerText : '';
   const has = (s) => txt.includes(s);
-  const toasts = [...document.querySelectorAll('[data-sonner-toast]')].map(t => t.innerText.trim().replace(/\\s+/g,' ').slice(0,140));
+  const toasts = [...document.querySelectorAll('[data-notice]')].map(t => t.innerText.trim().replace(/\\s+/g,' ').slice(0,140));
   return {
     path: location.pathname,
     inRoom: !!document.querySelector('[aria-label="Чат"]'),

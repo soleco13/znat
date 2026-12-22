@@ -87,6 +87,10 @@ export function LessonSettingsDialog(props: LessonSettingsProps) {
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/50 data-[state=closed]:animate-out data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
+          // Уведомление лежит поверх окна: нажатие на него окно не закрывает.
+          onInteractOutside={(e) => {
+            if (e.target instanceof Element && e.target.closest("[data-notice]")) e.preventDefault();
+          }}
           // Иначе фокус (и рамка) встаёт на первый раздел, хотя окно открыли мышью.
           onOpenAutoFocus={(e) => {
             e.preventDefault();

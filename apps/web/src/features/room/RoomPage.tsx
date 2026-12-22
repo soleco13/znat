@@ -67,6 +67,7 @@ import { Button } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/shared/ui/empty";
 import { StatusScreen } from "@/shared/ui/status-screen";
+import { NoticeBadges } from "@/shared/ui/notice-center";
 import { notify, useNoticeOffset } from "@/shared/ui/notify";
 import { Sheet, SheetContent, SheetTitle } from "@/shared/ui/sheet";
 import {
@@ -221,11 +222,6 @@ function buildRoomOptions(
   };
 }
 
-/**
- * Уведомления урока — всплывающие плашки по центру сверху, поверх стейджа
- * (sonner, `position: "top-center"`), исчезают сами. Раньше это были полосы
- * над сеткой камер: занимали место в сетке и висели, пока их не закроют.
- */
 /** Нижний слой камеры (simulcast) для узких каналов, см. `buildRoomOptions`. */
 const CAMERA_LOW_LAYER = new VideoPreset(320, 180, 100_000, 15, "medium");
 
@@ -253,11 +249,11 @@ const STUDENT_CAPTURE_RESOLUTION = { ...VideoPresets.h720.resolution, frameRate:
 const WEAK_CAMERA_RESOLUTION = { ...VideoPresets.h360.resolution, frameRate: 15 };
 
 /** Сколько держится уведомление о новом сообщении в чате. */
-const CHAT_NOTICE_MS = 6_000;
+const CHAT_NOTICE_MS = 5_000;
 
 /** Ошибка действия в уроке (права, режим, чат…) — уведомлением, одна за раз. */
 function showRoomError(message: string) {
-  notify.error(message, { id: "room-error", duration: 6_000 });
+  notify.error(message, { id: "room-error", level: "you" });
 }
 
 /**
@@ -622,7 +618,7 @@ export function RoomPage() {
         break;
       case "microphones_muted":
         if (selfIdRef.current && message.userIds.includes(selfIdRef.current)) {
-          notify("Учитель выключил ваш микрофон", { id: "room-teacher-mic", icon: MicOff });
+          notify("Учитель выключил ваш микрофон", { id: "room-teacher-mic", level: "you", icon: MicOff });
         }
         break;
       case "participant_pinned":
@@ -685,11 +681,6 @@ export function RoomPage() {
       case "recording_status": {
         const prev = recordingActivePrevRef.current;
         if (prev !== null && prev !== message.active) playRecordingSound(message.active);
-        // Предупреждение о записи — всем, и при старте, и при входе в урок,
-        // где запись уже идёт; дальше о ней напоминает иконка в шапке.
-        if (message.active && prev !== true) {
-          notify("Идёт запись урока", { id: "room-recording", icon: Disc, duration: 6_000 });
-        }
         recordingActivePrevRef.current = message.active;
         setRecordingActive(message.active);
         break;
@@ -883,8 +874,8 @@ export function RoomPage() {
     if (!lessonJoinPath) return;
     navigator.clipboard
       .writeText(`${window.location.origin}${lessonJoinPath}`)
-      .then(() => notify.success("Ссылка для учеников скопирована", { id: "room-copy-link" }))
-      .catch(() => notify.error("Не удалось скопировать ссылку", { id: "room-copy-link" }));
+      .then(() => notify.success("Ссылка для учеников скопирована", { id: "room-copy-link", level: "you", duration: 4_000 }))
+      .catch(() => notify.error("Не удалось скопировать ссылку", { id: "room-copy-link", level: "you" }));
   }, [lessonJoinPath]);
 
   const refreshDecks = useCallback(() => {
@@ -955,6 +946,7 @@ export function RoomPage() {
     if (isTeacher || prev === undefined || selfCanSpeak === undefined || prev === selfCanSpeak) return;
     notify(selfCanSpeak ? "Учитель дал вам слово — можно включить микрофон" : "Учитель выключил ваш микрофон", {
       id: "room-teacher-mic",
+      level: "you",
       icon: selfCanSpeak ? Mic : MicOff,
     });
   }, [selfCanSpeak, isTeacher]);
@@ -992,7 +984,8 @@ export function RoomPage() {
 
   // Состояния урока — уведомлениями в общей стопке справа сверху, а не
   // плашкой на стейдже, карточкой поверх сетки или оверлеем на весь экран.
-  // Висят, пока состояние не пройдёт, крестика у них нет.
+  // Через несколько секунд сворачиваются в значок шапки (`NoticeBadges`) и
+  // остаются там, пока состояние не пройдёт (запрос 2026-12-22: закрывали урок).
   const leaveRoomRef = useRef(leaveRoom);
   leaveRoomRef.current = leaveRoom;
   // Только WS-канал (`status`), НЕ LiveKit-медиа — оно продолжает работать,
@@ -1002,9 +995,12 @@ export function RoomPage() {
     if (!connectionLost) return;
     notify("Связь прервалась", {
       id: "room-connection-lost",
+      level: "link",
+      tone: "red",
       icon: WifiOff,
       text: "Переподключаемся, выходить не нужно",
-      duration: Infinity,
+      duration: 8_000,
+      badge: { label: "Связь прервалась", look: "white", text: "Нет связи" },
       actions: [{ label: "Выйти", onClick: () => leaveRoomRef.current() }],
     });
     return () => notify.dismiss("room-connection-lost");
@@ -1013,32 +1009,51 @@ export function RoomPage() {
     if (!joinFailed) return;
     notify.error("Не удалось войти в урок", {
       id: "room-join-failed",
+      level: "link",
       text: "Проверьте соединение",
       duration: Infinity,
       actions: [{ label: "Повторить", primary: true, onClick: attemptJoin }],
     });
     return () => notify.dismiss("room-join-failed");
   }, [joinFailed, attemptJoin]);
+  // Предупреждение о записи — всем, и при старте, и при входе в урок, где она уже идёт.
+  useEffect(() => {
+    if (!recordingActive) return;
+    notify("Идёт запись урока", {
+      id: "room-recording",
+      icon: Disc,
+      tone: "red",
+      text: "Все участники об этом предупреждены",
+      duration: 5_000,
+      badge: { label: "Идёт запись урока", look: "white" },
+    });
+    return () => notify.dismiss("room-recording");
+  }, [recordingActive]);
+  // `attemptJoin` пересоздаётся — из-за этого карточка раскрывалась бы снова.
+  const attemptJoinRef = useRef(attemptJoin);
+  attemptJoinRef.current = attemptJoin;
   useEffect(() => {
     if (!selfHidden) return;
     notify("Вы в уроке невидимо", {
       id: "room-invisible",
       icon: EyeOff,
       text: "Вас никто не видит и не слышит",
-      duration: Infinity,
+      duration: 5_000,
+      badge: { label: "Вы в уроке невидимо", look: "dark" },
       actions: [
         {
           label: "Стать видимым",
           primary: true,
+          keepOpen: true,
           onClick: () => {
             invisibleRef.current = false;
-            attemptJoin();
+            attemptJoinRef.current();
           },
         },
       ],
     });
     return () => notify.dismiss("room-invisible");
-  }, [selfHidden, attemptJoin]);
+  }, [selfHidden]);
   // Стопка — под шапкой урока, чтобы не закрывать «Пригласить» и «Настройки».
   // Телефон горизонтально — под камерами и левее кнопок: ни то, ни другое не закрывать.
   const noticeTop = floatingCams(viewportH, 2, false).h + 8;
@@ -1053,12 +1068,19 @@ export function RoomPage() {
     }).catch(() => showRoomError(raised ? "Не удалось поднять руку — попробуйте ещё раз" : "Не удалось опустить руку"));
   }
 
-  async function togglePermission(userId: string, key: PermissionKey, value: boolean) {
-    if (!lessonId) return;
-    await apiFetch(`/lessons/${lessonId}/participants/${userId}/permissions`, {
+  /** `true` — право изменено. */
+  async function togglePermission(userId: string, key: PermissionKey, value: boolean): Promise<boolean> {
+    if (!lessonId) return false;
+    return apiFetch(`/lessons/${lessonId}/participants/${userId}/permissions`, {
       method: "PATCH",
       body: JSON.stringify({ [key]: value }),
-    }).catch((e) => showRoomError(e instanceof Error ? e.message : "Не удалось изменить права"));
+    }).then(
+      () => true,
+      (e: unknown) => {
+        showRoomError(e instanceof Error ? e.message : "Не удалось изменить права");
+        return false;
+      },
+    );
   }
 
   async function muteParticipant(userId: string) {
@@ -1246,32 +1268,50 @@ export function RoomPage() {
     .filter((p) => p.handRaised && p.connected && p.userId !== selfId)
     .sort((a, b) => (a.handRaisedAt ?? a.joinedAt).localeCompare(b.handRaisedAt ?? b.joinedAt));
 
-  // Поднятая рука — учителю плашка на каждого нового поднявшего (не висит:
-  // сам список поднятых рук остаётся в «Участниках»).
-  const handsSeenRef = useRef<Set<string>>(new Set());
+  // Поднятые руки — учителю одной карточкой на всех: показывается, когда руку
+  // поднял кто-то новый, потом сворачивается в значок со счётчиком и ждёт
+  // ответа. Раньше просьбу стирало любое следующее уведомление.
+  const handsSeenRef = useRef<ReadonlySet<string>>(new Set());
+  const firstHand = raisedHands[0];
   const raisedKey = raisedHands.map((p) => p.userId).join(",");
+  const firstHandCanSpeak = firstHand?.permissions.canSpeak ?? false;
   useEffect(() => {
     const now = new Set(raisedKey ? raisedKey.split(",") : []);
-    if (isTeacher) {
-      for (const id of now) {
-        if (handsSeenRef.current.has(id)) continue;
-        const p = raisedHands.find((x) => x.userId === id);
-        if (!p) continue;
-        notify(p.fullName, {
-          id: `hand-${id}`,
-          icon: Hand,
-          text: p.permissions.canSpeak ? "Поднимает руку, микрофон разрешён" : "Поднимает руку",
-          actions: p.permissions.canSpeak
-            ? [{ label: "Участники", onClick: () => setDrawer("people") }]
-            : [{ label: "Дать слово", primary: true, onClick: () => void togglePermission(id, "canSpeak", true) }],
-        });
-      }
-      // Руку опустили (или дали слово с панели) — просьба больше не висит.
-      for (const id of handsSeenRef.current) if (!now.has(id)) notify.dismiss(`hand-${id}`);
-    }
+    const fresh = [...now].some((id) => !handsSeenRef.current.has(id));
     handsSeenRef.current = now;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- реагируем только на смену набора поднявших
-  }, [raisedKey, isTeacher]);
+    if (!isTeacher || !firstHand) {
+      notify.dismiss("room-hands");
+      return;
+    }
+    const { userId, fullName } = firstHand;
+    const many = now.size > 1;
+    notify(many ? `Подняли руки: ${now.size}` : fullName, {
+      id: "room-hands",
+      level: "ask",
+      tone: "blue",
+      icon: Hand,
+      text: many ? `Первый в очереди: ${fullName}` : firstHandCanSpeak ? "Поднимает руку, микрофон разрешён" : "Поднимает руку",
+      duration: 8_000,
+      badge: { label: many ? "Подняли руки" : "Поднимает руку", look: "blue", count: now.size },
+      quiet: !fresh,
+      actions: firstHandCanSpeak
+        ? [
+            { label: "Опустить руку", keepOpen: true, onClick: () => void lowerHands(userId) },
+            { label: "Участники", onClick: () => setDrawer("people") },
+          ]
+        : [
+            {
+              label: "Дать слово",
+              primary: true,
+              keepOpen: true,
+              // Ответили — просьба выполнена: рука опускается, иначе значок остался бы висеть.
+              onClick: () => void togglePermission(userId, "canSpeak", true).then((ok) => (ok ? lowerHands(userId) : undefined)),
+            },
+          ],
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- реагируем только на смену очереди и права первого
+  }, [raisedKey, firstHandCanSpeak, isTeacher]);
+  useEffect(() => () => notify.dismiss("room-hands"), []);
   const unreadChat = drawer === "chat" ? 0 : Math.max(0, chat.length - chatSeen);
   /** Телефон: счётчик на кнопке «Ещё» — непрочитанный чат и (учителю) поднятые руки. */
   const phoneMoreBadge = unreadChat + (isTeacher ? raisedHands.length : 0);
@@ -1463,9 +1503,9 @@ export function RoomPage() {
   /** Связь и запись на телефоне горизонтально — шапки там нет. */
   const linkBadges = (
     <div className="flex items-center gap-1.5">
-      <StatusPill status={status} compact />
+      <StatusPill status={connectionLost ? "connected" : status} compact />
       <MediaLinkPill hidden={status !== "connected"} compact />
-      {recordingActive ? <RecordingIcon /> : null}
+      <NoticeBadges compact />
     </div>
   );
 
@@ -1827,11 +1867,12 @@ export function RoomPage() {
             </span>
             <span className="truncate text-xs leading-tight text-muted-foreground">{headerMeta}</span>
           </span>
-          <StatusPill status={status} />
+          {/* Долгий обрыв показывает карточка и значок «Нет связи» — вторая метка не нужна. */}
+          <StatusPill status={connectionLost ? "connected" : status} />
           <MediaLinkPill hidden={status !== "connected"} />
-          {recordingActive ? <RecordingIcon /> : null}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <NoticeBadges />
           {isTeacher && lessonJoinPath ? (
             <Button
               variant="outline"
@@ -1868,17 +1909,18 @@ export function RoomPage() {
         <div className={cn("flex min-w-0 items-center gap-2 rounded-full py-1 pl-1 pr-2.5", FLOATING)}>
           <BrandMark className="size-[26px] shrink-0 text-primary" />
           <span className="min-w-0 truncate text-[13.5px] font-bold">{lessonTitle ?? "Урок"}</span>
-          <StatusPill status={status} compact />
+          <StatusPill status={connectionLost ? "connected" : status} compact />
           <MediaLinkPill hidden={status !== "connected"} compact />
-          {recordingActive ? <RecordingIcon /> : null}
         </div>
+        <span className="ml-auto" aria-hidden />
+        <NoticeBadges compact />
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               aria-label="Меню урока"
               className={cn(
-                "ml-auto flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-2",
+                "flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-2",
                 FLOATING,
               )}
             >
@@ -2535,19 +2577,6 @@ function ElapsedClock({ since }: { since: number }) {
   const sec = Math.max(0, Math.floor((now - since) / 1000));
   return <>{`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`}</>;
 }
-
-/** Идёт запись: спокойная иконка в стиле проекта вместо красной пилюли. */
-function RecordingIcon() {
-  return (
-    <SimpleTooltip content="Идёт запись урока" side="bottom">
-      <span role="status" className="flex size-7 shrink-0 items-center justify-center rounded-[9px] text-destructive">
-        <Disc className="size-[17px]" aria-hidden />
-        <span className="sr-only">Идёт запись урока</span>
-      </span>
-    </SimpleTooltip>
-  );
-}
-
 
 /** С этой ширины окна у ученика с заданием камеры стоят рейлом справа от учебника. */
 const STUDENT_RAIL_MIN_WIDTH = 1360;

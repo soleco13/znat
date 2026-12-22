@@ -34,6 +34,8 @@ await A.click(`[...document.querySelectorAll('button[aria-label]')].find(b => b.
 await openDrawer(T, "Чат");
 check("teacher gets admin chat message", (await waitFor(() => T.eval(`document.body.innerText.includes('Привет от невидимки')`), 10000)).ok);
 mark("стать видимым");
+await A.click(`document.querySelector('[data-notice-badge="room-invisible"]')`); // карточка к этому времени свёрнута в значок
+await sleep(500);
 await A.click(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Стать видимым')`);
 await openDrawer(T, "Участники");
 check("teacher now sees admin", (await waitFor(() => T.eval(`document.body.innerText.split(${JSON.stringify(ADMIN)}).length - 1 >= 2`), 20000)).ok);

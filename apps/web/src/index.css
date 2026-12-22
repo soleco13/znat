@@ -390,13 +390,19 @@ html[data-teacher-zoom] [data-radix-popper-content-wrapper] > * {
 }
 
 /*
-  Уведомления (`shared/ui/notify.tsx`): появляются и уходят на месте — лёгким
-  сдвигом и прозрачностью, а не выездом на свою высоту сверху (sonner по
-  умолчанию), иначе карточка проезжает поверх шапки урока.
+  Уведомления (`shared/ui/notice-center.tsx`): появляются и уходят на месте,
+  лёгким сдвигом; состояние, у которого остаётся значок, уменьшается к шапке.
 */
-[data-sonner-toaster][data-y-position="top"] [data-sonner-toast][data-y-position="top"]:not([data-mounted="true"]),
-[data-sonner-toaster][data-y-position="top"] [data-sonner-toast][data-y-position="top"][data-removed="true"] {
-  --y: translateY(-8px);
+@keyframes notice-in { from { opacity: 0; transform: translateY(-12px); } }
+@keyframes notice-out { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes notice-fold { to { opacity: 0; transform: scale(0.12); } }
+@keyframes notice-badge { from { opacity: 0; transform: scale(0.4); } }
+.notice-in { animation: notice-in 0.4s var(--ease) both; }
+.notice-out { animation: notice-out 0.22s ease-in both; }
+.notice-fold { transform-origin: calc(100% - 90px) -24px; animation: notice-fold 0.24s ease-in both; }
+.notice-badge { animation: notice-badge 0.4s var(--ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .notice-in, .notice-out, .notice-fold, .notice-badge { animation-duration: 0.01ms; }
 }
 
 /* ---------- Сетка камер урока (RoomVideoGrid, GridCell) ---------- */

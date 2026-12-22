@@ -86,7 +86,7 @@ export function RoomControlButton({
   // указателя), и ученик видел просто серую кнопку, которая не жмётся.
   const explain = disabled && title ? title : null;
   const handleToggle = explain
-    ? () => notify(explain, { id: "room-control-hint" })
+    ? () => notify(explain, { id: "room-control-hint", level: "you" })
     : onToggle;
   const blocked = disabled && !explain;
 

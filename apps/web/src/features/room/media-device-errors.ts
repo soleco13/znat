@@ -52,7 +52,7 @@ function showMediaDeviceError(kind: DeviceKind, err: unknown): void {
   if (kind === "camera" && isSilentCameraRetry()) return;
   if (kind === "camera" && !(err instanceof Error && err.name === "NotAllowedError")) cameraStartFailed();
   const { title, text } = deviceErrorMessage(kind, err);
-  notify(title, { id: `media-device-${kind}`, icon: kind === "camera" ? VideoOff : MicOff, text, duration: 8_000 });
+  notify(title, { id: `media-device-${kind}`, level: "you", tone: "red", icon: kind === "camera" ? VideoOff : MicOff, text, duration: 8_000 });
 }
 
 /**

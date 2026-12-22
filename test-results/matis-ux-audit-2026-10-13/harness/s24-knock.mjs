@@ -24,7 +24,7 @@ mark("двое просят войти");
 check("A sees waiting screen", await knock(A, "Стучащий А"));
 check("B sees waiting screen", await knock(B, "Стучащий Б"));
 // 2026-10-17: запросы — одной карточкой уведомлений справа сверху (notify).
-const toast = (who) => `[...document.querySelectorAll('[data-sonner-toast]')].find((l) => l.innerText.includes(${JSON.stringify(who)}))`;
+const toast = (who) => `[...document.querySelectorAll('[data-notice]')].find((l) => l.innerText.includes(${JSON.stringify(who)}))`;
 const btn = (who, label) => `(() => { const li = ${toast(who)}; return li && [...li.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}); })()`;
 const plaque = await waitFor(() => T.eval(`!!${toast("Просят войти: 2")}`), 15000);
 check("teacher sees one card for 2 with names", plaque.ok && (await T.eval(`(() => { const t = ${toast("Просят войти: 2")}.innerText; return t.includes('Стучащий А') && t.includes('Стучащий Б'); })()`)));

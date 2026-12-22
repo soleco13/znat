@@ -5,15 +5,15 @@ await openBrowsers(["teacher", "s1", "s2"]);
 const T = P.teacher, S = P.s1, K = P.s2;
 
 /** Видимые уведомления: текст, кнопки, место на экране. */
-const notices = (p) => p.eval(`(() => [...document.querySelectorAll('[data-sonner-toast][data-visible=true]')].map((li) => {
-  const card = li.querySelector('[role=status]') || li; const r = card.getBoundingClientRect();
+const notices = (p) => p.eval(`(() => [...document.querySelectorAll('[data-notice]')].map((li) => {
+  const card = li.querySelector('[role=status],[role=alert]') || li; const r = card.getBoundingClientRect();
   return { text: card.innerText.replace(/\\s+/g, ' ').trim(), buttons: [...card.querySelectorAll('button')].map((b) => b.textContent.trim() || b.getAttribute('aria-label')),
     x: Math.round(r.x), y: Math.round(r.y), h: Math.round(r.height), right: Math.round(innerWidth - r.right), w: Math.round(r.width), bg: getComputedStyle(card).backgroundColor };
 }))()`).catch(() => []);
 const has = async (p, s) => (await notices(p)).find((n) => n.text.includes(s));
 const waitNotice = (p, s, ms = 15000) => waitFor(() => has(p, s), ms);
-const clickNotice = (p, s, label) => p.click(`(() => { const li = [...document.querySelectorAll('[data-sonner-toast]')].find((l) => l.innerText.includes(${JSON.stringify(s)})); return li && [...li.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}); })()`);
-const placed = (n, top = 60) => n && n.right >= 8 && n.right <= 20 && n.y >= top && n.h === 64 && !n.buttons.includes("Закрыть уведомление") && n.bg === "rgb(255, 255, 255)";
+const clickNotice = (p, s, label) => p.click(`(() => { const li = [...document.querySelectorAll('[data-notice]')].find((l) => l.innerText.includes(${JSON.stringify(s)})); return li && [...li.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}); })()`);
+const placed = (n, top = 60) => n && n.right >= 8 && n.right <= 20 && n.y >= top && n.h >= 68 && n.h <= 170 && n.bg === "rgb(255, 255, 255)";
 const single = async (p) => (await notices(p)).length <= 1;
 const report = async (p, name) => { const list = await notices(p); console.log(name, JSON.stringify(list)); await shot(p, name); return list; };
 
@@ -42,8 +42,10 @@ check("hand notice has Дать слово", hand.ok && hand.v.buttons.includes(
 check("hand notice top-right under header", placed(hand.v, 64), hand.v);
 mark("чат");
 await sendChat(S, "Можно повторить про дискриминант?");
-const chat = await waitNotice(T, "дискриминант");
-check("chat notice replaces hand, with Ответить", chat.ok && chat.v.buttons.includes("Ответить") && placed(chat.v, 64) && (await single(T)), chat.v);
+await sleep(700);
+check("hand is not pushed out by chat", !!(await has(T, "Поднимает руку")), await notices(T));
+const chat = await waitNotice(T, "дискриминант", 12000);
+check("chat notice waits for hand, with Ответить", chat.ok && chat.v.buttons.includes("Ответить") && placed(chat.v, 64) && (await single(T)), chat.v);
 check("no chat bubble on tiles", !(await T.eval(`!!document.querySelector('[aria-label^="Новое сообщение"]')`)));
 await report(T, "t-stack");
 
@@ -65,7 +67,7 @@ check("sharer sees «Вы показываете экран» + Останови
 check("only one notice visible at a time (teacher)", await single(T), await notices(T));
 const other = await waitNotice(S, "показывает экран", 15000);
 check("student sees «… показывает экран»", other.ok && placed(other.v), other.v);
-check("no status bar above share", !(await S.eval(`[...document.querySelectorAll('main *, div')].some((e) => !e.closest('[data-sonner-toast]') && e.children.length === 0 && /показывает экран$/.test(e.textContent.trim()))`)));
+check("no status bar above share", !(await S.eval(`[...document.querySelectorAll('main *, div')].some((e) => !e.closest('[data-notice]') && e.children.length === 0 && /показывает экран$/.test(e.textContent.trim()))`)));
 await report(S, "s-share"); await report(T, "t-share");
 await clickNotice(T, "Вы показываете экран", "Остановить");
 check("share notice gone after Остановить", (await waitFor(async () => !(await has(T, "Вы показываете экран")), 10000)).ok);

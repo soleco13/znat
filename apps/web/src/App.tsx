@@ -11,7 +11,7 @@ import { ErrorBoundary } from "./shared/ErrorBoundary.js";
 import { RequireAuth } from "./shared/RequireAuth.js";
 import { RequireRoomAccess } from "./shared/RequireRoomAccess.js";
 import { HomeRedirect, RequireRole } from "./shared/RequireRole.js";
-import { Toaster } from "./shared/ui/sonner.js";
+import { Toaster } from "./shared/ui/notice-center.js";
 import type { Role } from "@school/shared";
 import { FullscreenLoader } from "./shared/ui/fullscreen-loader.js";
 import { lazyNamed } from "./shared/lazy-retry.js";

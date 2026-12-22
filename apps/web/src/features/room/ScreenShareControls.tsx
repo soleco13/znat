@@ -219,7 +219,7 @@ export function SelfScreenShareButton({
     if (!isScreenShareEnabledRef.current) return;
     onScreenShareStopped?.();
     void stopOwnScreenShare(localParticipant);
-    notify("Демонстрацию перехватил учитель или администратор", { id: "screen-share-preempted", icon: MonitorX });
+    notify("Демонстрацию перехватил учитель или администратор", { id: "screen-share-preempted", level: "you", icon: MonitorX });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preemptedSignal]);
 
@@ -303,6 +303,7 @@ export function SelfScreenShareButton({
     if (!claimResult.granted) {
       notify(claimResult.holderName ? `Демонстрирует ${claimResult.holderName}` : "Кто-то уже демонстрирует экран", {
         id: "screen-share-error",
+        level: "you",
         icon: MonitorX,
         text: "Дождитесь окончания",
       });
@@ -345,6 +346,7 @@ export function SelfScreenShareButton({
         // Иначе человек думает, что звук идёт, а его не слышат.
         notify("Звук экрана не передаётся", {
           id: "screen-share-no-system-audio",
+          level: "you",
           icon: VolumeX,
           text: "Чтобы был звук, покажите вкладку",
         });
@@ -354,7 +356,7 @@ export function SelfScreenShareButton({
       // Закрыл окно выбора — передумал, это не ошибка.
       if (!isPickerCancel(e)) {
         const { title, text } = captureErrorMessage(e);
-        notify.error(title, { id: "screen-share-error", icon: MonitorX, text });
+        notify.error(title, { id: "screen-share-error", level: "you", icon: MonitorX, text });
       }
       return;
     }
@@ -381,14 +383,14 @@ export function SelfScreenShareButton({
           })
           .catch(() => {
             sound.stop();
-            notify("Экран показывается без звука", { id: "screen-share-no-audio", icon: VolumeX, text: "Звук не удалось передать" });
+            notify("Экран показывается без звука", { id: "screen-share-no-audio", level: "you", icon: VolumeX, text: "Звук не удалось передать" });
           });
       }
       return;
     }
     audioTrack?.stop();
     releaseScreenShare(lessonId);
-    notify.error("Не удалось начать демонстрацию", { id: "screen-share-error", text: "Попробуйте ещё раз" });
+    notify.error("Не удалось начать демонстрацию", { id: "screen-share-error", level: "you", text: "Попробуйте ещё раз" });
   }
 
   async function stop() {
@@ -439,7 +441,8 @@ export function SelfScreenShareButton({
 
 /**
  * Кто показывает экран — уведомлением справа сверху, а не строкой над
- * демонстрацией: у себя висит «Вы показываете экран» с «Остановить», у
+ * демонстрацией: у себя — «Вы показываете экран» с «Остановить», через 5 с
+ * сворачивается в значок и висит, пока идёт показ; у
  * остальных — короткое «Имя показывает экран» при начале.
  */
 export function ScreenShareNotice({
@@ -480,8 +483,10 @@ export function ScreenShareNotice({
       notify("Вы показываете экран", {
         id: "screen-share-self",
         icon: MonitorUp,
-        duration: Infinity,
-        actions: [{ label: "Остановить", primary: true, onClick: () => void stopRef.current() }],
+        tone: "blue",
+        duration: 5_000,
+        badge: { label: "Вы показываете экран", look: "white" },
+        actions: [{ label: "Остановить", primary: true, keepOpen: true, onClick: () => void stopRef.current() }],
       });
       return () => notify.dismiss("screen-share-self");
     }
