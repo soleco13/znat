@@ -78,18 +78,20 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { SimpleTooltip, TooltipProvider } from "@/shared/ui/tooltip";
 import { listLessonActivities } from "../materials/activity-api.js";
-import { ActivityStage, Board, prefetchLessonStage } from "./lazy-stage.js";
+import { ActivityStage, Board, LessonSettingsDialog, prefetchLessonStage } from "./lazy-stage.js";
 import { PanelNotice, PanelShell, usePanelNotice } from "./side-panel/PanelShell.js";
 import { LivePeoplePanel, PeoplePanel, type PeoplePanelProps } from "./side-panel/PeoplePanel.js";
 import { ChatPanel } from "./side-panel/ChatPanel.js";
 import { MaterialsPanel } from "./side-panel/MaterialsPanel.js";
 import { playRecordingSound } from "./recording-sound.js";
-import { playParticipantSound } from "./participant-sound.js";
+import { playLessonSignal, setSignalOutput } from "./participant-sound.js";
+import { setLessonPrefs, useLessonPrefs } from "./lesson-prefs.js";
+import type { DeviceKind } from "./lesson-devices.js";
+import type { SettingsTab } from "./settings-tab.js";
 import { SelfCameraButton } from "./CameraControls.js";
 import { toScreenShareEncoding, toVideoEncoding, toVideoResolution } from "./media-quality.js";
 import { DeviceCheckScreen, type DeviceCheckResult } from "./DeviceCheckScreen.js";
 import { readDeviceCheckHandoff } from "./device-check-handoff.js";
-import { DeviceSettingsModal } from "./DeviceSettingsModal.js";
 import { participantsCount } from "./format.js";
 import { ScreenShareAutoPip, type ScreenShareAutoPipHandle } from "./ScreenShareAutoPip.js";
 import { FLOATING_SHADOW, RoomControlButton, type RoomControlVariant } from "./RoomControlButton.js";
@@ -502,7 +504,10 @@ export function RoomPage() {
   }, []);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [videoLayout, setVideoLayout] = useState<"grid" | "speaker">("grid");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("sound");
+  const videoLayout = useLessonPrefs((s) => s.layout);
+  const hotkeysOn = useLessonPrefs((s) => s.hotkeys);
+  const setVideoLayout = (layout: "grid" | "speaker") => setLessonPrefs({ layout });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const isNarrowViewport = useIsNarrowViewport();
   const phoneLandscape = useIsPhoneLandscape();
@@ -559,7 +564,7 @@ export function RoomPage() {
         });
         break;
       case "participant_joined":
-        if (soundsRef.current && message.participant.userId !== selfIdRef.current) playParticipantSound("joined");
+        if (message.participant.userId !== selfIdRef.current) playLessonSignal("joined", soundsRef.current);
         setParticipants((prev) => [
           ...prev.filter((p) => p.userId !== message.participant.userId),
           message.participant,
@@ -573,7 +578,7 @@ export function RoomPage() {
         );
         break;
       case "participant_left":
-        if (soundsRef.current && message.userId !== selfIdRef.current) playParticipantSound("left");
+        if (message.userId !== selfIdRef.current) playLessonSignal("left", soundsRef.current);
         setParticipants((prev) => prev.filter((p) => p.userId !== message.userId));
         break;
       case "participant_removed":
@@ -581,7 +586,7 @@ export function RoomPage() {
           setBlocked(message.reason === "link_rotated" ? LINK_ROTATED_SCREEN : REMOVED_SCREEN);
           break;
         }
-        if (soundsRef.current) playParticipantSound("left");
+        playLessonSignal("left", soundsRef.current);
         setParticipants((prev) => prev.filter((p) => p.userId !== message.userId));
         break;
       case "entry_locked":
@@ -601,6 +606,7 @@ export function RoomPage() {
         );
         break;
       case "hand_raised":
+        if (message.raised && message.userId !== selfIdRef.current) playLessonSignal("hand", soundsRef.current);
         setParticipants((prev) =>
           prev.map((p) =>
             p.userId === message.userId
@@ -627,8 +633,10 @@ export function RoomPage() {
       case "chat_message":
         // После переподключения история уже могла подтянуть это сообщение.
         setChat((prev) => (prev.some((m) => m.id === message.message.id) ? prev : [...prev, message.message]));
-        if (soundsRef.current && message.message.authorId && message.message.authorId !== selfIdRef.current) {
-          showChatNotice(message.message);
+        if (message.message.authorId && message.message.authorId !== selfIdRef.current) {
+          if (soundsRef.current) showChatNotice(message.message);
+          // Чат открыт и страница на виду — сообщение и так перед глазами.
+          if (drawerRef.current !== "chat" || document.hidden) playLessonSignal("chat", soundsRef.current);
         }
         break;
       case "lesson_mode":
@@ -1184,7 +1192,48 @@ export function RoomPage() {
       });
   }
 
-  const openSettings = () => setSettingsOpen(true);
+  // Вернуть свою камеру с теми же параметрами, что при входе: после обрыва
+  // (`MediaRecovery`), после пропавшего устройства (`LocalDeviceRecovery`) и
+  // при повторе, если камера на входе была занята (`MediaDeviceErrorNotice`).
+  const restoreOwnCamera = (participant: LocalParticipant) =>
+    isTeacher && clientMediaSettings
+      ? participant.setCameraEnabled(
+          true,
+          {
+            resolution: toVideoResolution(clientMediaSettings.cameraResolution, clientMediaSettings.cameraFps),
+            deviceId: camDeviceId ?? undefined,
+          },
+          { videoEncoding: toVideoEncoding(clientMediaSettings.cameraFps, clientMediaSettings.cameraBitrateKbps) },
+        )
+      : participant.setCameraEnabled(
+          true,
+          {
+            resolution: deviceProfileNow()?.weak
+              ? WEAK_CAMERA_RESOLUTION
+              : isTeacher
+                ? VideoPresets.h720.resolution
+                : STUDENT_CAPTURE_RESOLUTION,
+            deviceId: camDeviceId ?? undefined,
+          },
+          { videoEncoding: isTeacher ? undefined : VideoPresets.h360.encoding },
+        );
+
+  /** Кому «Рисование на доске» разрешает разом: ученики в уроке, без соведущих (как на сервере). */
+  const drawers = participants.filter((p) => p.connected && p.kind === "guest" && !p.cohost);
+
+  const openSettings = (tab: SettingsTab = "sound") => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+  /** Выбор в настройках: на этот урок (возврат камеры, F5) и на следующие. */
+  const chooseDevice = (kind: DeviceKind, id: string | null) => {
+    if (kind === "audioinput") setMicDeviceId(id);
+    else if (kind === "videoinput") setCamDeviceId(id);
+    else setSpkDeviceId(id);
+    const patch = kind === "audioinput" ? { micId: id } : kind === "videoinput" ? { camId: id } : { spkId: id };
+    writeRejoinState(lessonId, patch);
+    writeJoinDefaults({ ...(readJoinDefaults() ?? { mic: joinMicEnabled, cam: joinCamEnabled }), ...patch });
+  };
   const openRecording = () => setDrawer("tools");
 
   // Короткий разрыв канала урока у ученика не убирает его из шапки, сетки и
@@ -1441,7 +1490,7 @@ export function RoomPage() {
             <span className="solo-label">Скопировать ссылку</span>
           </Button>
         ) : null}
-        <Button variant="secondary" className="solo-secondary hidden md:inline-flex" onClick={openSettings}>
+        <Button variant="secondary" className="solo-secondary hidden md:inline-flex" onClick={() => openSettings()}>
           <SlidersHorizontal aria-hidden />
           Проверить устройства
         </Button>
@@ -1566,7 +1615,7 @@ export function RoomPage() {
     isTeacher ? (
       <SelfCameraButton
         variant={variant}
-        onOpenSettings={variant === "pill" ? openSettings : undefined}
+        onOpenSettings={variant === "pill" ? () => openSettings("camera") : undefined}
         maxResolution={
           deviceProfile?.weak
             ? WEAK_CAMERA_RESOLUTION
@@ -1585,7 +1634,7 @@ export function RoomPage() {
     ) : (
       <SelfCameraButton
         variant={variant}
-        onOpenSettings={variant === "pill" ? openSettings : undefined}
+        onOpenSettings={variant === "pill" ? () => openSettings("camera") : undefined}
         maxResolution={deviceProfile?.weak ? WEAK_CAMERA_RESOLUTION : STUDENT_CAPTURE_RESOLUTION}
         encoding={VideoPresets.h360.encoding}
         disabled={!self?.permissions.canPublishVideo}
@@ -1596,7 +1645,7 @@ export function RoomPage() {
   const micButton = (variant: RoomControlVariant) => selfHidden ? null : (
     <SelfMicButton
       variant={variant}
-      onOpenSettings={variant === "pill" ? openSettings : undefined}
+      onOpenSettings={variant === "pill" ? () => openSettings("sound") : undefined}
       disabled={!self?.permissions.canSpeak}
       disabledReason="Микрофон выключил учитель — поднимите руку"
     />
@@ -1625,7 +1674,7 @@ export function RoomPage() {
     ) : null;
 
   const drawerIconButton = (mode: DrawerMode, label: string, Icon: LucideIcon, badge?: ReactNode) => (
-    <SimpleTooltip content={mode === "chat" ? `${label} · C` : label} side="top">
+    <SimpleTooltip content={mode === "chat" && hotkeysOn ? `${label} · C` : label} side="top">
       <button
         type="button"
         data-hotkey={mode === "chat" ? "C" : undefined}
@@ -1669,9 +1718,9 @@ export function RoomPage() {
         </DropdownMenuItem>
       ) : null}
       {media ? (
-        <DropdownMenuItem className={MENU_ITEM} onSelect={openSettings}>
+        <DropdownMenuItem className={MENU_ITEM} onSelect={() => openSettings()}>
           <Settings aria-hidden />
-          Настройки устройств
+          Настройки
         </DropdownMenuItem>
       ) : null}
       {classMenuItems}
@@ -1794,10 +1843,10 @@ export function RoomPage() {
             </Button>
           ) : null}
           {media ? (
-            <SimpleTooltip content="Настройки устройств" side="bottom">
+            <SimpleTooltip content="Настройки" side="bottom">
               <button
                 type="button"
-                onClick={openSettings}
+                onClick={() => openSettings()}
                 aria-label="Настройки"
                 className={cn(
                   "flex size-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground",
@@ -1929,7 +1978,7 @@ export function RoomPage() {
               {isTeacher ? recordingItem : null}
               <DropdownMenuItem
                 className={MENU_ITEM}
-                onSelect={() => setVideoLayout((l) => (l === "grid" ? "speaker" : "grid"))}
+                onSelect={() => setVideoLayout(videoLayout === "grid" ? "speaker" : "grid")}
               >
                 <LayoutGrid aria-hidden />
                 Вид: {videoLayout === "grid" ? "сетка" : "докладчик"}
@@ -2082,11 +2131,31 @@ export function RoomPage() {
       </footer>
       )}
 
-      {media ? <DeviceSettingsModal
+      {media ? (
+        <LessonSettingsDialog
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
+          tab={settingsTab}
+          onTabChange={setSettingsTab}
+          isTeacher={isTeacher}
           schoolNoiseMode={schoolNoiseMode(clientMediaSettings)}
-        /> : null}
+          devices={{ audioinput: micDeviceId, videoinput: camDeviceId, audiooutput: spkDeviceId }}
+          onDeviceChange={chooseDevice}
+          enableCamera={!selfHidden && (isTeacher || self?.permissions.canPublishVideo) ? restoreOwnCamera : null}
+          classControls={
+            isTeacher
+              ? {
+                  entryLocked,
+                  chatLocked,
+                  drawAll: drawers.length > 0 ? drawers.every((p) => p.permissions.canDraw) : null,
+                  toggleEntry: toggleEntryLocked,
+                  toggleChat: toggleChatLocked,
+                  setDrawAll: toggleDrawForAll,
+                }
+              : null
+          }
+        />
+      ) : null}
 
       <AlertDialog open={Boolean(removeTarget)} onOpenChange={(v) => !v && setRemoveTarget(null)}>
         <AlertDialogContent>
@@ -2212,32 +2281,6 @@ export function RoomPage() {
 
   if (!media) return <TooltipProvider>{content}</TooltipProvider>;
 
-  // Вернуть свою камеру с теми же параметрами, что при входе: после обрыва
-  // (`MediaRecovery`), после пропавшего устройства (`LocalDeviceRecovery`) и
-  // при повторе, если камера на входе была занята (`MediaDeviceErrorNotice`).
-  const restoreOwnCamera = (participant: LocalParticipant) =>
-    isTeacher && clientMediaSettings
-      ? participant.setCameraEnabled(
-          true,
-          {
-            resolution: toVideoResolution(clientMediaSettings.cameraResolution, clientMediaSettings.cameraFps),
-            deviceId: camDeviceId ?? undefined,
-          },
-          { videoEncoding: toVideoEncoding(clientMediaSettings.cameraFps, clientMediaSettings.cameraBitrateKbps) },
-        )
-      : participant.setCameraEnabled(
-          true,
-          {
-            resolution: deviceProfileNow()?.weak
-              ? WEAK_CAMERA_RESOLUTION
-              : isTeacher
-                ? VideoPresets.h720.resolution
-                : STUDENT_CAPTURE_RESOLUTION,
-            deviceId: camDeviceId ?? undefined,
-          },
-          { videoEncoding: isTeacher ? undefined : VideoPresets.h360.encoding },
-        );
-
   return (
     <TooltipProvider>
       <LiveKitRoom
@@ -2300,7 +2343,7 @@ export function RoomPage() {
           />
         ) : null}
         <RoomHotkeys />
-        <ApplyAudioOutput deviceId={spkDeviceId} />
+        <ApplyDeviceChoice micId={micDeviceId} camId={camDeviceId} speakerId={spkDeviceId} />
         <ApplyParticipantVolumes />
         <AudioLagGuard />
         <MicSync enabled={self?.permissions.canSpeak ?? false} />
@@ -2576,8 +2619,9 @@ function StageContent({
   const phoneLandscape = useIsPhoneLandscape();
   const viewportH = useViewportHeight();
   const camsCollapsed = useSecondCameraStore((s) => s.collapsed);
+  const selfView = useLessonPrefs((s) => s.selfView);
   const hasWork = Boolean((view === "activity" && activityId) || screenSharing || (view === "board" && lessonId));
-  const cams = phoneLandscape && hasWork ? floatingCams(viewportH, Math.min(2, tileCount), camsCollapsed) : undefined;
+  const cams = phoneLandscape && hasWork ? floatingCams(viewportH, Math.min(2, selfView ? tileCount : Math.max(1, tileCount - 1)), camsCollapsed) : undefined;
 
   const main =
     view === "activity" && activityId ? (
@@ -2670,15 +2714,23 @@ function StageContent({
 }
 
 /**
- * Применяет выбранное на экране проверки устройство вывода звука к комнате
- * LiveKit (Э11). `setSinkId` под капотом — тихо игнорируется браузерами без
- * поддержки; сбой выбора не должен ронять урок (§1.2 ТЗ).
+ * Выбранные устройства — комнате LiveKit. Динамики: `setSinkId` под капотом,
+ * браузеры без поддержки его тихо игнорируют; сбой выбора не должен ронять
+ * урок (§1.2 ТЗ). Микрофон и камера — дефолтом комнаты: кто вошёл с
+ * выключенными, включает их кнопкой, а она устройство не передаёт — и
+ * открывалось системное вместо выбранного.
  */
-function ApplyAudioOutput({ deviceId }: { deviceId: string | null }) {
+function ApplyDeviceChoice({ micId, camId, speakerId }: { micId: string | null; camId: string | null; speakerId: string | null }) {
   const room = useRoomContext();
   useEffect(() => {
-    if (!deviceId) return;
-    void room.switchActiveDevice("audiooutput", deviceId).catch(() => undefined);
-  }, [room, deviceId]);
+    setSignalOutput(speakerId);
+    if (speakerId) void room.switchActiveDevice("audiooutput", speakerId).catch(() => undefined);
+  }, [room, speakerId]);
+  useEffect(() => {
+    room.options.audioCaptureDefaults = { ...room.options.audioCaptureDefaults, deviceId: micId ?? { ideal: "default" } };
+  }, [room, micId]);
+  useEffect(() => {
+    room.options.videoCaptureDefaults = { ...room.options.videoCaptureDefaults, deviceId: camId ?? { ideal: "default" } };
+  }, [room, camId]);
   return null;
 }

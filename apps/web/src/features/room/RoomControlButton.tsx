@@ -7,6 +7,8 @@ import { SimpleTooltip } from "@/shared/ui/tooltip";
 import { Loader } from "@/shared/ui/loader";
 import { notify } from "@/shared/ui/notify";
 
+import { useLessonPrefs } from "./lesson-prefs.js";
+
 export type RoomControlVariant = "circle" | "bare" | "pill" | "tile" | "rail" | "menu";
 
 /** Кнопки урока «парят» над затемнённым фоном — белые, с мягкой тенью вместо полос шапки и подвала. */
@@ -76,7 +78,8 @@ export function RoomControlButton({
     : "border-border bg-card text-foreground";
   const hover = highlighted ? "hover:bg-black/[.04]" : "hover:bg-surface-2";
   const iconNode = loading ? <Loader /> : <Icon aria-hidden />;
-  const tooltip = hotkey ? `${label} · ${hotkey}` : label;
+  const hotkeysOn = useLessonPrefs((s) => s.hotkeys);
+  const tooltip = hotkey && hotkeysOn ? `${label} · ${hotkey}` : label;
   // Недоступна, но с причиной («Микрофон выключил учитель — поднимите руку»):
   // не блокируем, а по нажатию объясняем. У настоящей disabled-кнопки
   // подсказка не всплывает ни на телефоне, ни на десктопе (нет событий

@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 
+import { useLessonPrefs } from "./lesson-prefs.js";
+
 /** Клавиша → `data-hotkey` кнопки панели урока. */
 const KEYS: Record<string, string> = { KeyM: "M", KeyV: "V", KeyH: "H", KeyC: "C" };
 
@@ -14,6 +16,7 @@ const TEXT_ENTRY =
  * клике. Не срабатывают:
  *  - при наборе текста (поля чата, ответов, формул) и в открытых меню;
  *  - с модификаторами (Ctrl/⌘/Alt — это браузерные сочетания) и при автоповторе;
+ *  - если человек выключил их в «Настройках урока» или открыто окно поверх урока;
  *  - пока на экране доска: у Excalidraw свои клавиши (V — выделение, H — рука).
  * «Рация» на пробеле сознательно не сделана: пробел прокручивает учебник и
  * нажимает кнопки в фокусе — конфликт с обычной работой ученика.
@@ -25,7 +28,8 @@ export function RoomHotkeys() {
       const hotkey = KEYS[event.code];
       if (!hotkey) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(TEXT_ENTRY)) return;
+      if (!useLessonPrefs.getState().hotkeys) return;
+      if (target?.closest(TEXT_ENTRY) || document.querySelector('[role="dialog"][data-state="open"]')) return;
       if (document.querySelector(".excalidraw")) return;
       const button = [...document.querySelectorAll<HTMLElement>(`[data-hotkey="${hotkey}"]`)].find(
         (el) => el.getClientRects().length > 0,

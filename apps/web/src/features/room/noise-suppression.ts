@@ -15,6 +15,7 @@ import type { ClientMediaSettings, NoiseSuppressionMode } from "@school/shared";
 import { track } from "../../shared/telemetry.js";
 import { cpuLoadLevel, currentPressure, subscribeCpuLoadLevel } from "./cpu-load-engine.js";
 import { deviceProfileNow, type DeviceProfile } from "./device-profile.js";
+import { setLessonPrefs, useLessonPrefs } from "./lesson-prefs.js";
 import workletUrl from "./rnnoise-worklet.ts?worker&url";
 import RnnoiseWorker from "./rnnoise-worker.ts?worker";
 import { loadRnnoise, rnnoiseWorkerUrl } from "./rnnoise-loader.js";
@@ -36,7 +37,7 @@ import { loadRnnoise, rnnoiseWorkerUrl } from "./rnnoise-loader.js";
  * докачивается на стабильной связи (`rnnoise-loader.ts`) и включается, когда готов.
  * Школа задаёт режим по умолчанию (`noiseSuppressionMode`), участник может
  * выбрать свой в настройках урока; «Сильное» на слабом устройстве недоступно.
- * Выбор участника живёт до закрытия страницы (без localStorage, CLAUDE.md).
+ * Выбор участника помнит это устройство (`lesson-prefs.ts`).
  *
  * Если с RNNoise устройство начало захлёбываться — молча переходим на
  * встроенное до конца урока, в журнал — `noise_suppression`. Признаки:
@@ -103,7 +104,7 @@ export function schoolNoiseMode(settings: ClientMediaSettings | null): NoiseSupp
   return settings.noiseSuppressionMode ?? (settings.noiseSuppressionEnabled === false ? "off" : "auto");
 }
 
-let userMode: NoiseSuppressionMode | null = null;
+let userMode: NoiseSuppressionMode | null = useLessonPrefs.getState().noise;
 /** Почему RNNoise отключён до конца урока (`null` — не отключён). */
 let strongBlocked: string | null = null;
 const listeners = new Set<() => void>();
@@ -122,6 +123,7 @@ function subscribe(listener: () => void): () => void {
 export function setUserNoiseMode(mode: NoiseSuppressionMode) {
   if (userMode === mode) return;
   userMode = mode;
+  setLessonPrefs({ noise: mode });
   notify();
 }
 
@@ -355,11 +357,14 @@ async function setBrowserNoiseSuppression(mic: LocalAudioTrack, on: boolean) {
   const media = mic.mediaStreamTrack;
   const before = media.getSettings();
   if (before.noiseSuppression === undefined || before.noiseSuppression === on) return;
-  await mic.applyConstraints({ ...media.getConstraints(), noiseSuppression: on }).catch(() => undefined);
+  // Без `deviceId`: у выключенного микрофона, который только что сменили, дорожка
+  // ещё прежняя, и её номер затирал бы новый выбор — включался старый микрофон.
+  const { deviceId: _device, ...rest } = media.getConstraints();
+  await mic.applyConstraints({ ...rest, noiseSuppression: on }).catch(() => undefined);
   if (mic.mediaStreamTrack.getSettings().noiseSuppression === on) return;
   await mic
     .restartTrack({
-      deviceId: before.deviceId,
+      deviceId: mic.constraints.deviceId ?? before.deviceId,
       noiseSuppression: on,
       echoCancellation: before.echoCancellation,
       autoGainControl: before.autoGainControl,

@@ -1,4 +1,4 @@
-import { Suspense, type ComponentProps } from "react";
+import { Suspense, useRef, type ComponentProps } from "react";
 
 import { warmChunk } from "@/shared/chunk-warmup";
 import { lazyNamed } from "@/shared/lazy-retry";
@@ -25,6 +25,7 @@ import { MediaLoader } from "@/shared/ui/media-loader";
 const BOARD = "src/features/canvas/Board.tsx";
 const LIBRARY_DIALOG = "src/features/materials/MaterialLibraryDialog.tsx";
 const ACTIVITY_STAGE = "src/features/room/ActivityStage.tsx";
+const SETTINGS_DIALOG = "src/features/room/LessonSettingsDialog.tsx";
 
 async function loadBoard() {
   await warmChunk(BOARD);
@@ -39,16 +40,22 @@ async function loadActivityStage() {
   return import("./ActivityStage.js");
 }
 
+async function loadSettingsDialog() {
+  await warmChunk(SETTINGS_DIALOG);
+  return import("./LessonSettingsDialog.js");
+}
+
 const LazyBoard = lazyNamed(loadBoard, "Board");
 const LazyLibraryDialog = lazyNamed(loadLibraryDialog, "MaterialLibraryDialog");
 const LazyActivityStage = lazyNamed(loadActivityStage, "ActivityStage");
+const LazySettingsDialog = lazyNamed(loadSettingsDialog, "LessonSettingsDialog");
 
 /**
  * Докачивает куски урока заранее. Только `fetch`, без `import()`: оборванный
  * здесь `import()` сломал бы кусок до перезагрузки страницы.
  */
 export function prefetchLessonStage(): void {
-  for (const module of [BOARD, ACTIVITY_STAGE, LIBRARY_DIALOG]) void warmChunk(module);
+  for (const module of [SETTINGS_DIALOG, BOARD, ACTIVITY_STAGE, LIBRARY_DIALOG]) void warmChunk(module);
 }
 
 function StageFallback({ label }: { label: string }) {
@@ -80,6 +87,20 @@ export function MaterialLibraryDialog(props: LibraryDialogProps) {
     <ErrorBoundary>
       <Suspense fallback={null}>
         <LazyLibraryDialog {...props} />
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
+/** «Настройки урока»: грузятся при первом открытии, дальше живут рядом — закрытие с анимацией. */
+export function LessonSettingsDialog(props: ComponentProps<typeof import("./LessonSettingsDialog.js").LessonSettingsDialog>) {
+  const opened = useRef(false);
+  if (props.open) opened.current = true;
+  if (!opened.current) return null;
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={null}>
+        <LazySettingsDialog {...props} />
       </Suspense>
     </ErrorBoundary>
   );

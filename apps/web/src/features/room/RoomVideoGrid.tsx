@@ -29,6 +29,7 @@ import { markRoleOf, participantColorKey } from "@/shared/ui/role-mark";
 import { ParticipantPlaceholder } from "./ParticipantPlaceholder.js";
 import { Loader } from "@/shared/ui/loader";
 import { participantsCount } from "./format.js";
+import { useLessonPrefs } from "./lesson-prefs.js";
 import { useSelfCameraUiStore } from "./self-camera-ui-store.js";
 import { TILE_LOADER_MAX_MS, useTileMediaStore } from "./tile-media-store.js";
 import { isStreamPaused, useStreamStateUpdates } from "./use-stream-state.js";
@@ -162,7 +163,12 @@ export function RoomVideoGrid({
   const selfFrameReady = useSelfCameraUiStore((s) => s.frameReady);
   const setSelfFrameReady = useSelfCameraUiStore((s) => s.setFrameReady);
 
-  const connectedTiles = participants.filter((p) => p.connected);
+  const mirror = useLessonPrefs((s) => s.mirror);
+  const selfView = useLessonPrefs((s) => s.selfView);
+  const everyone = participants.filter((p) => p.connected);
+  // Свою плитку спрятали в настройках — но не последнюю: пустой урок выглядит поломкой.
+  const others = selfView ? everyone : everyone.filter((p) => p.userId !== selfId);
+  const connectedTiles = others.length > 0 ? others : everyone;
   const allTiles = ordered
     ? connectedTiles
     : connectedTiles.sort((a, b) => {
@@ -327,7 +333,7 @@ export function RoomVideoGrid({
             }
             className={cn(
               "absolute inset-0 size-full transition-opacity duration-200 motion-reduce:transition-none",
-              isSelf && "-scale-x-100",
+              isSelf && mirror && "-scale-x-100",
               !videoVisible && "opacity-0",
             )}
           />
