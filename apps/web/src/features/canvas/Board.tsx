@@ -1756,7 +1756,7 @@ export function Board({
     <div className="flex h-full min-h-0 flex-col">
       <div
         ref={boardContainerRef}
-        className={cn("canvas-board relative min-h-0 flex-1", ydoc && slidePages.length > 0 && "has-slide-rail")}
+        className={cn("canvas-board theme-light relative min-h-0 flex-1", ydoc && slidePages.length > 0 && "has-slide-rail")}
         style={{ position: "relative" }}
         onDragOverCapture={handleDragOverCapture}
         onDropCapture={handleDropCapture}

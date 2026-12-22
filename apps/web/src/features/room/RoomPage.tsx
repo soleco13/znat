@@ -291,9 +291,9 @@ const STATUS_LABEL: Record<SocketStatusLike, string> = {
 };
 
 const STATUS_TONE: Record<SocketStatusLike, string> = {
-  connecting: "bg-warn-light text-[#b45309]",
+  connecting: "bg-warn-light text-warn-ink",
   connected: "bg-success-light text-success",
-  reconnecting: "bg-warn-light text-[#b45309]",
+  reconnecting: "bg-warn-light text-warn-ink",
   closed: "bg-danger-light text-danger",
 };
 
@@ -311,7 +311,7 @@ const MENU_ITEM = "h-9 gap-2.5 rounded-md px-2.5 text-sm [&>svg]:text-muted-fore
 const MENU_LABEL = "px-2.5 pb-1 pt-2 text-xs font-semibold text-text-3";
 /** Кнопки-иконки слева внизу: без подложки, иконка 24px — по высоте с пилюлями (48px) в центре. */
 const ICON_BTN =
-  "relative flex size-12 items-center justify-center rounded-full text-text-2 transition-colors hover:bg-black/[.05] hover:text-foreground [&_svg]:size-6";
+  "relative flex size-12 items-center justify-center rounded-full text-text-2 transition-colors hover:bg-[rgb(var(--c-overlay)/.05)] hover:text-foreground [&_svg]:size-6";
 /** Белая «парящая» подложка над фоном урока: название урока, кнопки шапки. */
 const FLOATING = cn("bg-card", FLOATING_SHADOW);
 
@@ -1721,7 +1721,7 @@ export function RoomPage() {
         onClick={() => toggleDrawer(mode)}
         aria-pressed={drawer === mode}
         aria-label={label}
-        className={cn(ICON_BTN, drawer === mode && "bg-black/[.06] text-foreground")}
+        className={cn(ICON_BTN, drawer === mode && "bg-[rgb(var(--c-overlay)/.06)] text-foreground")}
       >
         <Icon aria-hidden />
         {badge}
@@ -2223,7 +2223,7 @@ export function RoomPage() {
       </AlertDialog>
 
       {mediaTakenOver ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-6">
           <div
             role="alertdialog"
             aria-live="assertive"

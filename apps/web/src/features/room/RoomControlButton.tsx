@@ -76,7 +76,7 @@ export function RoomControlButton({
   const surface = highlighted
     ? "border-primary-muted bg-primary-light text-primary"
     : "border-border bg-card text-foreground";
-  const hover = highlighted ? "hover:bg-black/[.04]" : "hover:bg-surface-2";
+  const hover = highlighted ? "hover:bg-[rgb(var(--c-overlay)/.04)]" : "hover:bg-surface-2";
   const iconNode = loading ? <Loader /> : <Icon aria-hidden />;
   const hotkeysOn = useLessonPrefs((s) => s.hotkeys);
   const tooltip = hotkey && hotkeysOn ? `${label} · ${hotkey}` : label;

@@ -124,7 +124,7 @@ function Toggle({ on, onChange, children }: { on: boolean; onChange: (v: boolean
       onClick={() => onChange(!on)}
       className="inline-flex h-9 items-center gap-2.5 self-start rounded-full pl-1 pr-3 text-[13.5px] font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className={cn("relative h-6 w-10 rounded-full transition-colors duration-200", on ? "bg-primary" : "bg-[#d0d5dd]")}>
+      <span className={cn("relative h-6 w-10 rounded-full transition-colors duration-200", on ? "bg-primary" : "bg-off")}>
         <span className={cn("absolute top-1 size-4 rounded-full bg-white shadow-sm transition-[left] duration-200", on ? "left-5" : "left-1")} />
       </span>
       {children}

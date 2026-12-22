@@ -89,9 +89,9 @@ const PILL_BASE =
   "inline-flex shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-full font-semibold transition-[background-color,color,opacity,transform] duration-200 ease-ds focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 aria-busy:cursor-progress aria-busy:opacity-100";
 
 const PILL_VARIANT: Record<PillVariant, string> = {
-  dark: "bg-foreground text-white enabled:hover:bg-[#1d2939]",
+  dark: "bg-ink text-white enabled:hover:bg-ink-hover",
   blue: "bg-primary text-white enabled:hover:bg-primary-hover",
-  white: "bg-white text-foreground enabled:hover:bg-white/90",
+  white: "bg-card text-foreground enabled:hover:bg-card/90",
   soft: "bg-secondary text-foreground enabled:hover:bg-surface-3",
   ghost: "text-muted-foreground enabled:hover:bg-secondary enabled:hover:text-foreground",
   danger: "text-destructive enabled:hover:bg-destructive/10",
@@ -190,7 +190,7 @@ export function Chip({
         pressed
           ? tone === "soft"
             ? "bg-primary text-white"
-            : "bg-foreground text-white"
+            : "bg-ink text-white"
           : tone === "soft"
             ? "bg-secondary text-foreground hover:bg-accent"
             : "bg-card text-foreground hover:bg-accent",
@@ -227,7 +227,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cn(
             "inline-flex h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold transition-[background-color,color] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            value === o.value ? "bg-foreground text-white" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+            value === o.value ? "bg-ink text-white" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
           )}
         >
           {o.label}
@@ -264,7 +264,7 @@ export function MDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(o) => (o || dismissable) && onOpenChange(o)}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="pf-ease fixed inset-0 z-50 bg-foreground/50 backdrop-blur-[5px]" style={anim("pf-fade", 0.3)} />
+        <DialogPrimitive.Overlay className="pf-ease fixed inset-0 z-50 bg-scrim/50 backdrop-blur-[5px]" style={anim("pf-fade", 0.3)} />
         <DialogPrimitive.Content aria-describedby={undefined} className="pf-root fixed inset-0 z-50 overflow-y-auto focus:outline-none">
           <div
             className="flex min-h-full items-center justify-center p-3 sm:p-6"

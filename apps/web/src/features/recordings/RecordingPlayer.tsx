@@ -289,7 +289,7 @@ export function RecordingPlayer({
           aria-label={playLabel}
           className="absolute inset-0 flex items-center justify-center bg-[#0b1220]/40 transition-colors duration-150 hover:bg-[#0b1220]/30 focus-visible:outline-none"
         >
-          <span className="flex size-[76px] items-center justify-center rounded-full bg-white text-foreground shadow-md">
+          <span className="flex size-[76px] items-center justify-center rounded-full bg-white text-[#101828] shadow-md">
             <Play className="ml-1 size-[30px] fill-current" aria-hidden />
           </span>
         </button>

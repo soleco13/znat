@@ -23,7 +23,7 @@ const buttonVariants = cva(
         success: "bg-success text-success-foreground shadow-xs hover:bg-success/90",
         link: "text-primary underline-offset-4 hover:underline",
         // Чернильная — второстепенное главное действие рядом с синим «Войти» (макет ЛК).
-        ink: "bg-foreground text-background shadow-xs hover:bg-[#1d2939]",
+        ink: "bg-ink text-white shadow-xs hover:bg-ink-hover",
       },
       size: {
         default: "h-10 px-4 py-2 text-[15px]",

@@ -161,7 +161,7 @@ export function PanelNotice({ notice, onUndo, className }: { notice: PanelNotice
       key={notice.id}
       role="status"
       className={cn(
-        "sp-rise flex min-h-12 shrink-0 items-center gap-2.5 rounded-2xl bg-foreground py-1.5 pl-4 pr-1.5 text-white",
+        "sp-rise flex min-h-12 shrink-0 items-center gap-2.5 rounded-2xl bg-ink py-1.5 pl-4 pr-1.5 text-white",
         className,
       )}
     >

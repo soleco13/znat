@@ -132,7 +132,7 @@ export function MethodistCreatePage() {
                     className="group flex items-center gap-3 rounded-[22px] bg-secondary p-2.5 pr-4 transition-[background-color,transform] duration-200 hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] sm:gap-4 sm:p-3 sm:pr-5"
                   >
                     <span
-                      className="flex size-11 shrink-0 items-center justify-center rounded-full font-display text-[16px] font-extrabold tracking-[-0.03em] text-white sm:size-12"
+                      className="dark:saturate-[.75] dark:brightness-90 flex size-11 shrink-0 items-center justify-center rounded-full font-display text-[16px] font-extrabold tracking-[-0.03em] text-white sm:size-12"
                       style={{ backgroundColor: subjectColor(m.subject) }}
                       aria-hidden
                     >

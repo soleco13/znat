@@ -43,7 +43,7 @@ function Head({ first, second, children }: { first: string; second: string; chil
         <BrandMark className="size-56 text-white/[0.07]" />
       </span>
       <p className="flex items-center gap-2.5 pr-14 text-sm font-semibold text-white/70">
-        <span className="pf-ease flex size-8 shrink-0 items-center justify-center rounded-full bg-white" style={anim("pf-dot", 0.5, 0.4)}>
+        <span className="pf-ease flex size-8 shrink-0 items-center justify-center rounded-full bg-card" style={anim("pf-dot", 0.5, 0.4)}>
           <BrandMark className="size-5 shrink-0 text-primary" />
         </span>
         Александр, основатель Матиса
@@ -217,7 +217,7 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
   return (
     <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="pf-ease fixed inset-0 z-50 bg-foreground/50 backdrop-blur-[5px]" style={anim("pf-fade", 0.4)} />
+        <DialogPrimitive.Overlay className="pf-ease fixed inset-0 z-50 bg-scrim/50 backdrop-blur-[5px]" style={anim("pf-fade", 0.4)} />
         <DialogPrimitive.Content
           ref={contentRef}
           aria-describedby={undefined}
@@ -277,12 +277,12 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
 
                   {/* Отрывной купон: линия отреза с полукруглыми вырезами по краям */}
                   <div className="relative mt-6" aria-hidden>
-                    <span className="absolute -left-3 top-1/2 size-6 -translate-y-1/2 rounded-full bg-foreground/50" />
-                    <span className="absolute -right-3 top-1/2 size-6 -translate-y-1/2 rounded-full bg-foreground/50" />
-                    <div className="mx-6 border-t-2 border-dashed border-[#e7eaef]" />
+                    <span className="absolute -left-3 top-1/2 size-6 -translate-y-1/2 rounded-full bg-scrim/50" />
+                    <span className="absolute -right-3 top-1/2 size-6 -translate-y-1/2 rounded-full bg-scrim/50" />
+                    <div className="mx-6 border-t-2 border-dashed border-border" />
                   </div>
                   <div className="pf-ease flex flex-wrap items-center gap-3 px-5 py-5 sm:flex-nowrap sm:gap-4 sm:px-10 sm:py-6" style={anim("pf-rise", 0.7, 0.9)}>
-                    <span className={cn(dot, "pf-ease size-12 bg-foreground text-white")} style={anim("pf-twist", 0.7, 1)}>
+                    <span className={cn(dot, "pf-ease size-12 bg-ink text-white")} style={anim("pf-twist", 0.7, 1)}>
                       <Gift className="size-5" aria-hidden />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
@@ -343,7 +343,7 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
                         type="button"
                         onClick={() => void finish(step)}
                         disabled={!canSend || sending}
-                        className="pf-ease flex h-12 items-center justify-center gap-2.5 rounded-full bg-foreground px-7 text-[15px] font-semibold text-white transition-colors hover:bg-[#1d2939] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:bg-foreground/25"
+                        className="pf-ease flex h-12 items-center justify-center gap-2.5 rounded-full bg-ink px-7 text-[15px] font-semibold text-white transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:bg-scrim/25"
                         style={anim("pf-slide-xr", 0.7, 0.5)}
                       >
                         {sending ? "Отправляем…" : "Отправить"}
@@ -359,7 +359,7 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
                   <span aria-hidden className="pf-ease pointer-events-none absolute -bottom-20 -left-12" style={anim("pf-zoom", 1.6)}>
                     <BrandMark className="size-64 text-white/[0.07]" />
                   </span>
-                  <span className="pf-ease flex size-20 items-center justify-center rounded-full bg-white text-primary" style={anim("pf-dot", 0.6, 0.3)}>
+                  <span className="pf-ease flex size-20 items-center justify-center rounded-full bg-card text-primary" style={anim("pf-dot", 0.6, 0.3)}>
                     <Check className="size-9" strokeWidth={2.75} aria-hidden />
                   </span>
                   <DialogPrimitive.Title className={cn(display, "relative mt-7 text-[30px] leading-[1] sm:text-[40px]")}>
@@ -377,7 +377,7 @@ export function FeedbackPromptDialog({ prompt, open, onAnswer, onClose, initialS
                   <button
                     type="button"
                     onClick={onClose}
-                    className="pf-ease relative mt-8 flex h-12 items-center gap-2.5 rounded-full bg-white px-7 text-[15px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
+                    className="pf-ease relative mt-8 flex h-12 items-center gap-2.5 rounded-full bg-card px-7 text-[15px] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
                     style={anim("pf-rise", 0.7, 0.85)}
                   >
                     {sent === "leaving" ? "Закрыть" : "Вернуться в Матис"}

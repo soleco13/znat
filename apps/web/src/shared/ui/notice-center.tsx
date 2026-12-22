@@ -128,7 +128,7 @@ function NoticeCard({ notice, live = false }: { notice: Notice; live?: boolean }
                 "h-10 flex-1 whitespace-nowrap rounded-full px-[18px] text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 sm:flex-none",
                 a.primary
                   ? "bg-primary text-primary-foreground hover:bg-primary-hover"
-                  : "bg-secondary text-foreground hover:bg-[#e4e8ee]",
+                  : "bg-secondary text-foreground hover:bg-soft-hover",
               )}
             >
               {a.label}
@@ -142,7 +142,7 @@ function NoticeCard({ notice, live = false }: { notice: Notice; live?: boolean }
 
 const LOOK: Record<NonNullable<Notice["badge"]>["look"], string> = {
   white: "bg-card hover:bg-surface-2",
-  dark: "bg-foreground text-white hover:bg-[#1d2939]",
+  dark: "bg-ink text-white hover:bg-ink-hover",
   blue: "bg-primary text-primary-foreground hover:bg-primary-hover",
 };
 

@@ -14,7 +14,7 @@ const badgeVariants = cva(
         green: "bg-success-light text-success",
         success: "bg-success-light text-success",
         yellow: "bg-warn-light text-warn",
-        warning: "bg-warn-light text-[#b45309]",
+        warning: "bg-warn-light text-warn-ink",
         red: "bg-danger-light text-danger",
         destructive: "bg-danger-light text-danger",
         gray: "bg-surface-3 text-muted-foreground",

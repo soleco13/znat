@@ -352,13 +352,13 @@ function PublishedDialog({ open, onOpenChange, title }: { open: boolean; onOpenC
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="pf-ease fixed inset-0 z-50 bg-foreground/50 backdrop-blur-[5px]" style={anim("pf-fade", 0.3)} />
+        <DialogPrimitive.Overlay className="pf-ease fixed inset-0 z-50 bg-scrim/50 backdrop-blur-[5px]" style={anim("pf-fade", 0.3)} />
         <DialogPrimitive.Content aria-describedby={undefined} className="pf-root fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-3 focus:outline-none sm:p-6">
           <div className="pf-ease-in-out relative flex w-full max-w-[560px] flex-col items-center overflow-hidden rounded-[32px] bg-primary px-6 pb-9 pt-12 text-center text-white" style={anim("pf-bloom", 1)}>
             <span aria-hidden className="pf-ease pointer-events-none absolute -bottom-20 -left-12" style={anim("pf-zoom", 1.6)}>
               <BrandMark className="size-64 text-white/[0.08]" />
             </span>
-            <span className="pf-ease flex size-20 items-center justify-center rounded-full bg-white text-primary" style={anim("pf-dot", 0.6, 0.3)}>
+            <span className="pf-ease flex size-20 items-center justify-center rounded-full bg-card text-primary" style={anim("pf-dot", 0.6, 0.3)}>
               <Check className="size-9" strokeWidth={2.75} aria-hidden />
             </span>
             <DialogPrimitive.Title className={cn(display, "relative mt-7 text-[34px] leading-[1] sm:text-[40px]")}>

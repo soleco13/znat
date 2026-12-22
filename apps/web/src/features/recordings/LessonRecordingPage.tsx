@@ -189,7 +189,7 @@ export function LessonRecordingPage() {
                 <span
                   className={cn(
                     "inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-pill px-3 text-[13px] font-semibold",
-                    soon ? "bg-warn-light text-[#b45309]" : "bg-surface-3 text-text-2",
+                    soon ? "bg-warn-light text-warn-ink" : "bg-surface-3 text-text-2",
                   )}
                 >
                   {soon ? <Clock className="size-3.5" aria-hidden /> : null}
@@ -222,7 +222,7 @@ export function LessonRecordingPage() {
                   const ready = o.status === "ready";
                   const row = (
                     <>
-                      <span className="relative flex aspect-video w-24 shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-foreground text-white">
+                      <span className="relative flex aspect-video w-24 shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-ink text-white">
                         {ready ? <PosterImage src={o.posterUrl} /> : null}
                         <Play className={cn("relative size-3.5 fill-current drop-shadow", !ready && "opacity-40")} aria-hidden />
                         {ready && o.durationSec != null ? (

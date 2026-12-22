@@ -132,7 +132,7 @@ function PageBreakView({ deleteNode }: NodeViewProps) {
             onClick={deleteNode}
             aria-label="Убрать разделение на слайды"
             title="Убрать разделение"
-            className="flex size-6 items-center justify-center rounded-full text-primary/70 transition-colors hover:bg-white hover:text-destructive"
+            className="flex size-6 items-center justify-center rounded-full text-primary/70 transition-colors hover:bg-card hover:text-destructive"
           >
             <X className="size-3.5" aria-hidden />
           </button>
@@ -270,7 +270,7 @@ function FileMediaView({
         </div>
 
         {block.assetId ? (
-          <div className="tb overflow-hidden rounded-[16px] bg-card p-2 sm:p-3">
+          <div className="tb theme-light overflow-hidden rounded-[16px] bg-card p-2 sm:p-3">
             <TextbookContentBlock block={block} />
           </div>
         ) : (

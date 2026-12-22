@@ -47,7 +47,7 @@ export function RecordingThumb({
   return (
     <div
       className={cn(
-        "relative flex aspect-video items-center justify-center overflow-hidden bg-foreground text-white",
+        "relative flex aspect-video items-center justify-center overflow-hidden bg-ink text-white",
         status === "failed" && "bg-[#1f1417]",
         (status === "processing" || status === "starting") && "bg-[#1c1a12]",
         className,
@@ -95,7 +95,7 @@ export function RecordingCard({ rec, detailed = false }: { rec: LessonRecordingI
           <div className="flex items-center justify-between text-xs tabular-nums text-muted-foreground">
             <span>{formatBytes(rec.sizeBytes)}</span>
             {left != null ? (
-              <span className={cn(soon && "font-semibold text-[#b45309]")}>
+              <span className={cn(soon && "font-semibold text-warn-ink")}>
                 {soon ? `удалится через ${left} дн.` : `хранится ещё ${left} дн.`}
               </span>
             ) : null}

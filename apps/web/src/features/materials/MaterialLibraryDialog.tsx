@@ -144,7 +144,7 @@ export function MaterialLibraryDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(o) => !launching && onOpenChange(o)}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/50 backdrop-blur-[4px] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/50 backdrop-blur-[4px] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
@@ -214,11 +214,11 @@ export function MaterialLibraryDialog({
                 <div className="flex items-center gap-2 overflow-x-auto px-4 pt-5 [scrollbar-width:none] sm:flex-wrap sm:px-9">
                   {subjects.length > 1 ? (
                     <>
-                      <button type="button" aria-pressed={!subject} onClick={() => { setSubject(""); setGrade(null); }} className={cn(chip, !subject ? "bg-foreground text-white" : "bg-secondary text-foreground hover:bg-accent")}>
+                      <button type="button" aria-pressed={!subject} onClick={() => { setSubject(""); setGrade(null); }} className={cn(chip, !subject ? "bg-ink text-white" : "bg-secondary text-foreground hover:bg-accent")}>
                         Все предметы
                       </button>
                       {subjects.map((s) => (
-                        <button key={s} type="button" aria-pressed={subject === s} onClick={() => { setSubject(s); setGrade(null); }} className={cn(chip, subject === s ? "bg-foreground text-white" : "bg-secondary text-foreground hover:bg-accent")}>
+                        <button key={s} type="button" aria-pressed={subject === s} onClick={() => { setSubject(s); setGrade(null); }} className={cn(chip, subject === s ? "bg-ink text-white" : "bg-secondary text-foreground hover:bg-accent")}>
                           {s}
                         </button>
                       ))}
@@ -228,7 +228,7 @@ export function MaterialLibraryDialog({
                     <>
                       <span className="mx-1.5 h-6 w-px shrink-0 bg-surface-3" aria-hidden />
                       {grades.map((g) => (
-                        <button key={g} type="button" aria-pressed={grade === g} aria-label={`${g} класс`} onClick={() => setGrade(grade === g ? null : g)} className={cn(chip, "min-w-10 px-2.5 tabular-nums", grade === g ? "bg-foreground text-white" : "bg-secondary text-foreground hover:bg-accent")}>
+                        <button key={g} type="button" aria-pressed={grade === g} aria-label={`${g} класс`} onClick={() => setGrade(grade === g ? null : g)} className={cn(chip, "min-w-10 px-2.5 tabular-nums", grade === g ? "bg-ink text-white" : "bg-secondary text-foreground hover:bg-accent")}>
                           {g}
                         </button>
                       ))}
@@ -302,7 +302,7 @@ export function MaterialLibraryDialog({
                     </select>
                   </label>
                   <button type="button" role="switch" aria-checked={reveal} onClick={() => setReveal((v) => !v)} className="inline-flex items-center gap-2.5 text-[14px] font-semibold text-text-2">
-                    <span className={cn("relative h-6 w-10 rounded-full transition-colors", reveal ? "bg-primary" : "bg-[#d0d5dd]")}>
+                    <span className={cn("relative h-6 w-10 rounded-full transition-colors", reveal ? "bg-primary" : "bg-off")}>
                       <span className={cn("absolute top-1 size-4 rounded-full bg-white transition-[left]", reveal ? "left-5" : "left-1")} />
                     </span>
                     Баллы сразу после сдачи
@@ -313,7 +313,7 @@ export function MaterialLibraryDialog({
                   onClick={() => void launch()}
                   disabled={!picked || launching}
                   aria-busy={launching || undefined}
-                  className="inline-flex h-[50px] w-full items-center justify-center gap-2.5 rounded-full bg-foreground px-6 text-[15px] font-bold text-white transition-[background-color,opacity,transform] enabled:hover:bg-[#1d2939] enabled:active:scale-[0.97] disabled:opacity-30 aria-busy:opacity-100 sm:ml-auto sm:w-auto"
+                  className="inline-flex h-[50px] w-full items-center justify-center gap-2.5 rounded-full bg-ink px-6 text-[15px] font-bold text-white transition-[background-color,opacity,transform] enabled:hover:bg-ink-hover enabled:active:scale-[0.97] disabled:opacity-30 aria-busy:opacity-100 sm:ml-auto sm:w-auto"
                 >
                   {launching ? (
                     <>
@@ -367,13 +367,13 @@ function Card({ material, picked, onPick, onPeek }: { material: MaterialSummary;
         picked ? "shadow-[0_0_0_3px_hsl(var(--primary))]" : "shadow-[inset_0_0_0_2px_hsl(var(--secondary))] hover:shadow-[inset_0_0_0_2px_hsl(var(--border)),0_10px_30px_-18px_rgba(16,24,40,0.35)]",
       )}
     >
-      <div className="relative flex aspect-[16/10] flex-col justify-between overflow-hidden px-3.5 py-3 text-white sm:px-[18px] sm:py-4" style={{ backgroundColor: subjectColor(material.subject) }}>
+      <div className="relative flex aspect-[16/10] flex-col justify-between overflow-hidden dark:saturate-[.75] dark:brightness-90 px-3.5 py-3 text-white sm:px-[18px] sm:py-4" style={{ backgroundColor: subjectColor(material.subject) }}>
         <BrandMark className="pointer-events-none absolute -bottom-10 -right-8 size-[140px] text-white opacity-[0.12]" />
         <span className="relative truncate text-[12.5px] font-semibold text-white/80">{[material.subject, gradesLabel(material.grades)].filter(Boolean).join(" · ")}</span>
         <span className="relative line-clamp-3 font-display text-[16px] font-extrabold leading-[1.12] tracking-[-0.03em] sm:text-[20px]">{material.title}</span>
       </div>
       {picked ? (
-        <span className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-full bg-white text-primary" aria-hidden>
+        <span className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-full bg-card text-primary" aria-hidden>
           <Check className="size-[18px]" strokeWidth={3} />
         </span>
       ) : null}
@@ -413,7 +413,7 @@ function Preview({ material, picked, onBack, onPick }: { material: MaterialSumma
           <ArrowLeft className="size-5" aria-hidden />
         </button>
         <b className="min-w-0 flex-1 truncate font-display text-[18px] font-extrabold tracking-[-0.03em] text-foreground">{material.title}</b>
-        <button type="button" onClick={onPick} className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-foreground px-5 text-[14.5px] font-bold text-white transition-colors hover:bg-[#1d2939]">
+        <button type="button" onClick={onPick} className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-ink px-5 text-[14.5px] font-bold text-white transition-colors hover:bg-ink-hover">
           {picked ? <Check className="size-[18px]" aria-hidden /> : null}
           {picked ? "Выбран" : "Выбрать"}
         </button>

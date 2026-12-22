@@ -5,12 +5,17 @@
  */
 .auth-notebook {
   position: relative;
+  --auth-line: rgba(29, 78, 216, 0.075);
   background-color: #fbfcfe;
   background-image:
-    linear-gradient(to right, rgba(29, 78, 216, 0.075) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(29, 78, 216, 0.075) 1px, transparent 1px);
+    linear-gradient(to right, var(--auth-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--auth-line) 1px, transparent 1px);
   background-size: 26px 26px;
   background-position: 0 -1px;
+}
+.dark .auth-notebook {
+  --auth-line: rgba(141, 177, 222, 0.07);
+  background-color: var(--c-bg);
 }
 .auth-notebook::before {
   content: "";

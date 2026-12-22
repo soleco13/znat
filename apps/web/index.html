@@ -12,6 +12,8 @@
          в индексе только страницы сайта из landing/ (docs/seo/06-technical-seo.md). -->
     <meta name="robots" content="noindex" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Тема — до первой отрисовки, иначе тёмная страница вспыхивала бы белым. Отдельным файлом: CSP. -->
+    <script src="/theme.js"></script>
     <!-- Путь к шрифтам Excalidraw — отдельным файлом, а не inline-скриптом:
          CSP разрешает только скрипты с нашего домена (script-src 'self').
          Подробности — в самом public/excalidraw-asset-path.js. -->

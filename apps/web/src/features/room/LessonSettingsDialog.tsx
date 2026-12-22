@@ -13,6 +13,7 @@ import { Bell, Check, ChevronDown, LayoutGrid, Users, Video, Volume2, X, type Lu
 import { cn } from "@/lib/utils";
 import { BrandMark } from "@/shared/ui/brand-mark";
 import { Loader } from "@/shared/ui/loader";
+import { ThemePicker } from "@/shared/ui/theme-picker";
 import { parkCamera } from "./camera-open.js";
 import { findDevice, useLessonDevices, type DeviceKind, type DeviceOption } from "./lesson-devices.js";
 import { setLessonPrefs, useLessonPrefs } from "./lesson-prefs.js";
@@ -74,7 +75,7 @@ const TABS: Record<SettingsTab, { title: string; icon: LucideIcon }> = {
 };
 
 const PILL =
-  "inline-flex h-12 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-secondary px-6 text-[15px] font-semibold text-foreground transition-colors enabled:hover:bg-[#e4e8ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default aria-busy:bg-accent aria-busy:text-primary disabled:[&:not([aria-busy=true])]:opacity-50";
+  "inline-flex h-12 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-secondary px-6 text-[15px] font-semibold text-foreground transition-colors enabled:hover:bg-soft-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default aria-busy:bg-accent aria-busy:text-primary disabled:[&:not([aria-busy=true])]:opacity-50";
 const LABEL = "text-sm font-semibold text-muted-foreground";
 
 export function LessonSettingsDialog(props: LessonSettingsProps) {
@@ -84,7 +85,7 @@ export function LessonSettingsDialog(props: LessonSettingsProps) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/50 data-[state=closed]:animate-out data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/50 data-[state=closed]:animate-out data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           // Уведомление лежит поверх окна: нажатие на него окно не закрывает.
@@ -118,7 +119,7 @@ export function LessonSettingsDialog(props: LessonSettingsProps) {
                     <TabsPrimitive.Trigger
                       key={t}
                       value={t}
-                      className="inline-flex h-11 shrink-0 items-center gap-3 rounded-full px-[11px] text-sm font-semibold text-white/[0.86] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:focus-visible:ring-primary data-[state=inactive]:hover:bg-white/[0.12] short:h-10 md:h-12 md:px-4 md:text-[15px]"
+                      className="inline-flex h-11 shrink-0 items-center gap-3 rounded-full px-[11px] text-sm font-semibold text-white/[0.86] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:focus-visible:ring-primary data-[state=inactive]:hover:bg-white/[0.12] short:h-10 md:h-12 md:px-4 md:text-[15px]"
                     >
                       <Icon className="hidden size-5 md:block" aria-hidden />
                       {title}
@@ -150,7 +151,7 @@ export function LessonSettingsDialog(props: LessonSettingsProps) {
           </TabsPrimitive.Root>
           <DialogPrimitive.Close
             aria-label="Закрыть настройки"
-            className="absolute right-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full bg-white/[0.16] text-white transition-colors hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white short:top-2 md:right-6 md:top-6 md:bg-secondary md:text-foreground md:hover:bg-[#e4e8ee] md:focus-visible:ring-ring"
+            className="absolute right-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full bg-white/[0.16] text-white transition-colors hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white short:top-2 md:right-6 md:top-6 md:bg-secondary md:text-foreground md:hover:bg-soft-hover md:focus-visible:ring-ring"
           >
             <X className="size-5" aria-hidden />
           </DialogPrimitive.Close>
@@ -210,7 +211,7 @@ function SoundSection({ devices, onDeviceChange, schoolNoiseMode }: LessonSettin
             <div
               ref={meterRef}
               aria-hidden
-              className="flex h-6 min-w-0 flex-1 items-center gap-1 overflow-hidden pl-1 [&>i]:h-1.5 [&>i]:max-w-1.5 [&>i]:flex-1 [&>i]:rounded-full [&>i]:bg-[#e4e8ee] max-md:[&>i:nth-child(n+19)]:hidden [&>i[data-on]]:bg-primary"
+              className="flex h-6 min-w-0 flex-1 items-center gap-1 overflow-hidden pl-1 [&>i]:h-1.5 [&>i]:max-w-1.5 [&>i]:flex-1 [&>i]:rounded-full [&>i]:bg-soft-hover max-md:[&>i:nth-child(n+19)]:hidden [&>i[data-on]]:bg-primary"
             >
               {Array.from({ length: METER_DOTS }, (_, i) => (
                 <i key={i} />
@@ -314,7 +315,7 @@ function NoisePicker({ schoolNoiseMode }: { schoolNoiseMode: NoiseSuppressionMod
               value={m}
               disabled={m === "strong" && !strongOk}
               title={m === "strong" && !strongOk ? "Недоступно на этом устройстве" : undefined}
-              className="h-11 rounded-full text-sm font-semibold text-muted-foreground transition-colors enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 data-[state=checked]:bg-foreground data-[state=checked]:text-white data-[state=checked]:enabled:hover:text-white md:h-10"
+              className="h-11 rounded-full text-sm font-semibold text-muted-foreground transition-colors enabled:hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 data-[state=checked]:bg-ink data-[state=checked]:text-white data-[state=checked]:enabled:hover:text-white md:h-10"
             >
               {NOISE_TITLE[m]}
             </RadioGroupPrimitive.Item>
@@ -343,7 +344,7 @@ function NoiseWave({ left }: { left: number }) {
     <div aria-hidden className="flex h-[88px] items-center justify-between max-md:[&>span:nth-child(even)]:hidden">
       {WAVE.map(({ voice, noise }, i) => (
         <span key={i} className="relative flex h-full w-1 items-center justify-center [&>i]:absolute [&>i]:w-1 [&>i]:rounded-full [&>i]:transition-[height] [&>i]:duration-500 [&>i]:ease-ds motion-reduce:[&>i]:transition-none">
-          <i className="bg-[#aeb8c8]" style={{ height: Math.max(4, voice > 0 && left > 0.1 ? voice + noise * left * 0.5 : noise * left) }} />
+          <i className="bg-[var(--c-draw-noise)]" style={{ height: Math.max(4, voice > 0 && left > 0.1 ? voice + noise * left * 0.5 : noise * left) }} />
           <i className="bg-primary" style={{ height: voice }} />
         </span>
       ))}
@@ -432,7 +433,7 @@ function CameraSection({ devices, onDeviceChange, enableCamera }: LessonSettings
               <span />
             )}
             {enableCamera && (live || preview.stream) ? (
-              <button type="button" className={cn(PILL, "h-11 bg-white px-4 md:px-5")} onClick={live ? turnOff : turnOn}>
+              <button type="button" className={cn(PILL, "h-11 bg-card px-4 md:px-5")} onClick={live ? turnOff : turnOn}>
                 {live ? "Выключить" : "Показать всем"}
               </button>
             ) : null}
@@ -487,12 +488,18 @@ function deviceProblem(kind: "audioinput" | "videoinput", name: string): string 
 function ViewSection({ isTeacher }: { isTeacher: boolean }) {
   const layout = useLessonPrefs((s) => s.layout);
   const hotkeys = useLessonPrefs((s) => s.hotkeys);
-  const tile = "rounded-[10px] bg-[#c3ccda] transition-colors group-data-[state=checked]:bg-[#9db8f7]";
-  const main = "rounded-[10px] bg-[#c3ccda] transition-colors group-data-[state=checked]:bg-primary";
+  const tile = "rounded-[10px] bg-[var(--c-draw)] transition-colors group-data-[state=checked]:bg-[var(--c-draw-active)]";
+  const main = "rounded-[10px] bg-[var(--c-draw)] transition-colors group-data-[state=checked]:bg-primary";
   const card =
-    "group rounded-[24px] bg-secondary p-4 pb-3 text-left transition-colors hover:bg-[#e4e8ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 data-[state=checked]:bg-accent data-[state=checked]:shadow-[inset_0_0_0_2px_hsl(var(--primary))] md:rounded-[28px] md:p-5 md:pb-4";
+    "group rounded-[24px] bg-secondary p-4 pb-3 text-left transition-colors hover:bg-soft-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 data-[state=checked]:bg-accent data-[state=checked]:shadow-[inset_0_0_0_2px_hsl(var(--primary))] md:rounded-[28px] md:p-5 md:pb-4";
   return (
     <>
+      <div className="flex flex-col gap-3">
+        <span className={LABEL} id="theme-label">
+          Тема
+        </span>
+        <ThemePicker labelledBy="theme-label" />
+      </div>
       <RadioGroupPrimitive.Root
         aria-label="Расположение камер"
         value={layout}
@@ -559,7 +566,7 @@ function SignalsSection({ isTeacher }: { isTeacher: boolean }) {
             onValueChange={([v]) => setLessonPrefs({ signalVolume: v ?? 0 })}
             className="relative flex h-8 min-w-0 flex-1 cursor-pointer touch-none select-none items-center"
           >
-            <SliderPrimitive.Track className="relative h-2 w-full overflow-hidden rounded-full bg-[#e4e8ee]">
+            <SliderPrimitive.Track className="relative h-2 w-full overflow-hidden rounded-full bg-soft-hover">
               <SliderPrimitive.Range className="absolute h-full bg-primary" />
             </SliderPrimitive.Track>
             <SliderPrimitive.Thumb
@@ -677,7 +684,7 @@ function SwitchRow({
         checked={checked}
         disabled={disabled}
         onCheckedChange={onChange}
-        className="inline-flex h-8 w-[52px] shrink-0 items-center rounded-full bg-[#a9b3c3] p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary"
+        className="inline-flex h-8 w-[52px] shrink-0 items-center rounded-full bg-off-strong p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary"
       >
         <SwitchPrimitive.Thumb className="block size-6 rounded-full bg-white transition-transform duration-200 ease-ds data-[state=checked]:translate-x-5 motion-reduce:transition-none" />
       </SwitchPrimitive.Root>
@@ -710,7 +717,7 @@ function DevicePicker({
     >
       <SelectPrimitive.Trigger
         aria-label={label}
-        className="group flex h-14 w-full min-w-0 items-center gap-3 rounded-[20px] bg-secondary px-4 text-left text-base font-semibold transition-colors hover:bg-[#e4e8ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 data-[state=open]:bg-[#e4e8ee] md:px-5"
+        className="group flex h-14 w-full min-w-0 items-center gap-3 rounded-[20px] bg-secondary px-4 text-left text-base font-semibold transition-colors hover:bg-soft-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 data-[state=open]:bg-soft-hover md:px-5"
       >
         <span className="min-w-0 flex-1 truncate">{value?.name ?? "Не найдено"}</span>
         {value?.system ? system : null}

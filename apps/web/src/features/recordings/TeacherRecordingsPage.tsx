@@ -76,7 +76,7 @@ export function TeacherRecordingsPage() {
       ) : error ? (
         <ErrorState description={error} onRetry={reload} />
       ) : recordings.length === 0 ? (
-        <Empty className="rounded-xl border border-dashed border-[#d0d5dd] bg-card py-16">
+        <Empty className="rounded-xl border border-dashed border-strong bg-card py-16">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <PlayCircle />
@@ -101,7 +101,7 @@ export function TeacherRecordingsPage() {
                   className={cn(
                     "h-[34px] whitespace-nowrap rounded-pill border px-3.5 text-[13.5px] font-semibold transition-colors duration-150",
                     lesson === c.id
-                      ? "border-foreground bg-foreground text-background"
+                      ? "border-ink bg-ink text-white"
                       : "border-border bg-card text-text-2 hover:border-primary-muted",
                   )}
                 >

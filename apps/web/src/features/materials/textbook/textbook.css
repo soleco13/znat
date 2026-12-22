@@ -14,7 +14,8 @@
 */
 
 .tb,
-.tb-toc {
+.tb-toc,
+.tb-sheet {
   --tb-serif: Georgia, "Noto Serif", "PT Serif", "Droid Serif", "Times New Roman", serif;
   --tb-ink-2: var(--c-text-2);
   --tb-ink-3: var(--c-text-3);
@@ -26,6 +27,13 @@
   --tb-bad-ink: #b91c1c;
   --tb-warn-ink: #b45309;
   --tb-gap-bg: #f5f8ff;
+}
+/* Листы учебника — «бумага» (`theme-light`), светлые в любой теме; всё вокруг них — в теме приложения. */
+.dark .tb:not(.theme-light),
+.dark .tb-toc {
+  --tb-ok-ink: #78c791;
+  --tb-bad-ink: #f09a96;
+  --tb-warn-ink: #e2ae68;
 }
 .tb {
   container-type: inline-size;

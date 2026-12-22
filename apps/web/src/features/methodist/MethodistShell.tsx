@@ -5,6 +5,7 @@ import { BookOpen, KeyRound, LifeBuoy, LogOut, PenLine } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/shared/api-client";
 import { useAuthStore } from "@/shared/auth-store";
+import { ThemePicker } from "@/shared/ui/theme-picker";
 import { BrandMark } from "@/shared/ui/brand-mark";
 import { SupportDialog } from "@/shared/SupportContacts";
 import { TooltipProvider } from "@/shared/ui/tooltip";
@@ -37,7 +38,7 @@ function TopBar() {
       className={({ isActive }) =>
         cn(
           "inline-flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 text-[15px] font-semibold transition-[background-color,color] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none",
-          isActive ? "bg-foreground text-white" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+          isActive ? "bg-ink text-white" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
         )
       }
     >
@@ -111,6 +112,9 @@ function ProfileMenu() {
           <div className="px-3 pb-3 pt-2.5">
             <p className="truncate font-display text-[17px] font-extrabold tracking-[-0.03em] text-foreground">{user?.fullName}</p>
             <p className="truncate text-[13.5px] text-muted-foreground">{user?.email}</p>
+          </div>
+          <div className="px-1 pb-2">
+            <ThemePicker label="Тема" />
           </div>
           <Link role="menuitem" to="/account/password" className={item} onClick={() => setOpen(false)}>
             <KeyRound className="size-[18px]" aria-hidden />

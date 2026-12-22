@@ -26,7 +26,9 @@
   системный стек (Inter как именованный фолбэк). Держим тот же стек: рендер
   шрифтами ОС, без сетевых запросов.
 */
-:root {
+/* `.theme-light` — «бумага» внутри тёмной темы: доска и учебник у всех одинаковые. */
+:root,
+.theme-light {
   font-family: var(--font);
 
   /* ============================================================
@@ -133,7 +135,169 @@
   --border: 220 22% 92%;
   --input: 220 22% 92%;
   --ring: 224 71% 48%;
+
+  /* ---------- Цвета, которые в тёмной теме расходятся ---------- */
+  /* Тёмная плашка с белым текстом (не «цвет текста»: тот в тёмной теме светлый). */
+  --ink: 222 44% 11%;
+  --ink-hover: 218 26% 15.7%;
+  --scrim: 222 44% 11%;
+  /* Те же цвета, но текстом: на тёмном фоне фирменный синий не читается. */
+  --primary-ink: 224 71% 48%;
+  --destructive-ink: 0 72% 51%;
+  --success-ink: 142 71% 45%;
+  --warning-ink: 32 95% 44%;
+  --teal-ink: 174 84% 32%;
+  --c-primary-ink: #1d4ed8;
+  --c-danger-ink: #dc2626;
+  --c-warn-ink: #b45309;
+  --c-soft-hover: #e4e8ee;
+  --c-border-strong: #cbd2dc;
+  --c-off: #d0d5dd;
+  --c-off-strong: #a9b3c3;
+  --c-draw: #c3ccda;
+  --c-draw-active: #9db8f7;
+  --c-draw-noise: #aeb8c8;
+  --c-overlay: 0 0 0;
+  /* Плитки и аватары участников (shared/ui/role-mark.tsx). */
+  --tint-0-bg: #1e40af;
+  --tint-0-fg: #ffffff;
+  --tint-1-bg: #eff4ff;
+  --tint-1-fg: #1d4ed8;
+  --tint-2-bg: #0f766e;
+  --tint-2-fg: #ffffff;
+  --tint-3-bg: #effcf9;
+  --tint-3-fg: #0d9488;
+  --tint-4-bg: #1e3a8a;
+  --tint-4-fg: #ffffff;
+  --tint-5-bg: #c7d7fe;
+  --tint-5-fg: #1e40af;
+  --tint-6-bg: #475467;
+  --tint-6-fg: #ffffff;
+  --tint-7-bg: #ccefe9;
+  --tint-7-fg: #0f766e;
+  --tint-8-bg: #115e59;
+  --tint-8-fg: #ffffff;
+  --tint-9-bg: #f0f2f5;
+  --tint-9-fg: #475467;
+  color-scheme: light;
 }
+
+/*
+  Тёмная тема (запрос и образец владельца 2026-12-22): нейтральный серый,
+  приглушённый синий, мягкий светлый текст. Класс ставит public/theme.js до
+  первой отрисовки, дальше ведёт shared/theme.ts. Текст к фону — не ниже 4,5:1.
+*/
+.dark {
+  --c-primary: #35519e;
+  --c-primary-hover: #3f5eb2;
+  --c-primary-light: #353e4e;
+  --c-primary-muted: #50658c;
+  --c-teal: #20706a;
+  --c-teal-light: #2c4341;
+  --c-text: #cbcbc8;
+  --c-text-2: #bbb9b6;
+  --c-text-3: #aaa8a5;
+  --c-bg: #353739;
+  --c-surface: #323435;
+  --c-surface-2: #383a3c;
+  --c-surface-3: #3f4144;
+  --c-room: #3a3c3b;
+  --c-border: rgba(255, 255, 255, 0.08);
+  --c-border-solid: #484a4b;
+  --c-danger: #a33536;
+  --c-danger-light: #4a3435;
+  --c-warn: #8f5417;
+  --c-warn-light: #453b2c;
+  --c-success: #2a7045;
+  --c-success-light: #2f4137;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.24);
+  --shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.38);
+
+  --background: 210 4% 21.6%;
+  --foreground: 60 3% 79.0%;
+  --card: 200 3% 20.2%;
+  --card-foreground: 60 3% 79.0%;
+  --popover: 210 4% 22.4%;
+  --popover-foreground: 60 3% 79.0%;
+  --primary: 224 50% 41.4%;
+  --primary-foreground: 45 8% 90.6%;
+  --secondary: 216 4% 24.1%;
+  --secondary-foreground: 60 3% 79.0%;
+  --muted: 210 3% 22.7%;
+  --muted-foreground: 36 3% 68.0%;
+  --accent: 218 19% 25.7%;
+  --accent-foreground: 213 55% 71.2%;
+  --destructive: 359 51% 42.4%;
+  --destructive-foreground: 45 8% 90.6%;
+  --success: 143 45% 30.2%;
+  --success-foreground: 45 8% 90.6%;
+  --warning: 30 72% 32.5%;
+  --warning-foreground: 45 8% 90.6%;
+  --teal: 176 56% 28.2%;
+  --border: 200 2% 28.8%;
+  --input: 200 2% 28.8%;
+  --ring: 213 55% 71.2%;
+
+  --ink: 225 17% 18.0%;
+  --ink-hover: 224 15% 24.1%;
+  --scrim: 220 12% 8%;
+  --primary-ink: 213 55% 71.2%;
+  --destructive-ink: 3 75% 76.5%;
+  --success-ink: 139 41% 62.5%;
+  --warning-ink: 34 68% 64.7%;
+  --teal-ink: 172 43% 58.0%;
+  --c-primary-ink: #8db1de;
+  --c-danger-ink: #f09a96;
+  --c-warn-ink: #e2ae68;
+  --c-soft-hover: #474a4d;
+  --c-border-strong: #696c6f;
+  --c-off: #595c60;
+  --c-off-strong: #63666a;
+  --c-draw: #55595f;
+  --c-draw-active: #5a72a8;
+  --c-draw-noise: #5f6470;
+  --c-overlay: 255 255 255;
+  /* Плитки и аватары участников (shared/ui/role-mark.tsx). */
+  --tint-0-bg: #2f4583;
+  --tint-0-fg: #d9dce6;
+  --tint-1-bg: #3a455c;
+  --tint-1-fg: #a9c3ee;
+  --tint-2-bg: #2b5955;
+  --tint-2-fg: #d3d6d4;
+  --tint-3-bg: #32494a;
+  --tint-3-fg: #86c9c0;
+  --tint-4-bg: #2b385f;
+  --tint-4-fg: #d2d6e2;
+  --tint-5-bg: #46557b;
+  --tint-5-fg: #d3def5;
+  --tint-6-bg: #4a4f59;
+  --tint-6-fg: #d6d6d4;
+  --tint-7-bg: #35534f;
+  --tint-7-fg: #a3d5cd;
+  --tint-8-bg: #274b47;
+  --tint-8-fg: #d0d5d3;
+  --tint-9-bg: #424547;
+  --tint-9-fg: #bdbcb9;
+  color-scheme: dark;
+}
+.theme-light {
+  color: hsl(var(--foreground));
+}
+
+/* Цвета, которыми методист красит текст (MaterialDocEditor), вне «бумаги» в тёмной теме. */
+/* Прочие цвета (вставка из Word, старые материалы) — обычным текстом: чёрное на сером не прочесть. */
+.dark :is(.prose, .prose-editor):not(.theme-light *) [style*="color"] { color: inherit !important; background-color: transparent !important; }
+.dark :is(.prose, .prose-editor):not(.theme-light *) :is([style*="#1d4ed8" i], [style*="rgb(29, 78, 216)"]) { color: #8db1de !important; }
+.dark :is(.prose, .prose-editor):not(.theme-light *) :is([style*="#15803d" i], [style*="rgb(21, 128, 61)"]) { color: #78c791 !important; }
+.dark :is(.prose, .prose-editor):not(.theme-light *) :is([style*="#b91c1c" i], [style*="rgb(185, 28, 28)"]) { color: #f09a96 !important; }
+.dark :is(.prose, .prose-editor):not(.theme-light *) :is([style*="#c2410c" i], [style*="rgb(194, 65, 12)"]) { color: #e2ae68 !important; }
+.dark :is(.prose, .prose-editor):not(.theme-light *) :is([style*="#6b7280" i], [style*="rgb(107, 114, 128)"]) { color: #b0aeab !important; }
+/* Чертежи и формулы картинкой часто чёрные на прозрачном. */
+.dark :is(.prose, .prose-editor):not(.theme-light *) img { background: #fff; border-radius: 8px; }
 
 @layer base {
   * {
@@ -260,7 +424,7 @@
   }
   .btn-secondary:hover:not(:disabled) {
     background: var(--c-surface-2);
-    border-color: #d3d8e0;
+    border-color: var(--c-border-strong);
   }
   .btn-ghost {
     background: transparent;
@@ -348,7 +512,7 @@
     margin: 0.125em 0;
   }
   .prose :where(a) {
-    color: var(--c-primary);
+    color: var(--c-primary-ink);
     text-decoration: underline;
   }
 }

@@ -21,6 +21,8 @@ const NO_TOPIC = "Без темы";
  * знаком Матиса (как в макете). У каждого предмета свой цвет (`assignCovers`),
  * тёмные тона — белый текст читается на всех.
  */
+/** В тёмной теме приглушаем: на сером они светились бы. */
+const COVER_DARK = "dark:saturate-[.75] dark:brightness-90";
 const COVERS = [
   "bg-[#1d4ed8]", // синий
   "bg-[#0f766e]", // бирюзовый
@@ -31,7 +33,7 @@ const COVERS = [
   "bg-[#0e7490]", // морской
   "bg-[#6d28d9]", // фиолетовый
   "bg-[#9a3412]", // терракота
-  "bg-foreground", // чернила
+  "bg-ink", // чернила
 ] as const;
 
 /**
@@ -105,7 +107,7 @@ function MaterialCard({ material, cover }: { material: MaterialSummary; cover: s
       <div
         className={cn(
           "relative flex aspect-[16/10] flex-col justify-between overflow-hidden px-[18px] py-4 text-white",
-          cover,
+          cover, COVER_DARK,
         )}
       >
         <BrandMark className="pointer-events-none absolute -bottom-10 -right-[34px] size-[150px] text-white opacity-[0.12]" />
@@ -278,7 +280,7 @@ export function TeacherLibraryPage() {
           }}
         />
       ) : items.length === 0 ? (
-        <Empty className="rounded-xl border border-dashed border-[#d0d5dd] bg-card py-16">
+        <Empty className="rounded-xl border border-dashed border-strong bg-card py-16">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Library />
@@ -327,7 +329,7 @@ export function TeacherLibraryPage() {
                     className={cn(
                       "h-8 min-w-9 shrink-0 rounded-sm border px-2 text-[13.5px] font-semibold tabular-nums transition-colors duration-150",
                       grade === g
-                        ? "border-foreground bg-foreground text-background"
+                        ? "border-ink bg-ink text-white"
                         : "border-border bg-card text-text-2 hover:border-primary-muted",
                     )}
                   >

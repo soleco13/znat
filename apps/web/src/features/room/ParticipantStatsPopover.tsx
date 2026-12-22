@@ -178,8 +178,8 @@ function Pair({ up, down, upBad, downBad }: { up: string; down: string; upBad?: 
 
 /** Тёмные оттенки: светлые success/warning проекта на белом не проходят контраст 4.5:1. */
 function scoreTone(score: number): string {
-  if (score >= 70) return "text-green-700";
-  if (score >= 40) return "text-amber-700";
+  if (score >= 70) return "text-[color:hsl(var(--success-ink))]";
+  if (score >= 40) return "text-warn-ink";
   return "text-destructive";
 }
 

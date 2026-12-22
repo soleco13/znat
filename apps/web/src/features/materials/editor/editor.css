@@ -56,7 +56,7 @@
   font-style: italic;
 }
 .prose-editor a {
-  color: var(--c-primary);
+  color: var(--c-primary-ink);
   text-decoration: underline;
 }
 .prose-editor strong {
@@ -112,7 +112,7 @@
 }
 .construct-hint:hover {
   border-color: var(--c-primary);
-  color: var(--c-primary);
+  color: var(--c-primary-ink);
   background: hsl(var(--accent));
 }
 .construct-hint__key {

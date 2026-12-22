@@ -9,16 +9,16 @@ import { useId, type CSSProperties } from "react";
  * одинаков везде — в плитке урока, списке участников, шапке.
  */
 const TINTS: ReadonlyArray<{ bg: string; fg: string }> = [
-  { bg: "#1e40af", fg: "#ffffff" },
-  { bg: "#eff4ff", fg: "#1d4ed8" },
-  { bg: "#0f766e", fg: "#ffffff" },
-  { bg: "#effcf9", fg: "#0d9488" },
-  { bg: "#1e3a8a", fg: "#ffffff" },
-  { bg: "#c7d7fe", fg: "#1e40af" },
-  { bg: "#475467", fg: "#ffffff" },
-  { bg: "#ccefe9", fg: "#0f766e" },
-  { bg: "#115e59", fg: "#ffffff" },
-  { bg: "#f0f2f5", fg: "#475467" },
+  { bg: "var(--tint-0-bg)", fg: "var(--tint-0-fg)" },
+  { bg: "var(--tint-1-bg)", fg: "var(--tint-1-fg)" },
+  { bg: "var(--tint-2-bg)", fg: "var(--tint-2-fg)" },
+  { bg: "var(--tint-3-bg)", fg: "var(--tint-3-fg)" },
+  { bg: "var(--tint-4-bg)", fg: "var(--tint-4-fg)" },
+  { bg: "var(--tint-5-bg)", fg: "var(--tint-5-fg)" },
+  { bg: "var(--tint-6-bg)", fg: "var(--tint-6-fg)" },
+  { bg: "var(--tint-7-bg)", fg: "var(--tint-7-fg)" },
+  { bg: "var(--tint-8-bg)", fg: "var(--tint-8-fg)" },
+  { bg: "var(--tint-9-bg)", fg: "var(--tint-9-fg)" },
 ];
 
 /** Цвет по ключу участника (`participantColorKey`). FNV-1a: ровнее раскладывает короткие ключи с общим префиксом. */

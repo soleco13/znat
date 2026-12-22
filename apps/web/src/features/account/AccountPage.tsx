@@ -9,6 +9,7 @@ import { useAuthStore } from "@/shared/auth-store";
 import { useBillingAccess } from "@/shared/billing-access";
 import { rolesLabel, spaceLabel, switchSpace, useSpaces } from "@/shared/SpaceSwitcher";
 import { useSupportContacts } from "@/shared/SupportContacts";
+import { ThemePicker } from "@/shared/ui/theme-picker";
 import { RoleMark, markRoleOf, tintOf } from "@/shared/ui/role-mark";
 import { getBillingState } from "@/features/billing/billing-api";
 import "./account.css";
@@ -214,7 +215,7 @@ export function AccountPage() {
           href={contacts.telegramUrl}
           target="_blank"
           rel="noreferrer"
-          className="pf-ease flex flex-col items-start justify-between gap-5 rounded-[28px] bg-foreground p-6 text-white sm:p-8 lg:min-h-[140px] lg:flex-row lg:items-center [grid-area:s]"
+          className="pf-ease flex flex-col items-start justify-between gap-5 rounded-[28px] bg-ink p-6 text-white sm:p-8 lg:min-h-[140px] lg:flex-row lg:items-center [grid-area:s]"
           style={anim("pf-rise", 0.9, 0.4)}
         >
           <span className="flex min-w-0 flex-col gap-1.5">
@@ -226,7 +227,7 @@ export function AccountPage() {
             </span>
           </span>
           <span
-            className="pf-ease flex h-12 shrink-0 items-center gap-2.5 rounded-full bg-white px-6 text-[15px] font-semibold text-foreground"
+            className="pf-ease flex h-12 shrink-0 items-center gap-2.5 rounded-full bg-card px-6 text-[15px] font-semibold text-foreground"
             style={anim("pf-slide-xr", 0.7, 0.85)}
           >
             Написать
@@ -234,6 +235,13 @@ export function AccountPage() {
           </span>
         </a>
       </div>
+
+      <section aria-labelledby="theme-title" className={cn(tile, "pf-ease mt-3 flex flex-col gap-4 sm:mt-4 sm:flex-row sm:items-center sm:justify-between")} style={anim("pf-rise", 0.9, 0.45)}>
+        <h2 id="theme-title" className={tileLabel}>
+          Тема
+        </h2>
+        <ThemePicker labelledBy="theme-title" className="sm:w-[360px]" />
+      </section>
 
       {/* Пространства — было в меню аккаунта; показываем, только если их несколько */}
       {spaces.length > 1 ? (

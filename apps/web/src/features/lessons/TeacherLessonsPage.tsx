@@ -231,7 +231,7 @@ export function TeacherLessonsPage() {
       ) : error ? (
         <ErrorState description={error} onRetry={reload} />
       ) : lessons.length === 0 ? (
-        <Empty className="rounded-xl border border-dashed border-[#d0d5dd] bg-card py-[72px]">
+        <Empty className="rounded-xl border border-dashed border-strong bg-card py-[72px]">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CalendarDays />

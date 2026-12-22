@@ -75,6 +75,11 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        ink: { DEFAULT: "hsl(var(--ink))", hover: "hsl(var(--ink-hover))" },
+        scrim: "hsl(var(--scrim))",
+        "soft-hover": "var(--c-soft-hover)",
+        "warn-ink": "var(--c-warn-ink)",
+        off: { DEFAULT: "var(--c-off)", strong: "var(--c-off-strong)" },
         // Исторические имена (bridge на --c-*), удаляются по мере миграции.
         text: {
           DEFAULT: "var(--c-text)",
@@ -90,8 +95,19 @@ export default {
         danger: { DEFAULT: "var(--c-danger)", light: "var(--c-danger-light)" },
         warn: { DEFAULT: "var(--c-warn)", light: "var(--c-warn-light)" },
       },
+      // Цвет текстом и цвет заливкой в тёмной теме разные: синяя кнопка тёмная, синий текст светлый.
+      textColor: {
+        primary: { DEFAULT: "hsl(var(--primary-ink))" },
+        destructive: { DEFAULT: "hsl(var(--destructive-ink))" },
+        success: { DEFAULT: "hsl(var(--success-ink))" },
+        warning: { DEFAULT: "hsl(var(--warning-ink))" },
+        teal: { DEFAULT: "hsl(var(--teal-ink))" },
+        danger: { DEFAULT: "var(--c-danger-ink)" },
+      },
       borderColor: {
         soft: "var(--c-border)",
+        strong: "var(--c-border-strong)",
+        primary: { DEFAULT: "hsl(var(--primary-ink))" },
       },
       borderRadius: {
         sm: "var(--radius-sm)",

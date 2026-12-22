@@ -300,7 +300,7 @@ function PublishedCard({ material, index, onChanged }: { material: MaterialSumma
             Обновлён {new Date(material.updatedAt).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}
           </span>
         )}
-        <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary transition-[background-color,color,transform] duration-200 ease-ds group-hover:-rotate-45 group-hover:bg-foreground group-hover:text-white">
+        <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary transition-[background-color,color,transform] duration-200 ease-ds group-hover:-rotate-45 group-hover:bg-ink group-hover:text-white">
           <ArrowRight className="size-[18px]" />
         </span>
       </div>

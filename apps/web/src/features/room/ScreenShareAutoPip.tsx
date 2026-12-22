@@ -7,6 +7,7 @@ import type { ParticipantSnapshot } from "@school/shared";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/shared/api-client";
 import { SimpleTooltip } from "@/shared/ui/tooltip";
+import { mirrorTheme } from "@/shared/theme";
 import { SelfCameraButton } from "./CameraControls.js";
 import { RoomControlButton } from "./RoomControlButton.js";
 import { RoomVideoGrid } from "./RoomVideoGrid.js";
@@ -158,6 +159,8 @@ export const ScreenShareAutoPip = forwardRef<
     // контенту вместо всей площади реального нативного окна, и под ним
     // остаётся пустая нативная область, никак не относящаяся к нашей
     // вёрстке (то самое «пустое место под кнопками»).
+    // Тема — класс на <html>: своё окно его не наследует, а сменить её могут посреди показа.
+    pipWindow.addEventListener("pagehide", mirrorTheme(pipWindow.document.documentElement), { once: true });
     pipWindow.document.documentElement.style.height = "100%";
     pipWindow.document.body.style.height = "100%";
     pipWindow.document.body.style.margin = "0";

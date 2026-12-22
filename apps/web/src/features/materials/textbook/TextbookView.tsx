@@ -214,7 +214,7 @@ export function TextbookView({
       multiPage && firstBlock?.type === "rich_text" && /^\s*<h[12][\s/>]/i.test(firstBlock.html ?? "");
     const isLast = p.index === book.pages.length - 1;
     return (
-      <article key={p.id} className={cn("tb-sheet", side && `tb-sheet--${side}`)}>
+      <article key={p.id} className={cn("tb-sheet theme-light", side && `tb-sheet--${side}`)}>
         <div className="tb-run" aria-hidden>
           <span>{material.subject}</span>
           <span>{multiPage ? p.title : ""}</span>
@@ -420,7 +420,7 @@ export function TextbookView({
                   renderPage(shown[1], "right")
                 ) : (
                   // Последняя страница нечётная — справа пустой лист, разворот не рассыпается.
-                  <div className="tb-sheet tb-sheet--right tb-sheet--blank" aria-hidden />
+                  <div className="tb-sheet theme-light tb-sheet--right tb-sheet--blank" aria-hidden />
                 )}
               </>
             ) : (
