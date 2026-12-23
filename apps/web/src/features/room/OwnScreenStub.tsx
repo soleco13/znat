@@ -52,7 +52,7 @@ export function OwnScreenStub({ onStop, onReveal }: { onStop: () => void; onReve
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={onStop} className={cn(PILL, "bg-white text-primary hover:bg-white/90")}>
+          <button type="button" onClick={onStop} className={cn(PILL, "bg-white text-[#1d4ed8] hover:bg-white/90")}>
             Остановить показ
           </button>
           <button type="button" onClick={onReveal} className={cn(PILL, "bg-white/[0.14] text-white hover:bg-white/25")}>
