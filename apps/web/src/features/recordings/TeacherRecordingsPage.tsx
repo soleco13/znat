@@ -7,21 +7,17 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { ErrorState } from "@/shared/ui/error-state";
 import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { listLessons } from "@/features/lessons/lessons-api.js";
 import { RecordingCard } from "./RecordingCard.js";
 import { recordingGroupLabel } from "./format.js";
-import { listRecordingsForLessons, type LessonRecordingItem } from "./recordings-api.js";
+import { listMyRecordings, type LessonRecordingItem } from "./recordings-api.js";
 
 /**
- * «Записи уроков» в кабинете учителя (макет ЛК): только его уроки, по
- * неделям, с фильтром по уроку. Весь архив школы — у администратора
+ * «Записи уроков» в кабинете учителя (макет ЛК): только записи,
+ * которые начал он сам, по неделям, с фильтром по уроку. Весь архив школы — у администратора
  * (`AdminRecordingsPage`).
  */
 export function TeacherRecordingsPage() {
-  const { data, error, loading, reload } = useAsync(async () => {
-    const { items: lessons } = await listLessons();
-    return listRecordingsForLessons(lessons.map((l) => ({ id: l.id, title: l.title })));
-  }, []);
+  const { data, error, loading, reload } = useAsync(listMyRecordings, []);
   const recordings = useMemo(() => data ?? [], [data]);
 
   const [lesson, setLesson] = useState<string>("all");
@@ -83,8 +79,7 @@ export function TeacherRecordingsPage() {
             </EmptyMedia>
             <EmptyTitle>Записей пока нет</EmptyTitle>
             <EmptyDescription>
-              Здесь появляются записи ваших уроков, когда запись готова. Автозапись включается в
-              настройках урока — их меняет администратор.
+              Здесь появятся записи, которые вы включите на уроке.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

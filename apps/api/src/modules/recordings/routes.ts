@@ -4,6 +4,7 @@ import {
   adminRecordingDetailResponseSchema,
   adminRecordingsListResponseSchema,
   lessonRecordingsResponseSchema,
+  myRecordingsResponseSchema,
   recordingExternalLinkResponseSchema,
   recordingSummarySchema,
   startRecordingRequestSchema,
@@ -42,6 +43,11 @@ export default async function recordingsRoutes(app: FastifyInstance) {
       return reply.send(lessonRecordingsResponseSchema.parse(result));
     },
   );
+
+  // Кабинет учителя: записи, которые начал он сам.
+  app.get("/recordings", { preHandler: app.requireRole("admin", "teacher") }, async (request, reply) => {
+    return reply.send(myRecordingsResponseSchema.parse(await recordingsService.listMyRecordings(request.user)));
+  });
 
   app.post<{ Params: { id: string } }>(
     "/lessons/:id/recordings",

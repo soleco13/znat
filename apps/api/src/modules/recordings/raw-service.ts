@@ -301,6 +301,10 @@ export async function listRawRecordingsForSchool(
   return { rows, total };
 }
 
+export async function listRawRecordingsStartedBy(userId: string, schoolId: string): Promise<RawRecordingRow[]> {
+  return rawRepo.listRawRecordingsStartedBy(userId, schoolId);
+}
+
 export async function findRawRecordingForSchool(id: string, schoolId: string): Promise<RawRecordingRow | null> {
   const row = await rawRepo.findRawRecording(id);
   return row && row.schoolId === schoolId ? row : null;

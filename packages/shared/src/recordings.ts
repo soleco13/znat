@@ -92,7 +92,7 @@ export type RecordingWithDownload = z.infer<typeof recordingWithDownloadSchema>;
 export const lessonRecordingsResponseSchema = z.object({
   /** Идёт ли запись прямо сейчас — для баннера согласия и кнопки «Стоп». */
   active: recordingSummarySchema.nullable(),
-  /** Все записи урока, новые сверху. */
+  /** Записи урока, новые сверху: админу — все, учителю — только начатые им самим. */
   recordings: z.array(recordingWithDownloadSchema),
   /**
    * Школе разрешена экспериментальная запись (docs/experimental-recording.md)
@@ -180,6 +180,10 @@ export const adminRecordingsListResponseSchema = z.object({
   items: z.array(adminRecordingSummarySchema),
   total: z.number().int().nonnegative(),
 });
+/** `GET /recordings` — записи, которые начал сам учитель, по всем аудиториям (решение владельца 2026-12-23). */
+export const myRecordingsResponseSchema = z.object({ items: z.array(adminRecordingSummarySchema) });
+export type MyRecordingsResponse = z.infer<typeof myRecordingsResponseSchema>;
+
 export type AdminRecordingsListResponse = z.infer<typeof adminRecordingsListResponseSchema>;
 
 /**

@@ -34,6 +34,7 @@ export default async function lessonsRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Params: { id: string } }>("/lessons/:id", staff, async (request, reply) => {
+    await lessonsService.assertStaffLesson(request.user, request.params.id);
     const lesson = await lessonsService.getLessonSummary(request.user.schoolId, request.params.id);
     return reply.send(lesson);
   });
@@ -59,6 +60,7 @@ export default async function lessonsRoutes(app: FastifyInstance) {
   );
 
   app.get<{ Params: { id: string } }>("/lessons/:id/attendance", staff, async (request, reply) => {
+    await lessonsService.assertStaffLesson(request.user, request.params.id);
     const attendance = await lessonsService.getAttendance(request.user.schoolId, request.params.id);
     return reply.send(attendance);
   });
@@ -66,6 +68,7 @@ export default async function lessonsRoutes(app: FastifyInstance) {
   // ─── Материалы урока («домашка» — список, без сдачи ответов) ────────────────
 
   app.get<{ Params: { id: string } }>("/lessons/:id/materials", staff, async (request, reply) => {
+    await lessonsService.assertStaffLesson(request.user, request.params.id);
     const items = await lessonsService.listLessonMaterials(
       request.user.schoolId,
       request.params.id,
@@ -75,6 +78,7 @@ export default async function lessonsRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>("/lessons/:id/materials", staff, async (request, reply) => {
     const body = assignLessonMaterialRequestSchema.parse(request.body);
+    await lessonsService.assertStaffLesson(request.user, request.params.id);
     await lessonsService.assignLessonMaterial(
       request.user.schoolId,
       request.params.id,
@@ -92,6 +96,7 @@ export default async function lessonsRoutes(app: FastifyInstance) {
     "/lessons/:id/materials/:materialId",
     staff,
     async (request, reply) => {
+      await lessonsService.assertStaffLesson(request.user, request.params.id);
       await lessonsService.unassignLessonMaterial(
         request.user.schoolId,
         request.params.id,

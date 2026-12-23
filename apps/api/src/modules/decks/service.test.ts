@@ -66,6 +66,7 @@ beforeEach(() => {
     id: LESSON,
     schoolId: SCHOOL,
     teacherId: TEACHER,
+    teacherIds: [TEACHER],
   });
   // Как настоящее хранилище — дочитывает поток (sha256 считается по пути).
   storageServiceMock.uploadFile.mockImplementation(async ({ stream }: { stream: NodeJS.ReadableStream }) => {

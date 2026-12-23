@@ -6,6 +6,7 @@ import {
   ACTIVE_RECORDING_STATUSES,
   type AdminRecordingsListResponse,
   type LessonRecordingsResponse,
+  type MyRecordingsResponse,
   type RecordingExternalLinkResponse,
   type RecordingStatus,
   type RecordingSummary,
@@ -105,9 +106,22 @@ async function toWithDownload(row: RecordingRow): Promise<RecordingWithDownload>
 }
 
 /**
+ * Чьи записи видит пользователь (решение владельца 2026-12-23): запись
+ * принадлежит тому, кто её начал. Учитель видит только свои, даже если
+ * аудитория общая; администратор — все. Внешний участник с правами учителя
+ * действует от имени основного учителя урока (`lessonScope`) — чужой архив
+ * ему не показываем вовсе. Читать построчно: это гейт доступа.
+ */
+function canSeeRecording(user: AccessTokenPayload, startedBy: string): boolean {
+  if (user.role === "admin") return true;
+  return user.role === "teacher" && !user.lessonScope && startedBy === user.sub;
+}
+
+/**
  * Право работать с записями урока. Ученику — нет вообще (§10.10 ТЗ:
- * «ученикам — нет»). Учитель — только свой урок, админ — любой. Методист
- * записей не видит (Э15.3, docs/roles §4.3).
+ * «ученикам — нет»). Учитель — только урок, за которым закреплён, админ —
+ * любой. Методист записей не видит (Э15.3, docs/roles §4.3). Начать и
+ * остановить запись может любой учитель урока; видеть готовую — `canSeeRecording`.
  */
 async function assertRecordingAccess(
   user: AccessTokenPayload,
@@ -120,7 +134,7 @@ async function assertRecordingAccess(
     throw new AppError(403, "forbidden", "Записи уроков доступны только персоналу");
   }
   const lesson = await lessonsService.getLesson(user.schoolId, lessonId);
-  if (user.role === "teacher" && lesson.teacherId !== user.sub) {
+  if (user.role === "teacher" && !lesson.teacherIds.includes(user.sub)) {
     // Тот же приём, что в materials (Э9.1): чужой урок — 404, не 403.
     throw new AppError(404, "not_found", "Урок не найден");
   }
@@ -360,7 +374,8 @@ export async function getLessonRecordings(
   await assertRecordingAccess(user, lessonId);
   const rows = await repo.listRecordingsForLesson(lessonId, user.schoolId);
   const active = rows.find((r) => ACTIVE_RECORDING_STATUSES.includes(r.status)) ?? null;
-  const recordings = await Promise.all(rows.map(toWithDownload));
+  // Идёт ли запись, видят все учителя урока: чужую тоже можно остановить.
+  const recordings = await Promise.all(rows.filter((r) => canSeeRecording(user, r.startedBy)).map(toWithDownload));
   if (!rawService.experimentalRecordingEnabled()) {
     return { active: active ? toSummary(active) : null, recordings };
   }
@@ -368,7 +383,8 @@ export async function getLessonRecordings(
   // Экспериментальные записи урока — в том же списке, со своим `method`.
   const rawRows = await rawService.listRawRecordingsForLesson(lessonId, user.schoolId);
   const rawActive = rawRows.find((r) => r.status === "requested" || r.status === "recording") ?? null;
-  const merged = [...recordings, ...rawRows.map(rawService.toRawWithDownload)].sort((a, b) =>
+  const visibleRaw = rawRows.filter((r) => canSeeRecording(user, r.startedBy));
+  const merged = [...recordings, ...visibleRaw.map(rawService.toRawWithDownload)].sort((a, b) =>
     b.startedAt.localeCompare(a.startedAt),
   );
   return {
@@ -376,6 +392,27 @@ export async function getLessonRecordings(
     recordings: merged,
     experimentalAvailable,
   };
+}
+
+/**
+ * «Записи» в кабинете учителя: всё, что начал он сам, по всем аудиториям —
+ * и по тем, за которыми он больше не закреплён.
+ */
+export async function listMyRecordings(user: AccessTokenPayload): Promise<MyRecordingsResponse> {
+  if ((user.role !== "teacher" && user.role !== "admin") || user.lessonScope) {
+    throw new AppError(403, "forbidden", "Записи уроков доступны только персоналу");
+  }
+  const [rows, rawRows] = await Promise.all([
+    repo.listRecordingsStartedBy(user.sub, user.schoolId),
+    rawService.experimentalRecordingEnabled()
+      ? rawService.listRawRecordingsStartedBy(user.sub, user.schoolId)
+      : Promise.resolve([]),
+  ]);
+  const owned = [
+    ...(await Promise.all(rows.map(toOwned))),
+    ...(await Promise.all(rawRows.map(toOwnedRaw))),
+  ].sort((a, b) => b.item.startedAt.localeCompare(a.item.startedAt));
+  return { items: await denormalizeItems(user.schoolId, owned) };
 }
 
 const DEFAULT_ADMIN_PAGE_SIZE = 20;
@@ -403,7 +440,7 @@ export async function listAllRecordings(
   const offset = (page - 1) * pageSize;
   if (!rawService.experimentalRecordingEnabled()) {
     const { rows, total } = await repo.listRecordingsForSchool(user.schoolId, { limit: pageSize, offset });
-    return { items: await denormalizeRecordings(user.schoolId, rows), total };
+    return { items: await denormalizeItems(user.schoolId, await Promise.all(rows.map(toOwned))), total };
   }
   // Экспериментальные записи — в том же архиве (пометка `method`). Две таблицы
   // сливаются по времени начала: берём из каждой первые offset+pageSize.
@@ -412,42 +449,50 @@ export async function listAllRecordings(
     rawService.listRawRecordingsForSchool(user.schoolId, offset + pageSize),
   ]);
   const merged = [
-    ...(await Promise.all(egressPart.rows.map(toWithDownload))),
-    ...(await Promise.all(rawPart.rows.map(rawService.toRawWithDownloadAndPoster))),
+    ...(await Promise.all(egressPart.rows.map(toOwned))),
+    ...(await Promise.all(rawPart.rows.map(toOwnedRaw))),
   ]
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .sort((a, b) => b.item.startedAt.localeCompare(a.item.startedAt))
     .slice(offset, offset + pageSize);
   return { items: await denormalizeItems(user.schoolId, merged), total: egressPart.total + rawPart.total };
 }
 
-/** Докладывает `lessonTitle`/`teacherName` к строкам записей — общий шаг для списка и одной записи. */
-async function denormalizeRecordings(
-  schoolId: string,
-  rows: RecordingRow[],
-): Promise<AdminRecordingsListResponse["items"]> {
-  return denormalizeItems(schoolId, await Promise.all(rows.map(toWithDownload)));
+/** Запись и тот, кто её начал. */
+interface OwnedRecording {
+  item: RecordingWithDownload;
+  startedBy: string;
 }
 
+const toOwned = async (row: RecordingRow): Promise<OwnedRecording> => ({
+  item: await toWithDownload(row),
+  startedBy: row.startedBy,
+});
+
+const toOwnedRaw = async (
+  row: Parameters<typeof rawService.toRawWithDownloadAndPoster>[0],
+): Promise<OwnedRecording> => ({
+  item: await rawService.toRawWithDownloadAndPoster(row),
+  startedBy: row.startedBy,
+});
+
+/** Докладывает `lessonTitle` и `teacherName` (кто начал запись) — общий шаг для списков и одной записи. */
 async function denormalizeItems(
   schoolId: string,
-  rows: RecordingWithDownload[],
+  rows: OwnedRecording[],
 ): Promise<AdminRecordingsListResponse["items"]> {
   const lessonTitles = await lessonsService.getLessonTitles(
     schoolId,
-    rows.map((r) => r.lessonId),
+    rows.map((r) => r.item.lessonId),
   );
-  const teacherIds = [...lessonTitles.values()].map((l) => l.teacherId);
-  const teacherNames = await usersService.getUserNames(schoolId, teacherIds);
-
-  return rows.map((row) => {
-    const lesson = lessonTitles.get(row.lessonId);
-    const teacherName = lesson ? teacherNames.get(lesson.teacherId)?.fullName : undefined;
-    return {
-      ...row,
-      lessonTitle: lesson?.title ?? "Урок удалён",
-      teacherName: teacherName ?? "—",
-    };
-  });
+  const names = await usersService.getUserNames(
+    schoolId,
+    rows.map((r) => r.startedBy),
+  );
+  return rows.map(({ item, startedBy }) => ({
+    ...item,
+    lessonTitle: lessonTitles.get(item.lessonId)?.title ?? "Урок удалён",
+    teacherName: names.get(startedBy)?.fullName ?? "—",
+  }));
 }
 
 /**
@@ -466,10 +511,10 @@ export async function getRecordingDetail(
   if (!row) {
     const raw = await findRawForAdmin(recordingId, user.schoolId);
     if (!raw) throw new AppError(404, "not_found", "Запись не найдена");
-    const [item] = await denormalizeItems(user.schoolId, [await rawService.toRawWithDownloadAndPoster(raw)]);
+    const [item] = await denormalizeItems(user.schoolId, [await toOwnedRaw(raw)]);
     return item!;
   }
-  const [item] = await denormalizeRecordings(user.schoolId, [row]);
+  const [item] = await denormalizeItems(user.schoolId, [await toOwned(row)]);
   return item!;
 }
 

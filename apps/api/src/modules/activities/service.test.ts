@@ -163,6 +163,7 @@ beforeEach(() => {
     id: LESSON,
     schoolId: SCHOOL,
     teacherId: TEACHER,
+    teacherIds: [TEACHER],
   });
   materialsServiceMock.getLatestMaterial.mockResolvedValue({
     materialId: MATERIAL,

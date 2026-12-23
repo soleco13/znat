@@ -55,12 +55,23 @@ export function parseLessonSettings(raw: unknown): LessonSettings {
 
 type LessonRow = NonNullable<Awaited<ReturnType<typeof repo.findLessonById>>>;
 
-function toSummary(row: LessonRow, teacherName: string): LessonSummary {
+type TeacherNames = Awaited<ReturnType<typeof usersService.getUserNames>>;
+
+const teacherNamesOf = (schoolId: string, rows: LessonRow[]): Promise<TeacherNames> =>
+  usersService.getUserNames(
+    schoolId,
+    rows.flatMap((r) => r.teacherIds),
+  );
+
+function toSummary(row: LessonRow, names: TeacherNames): LessonSummary {
   return {
     id: row.id,
     title: row.title,
-    teacherId: row.teacherId,
-    teacherName,
+    // Имени нет — аккаунт удалён.
+    teachers: row.teacherIds.flatMap((id) => {
+      const fullName = names.get(id)?.fullName;
+      return fullName ? [{ id, fullName }] : [];
+    }),
     scheduledAt: row.startsAt ? row.startsAt.toISOString() : null,
     settings: parseLessonSettings(row.settings),
     joinToken: row.joinToken,
@@ -71,10 +82,22 @@ function toSummary(row: LessonRow, teacherName: string): LessonSummary {
 
 // ─── Чтение, нужное другим модулям (rooms, decks, activities, recordings) ─────
 
+/** Урок школы. Ведёт ли его учитель — `lesson.teacherIds.includes(user.sub)`: учителей может быть несколько. */
 export async function getLesson(schoolId: string, id: string) {
   const lesson = await repo.findLessonById(id, schoolId);
   if (!lesson) throw new AppError(404, "not_found", "Урок не найден");
   return lesson;
+}
+
+/** Урок открыт админу школы и его учителям; чужой урок учителю — 404, как несуществующий. */
+export async function assertStaffLesson(
+  user: { sub: string; role: string; schoolId: string },
+  id: string,
+): Promise<void> {
+  const lesson = await getLesson(user.schoolId, id);
+  if (user.role === "teacher" && !lesson.teacherIds.includes(user.sub)) {
+    throw new AppError(404, "not_found", "Урок не найден");
+  }
 }
 
 /**
@@ -100,13 +123,13 @@ export async function getLessonByLivekitRoom(livekitRoom: string) {
   return repo.findLessonByLivekitRoom(livekitRoom);
 }
 
-/** Заголовок урока + teacherId пачкой по id — для админ-списка записей (recordings/service.ts). */
+/** Заголовки уроков пачкой по id — для списков записей (recordings/service.ts). */
 export async function getLessonTitles(
   schoolId: string,
   lessonIds: string[],
-): Promise<Map<string, { title: string; teacherId: string }>> {
+): Promise<Map<string, { title: string }>> {
   const rows = await repo.listLessonTitlesByIds([...new Set(lessonIds)], schoolId);
-  return new Map(rows.map((r) => [r.id, { title: r.title, teacherId: r.teacherId }]));
+  return new Map(rows.map((r) => [r.id, { title: r.title }]));
 }
 
 // ─── Гостевой вход: разрешение токена (сам JWT/куки — Э12.4) ──────────────────
@@ -134,17 +157,36 @@ export async function createLesson(
   schoolId: string,
   input: AdminCreateLessonRequest,
 ): Promise<LessonSummary> {
-  const teacher = await usersService.assertTeacher(schoolId, input.teacherId);
+  const teacherIds = [...new Set(input.teacherIds)];
+  for (const teacherId of teacherIds) await usersService.assertTeacher(schoolId, teacherId);
   const settings = lessonSettingsSchema.parse(input.settings ?? {});
   const row = await repo.insertLesson({
     schoolId,
-    teacherId: input.teacherId,
+    teacherIds,
     title: input.title,
     joinToken: mintJoinToken(),
     scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
     settings,
   });
-  return toSummary(row, teacher.fullName);
+  return toSummary(row, await teacherNamesOf(schoolId, [row]));
+}
+
+type TeachersUnassignedListener = (schoolId: string, lessonId: string, userIds: string[]) => Promise<void>;
+const teachersUnassignedListeners: TeachersUnassignedListener[] = [];
+
+/** Подписка на снятие учителей с урока (`rooms`): открытые у них урок и доска должны закрыться сразу. */
+export function onTeachersUnassigned(listener: TeachersUnassignedListener): void {
+  teachersUnassignedListeners.push(listener);
+}
+
+/**
+ * Новый список учителей урока: основной остаётся прежним, пока он в списке, —
+ * от его имени действуют внешние участники с правами учителя
+ * (`plugins/authenticate.ts`), и перестановка галочек не должна это менять.
+ */
+export function orderTeacherIds(currentMainId: string, next: string[]): string[] {
+  const unique = [...new Set(next)];
+  return unique.includes(currentMainId) ? [currentMainId, ...unique.filter((id) => id !== currentMainId)] : unique;
 }
 
 export async function updateLesson(
@@ -153,12 +195,12 @@ export async function updateLesson(
   input: UpdateLessonRequest,
 ): Promise<LessonSummary> {
   const current = await getLesson(schoolId, id);
-  if (input.teacherId && input.teacherId !== current.teacherId) {
-    await usersService.assertTeacher(schoolId, input.teacherId);
+  const teacherIds = input.teacherIds ? orderTeacherIds(current.teacherId, input.teacherIds) : undefined;
+  for (const teacherId of teacherIds ?? []) {
+    if (!current.teacherIds.includes(teacherId)) await usersService.assertTeacher(schoolId, teacherId);
   }
   const patch: Parameters<typeof repo.updateLesson>[2] = {};
   if (input.title !== undefined) patch.title = input.title;
-  if (input.teacherId !== undefined) patch.teacherId = input.teacherId;
   if (input.scheduledAt !== undefined && input.scheduledAt !== null) {
     patch.startsAt = new Date(input.scheduledAt);
   }
@@ -168,10 +210,17 @@ export async function updateLesson(
       ...input.settings,
     }) as Record<string, unknown>;
   }
-  const row = await repo.updateLesson(id, schoolId, patch);
+  const row = await repo.updateLesson(id, schoolId, patch, teacherIds);
   if (!row) throw new AppError(404, "not_found", "Урок не найден");
-  const teacher = await usersService.getUserForAuth(schoolId, row.teacherId);
-  return toSummary(row, teacher?.fullName ?? "—");
+  const removed = teacherIds ? current.teacherIds.filter((t) => !teacherIds.includes(t)) : [];
+  if (removed.length > 0) {
+    for (const listener of teachersUnassignedListeners) {
+      await listener(schoolId, id, removed).catch((err: unknown) =>
+        logTaskFailure("lessons.teachers_unassigned_listener", err, { lessonId: id }),
+      );
+    }
+  }
+  return toSummary(row, await teacherNamesOf(schoolId, [row]));
 }
 
 export async function deleteLesson(schoolId: string, id: string): Promise<void> {
@@ -202,7 +251,7 @@ export async function rotateJoinLink(schoolId: string, id: string) {
   return { joinToken: token, joinPath: joinPath(token) };
 }
 
-/** admin — все уроки школы; teacher — только свои (§1.4 план-ТЗ). */
+/** admin — все уроки школы; teacher — только закреплённые за ним (§1.4 план-ТЗ). */
 export async function listLessons(
   schoolId: string,
   requester: { sub: string; role: string },
@@ -211,17 +260,13 @@ export async function listLessons(
     schoolId,
     ownerTeacherId: requester.role === "teacher" ? requester.sub : undefined,
   });
-  const names = await usersService.getUserNames(
-    schoolId,
-    rows.map((r) => r.teacherId),
-  );
-  return rows.map((r) => toSummary(r, names.get(r.teacherId)?.fullName ?? "—"));
+  const names = await teacherNamesOf(schoolId, rows);
+  return rows.map((r) => toSummary(r, names));
 }
 
 export async function getLessonSummary(schoolId: string, id: string): Promise<LessonSummary> {
   const row = await getLesson(schoolId, id);
-  const teacher = await usersService.getUserForAuth(schoolId, row.teacherId);
-  return toSummary(row, teacher?.fullName ?? "—");
+  return toSummary(row, await teacherNamesOf(schoolId, [row]));
 }
 
 // ─── Журнал посещений ───────────────────────────────────────────────────────
@@ -323,7 +368,7 @@ export async function ensureStarterRoom(schoolId: string, teacherId: string): Pr
 export async function ensureRooms(schoolId: string, teacherId: string, count: number): Promise<void> {
   let n = await repo.countLessons(schoolId);
   while (n < count) {
-    await createLesson(schoolId, { title: n === 0 ? "Моя аудитория" : `Аудитория ${n + 1}`, teacherId });
+    await createLesson(schoolId, { title: n === 0 ? "Моя аудитория" : `Аудитория ${n + 1}`, teacherIds: [teacherId] });
     n += 1;
   }
 }

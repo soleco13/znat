@@ -248,6 +248,28 @@ export const lessons = pgTable(
   (t) => [index("lessons_school_starts_idx").on(t.schoolId, t.startsAt)],
 );
 
+/**
+ * Остальные учителя аудитории (2026-12-23): основной — `lessons.teacher_id`,
+ * здесь — те, кого администратор закрепил вместе с ним. Права у всех равны;
+ * полный список отдаёт `lessons/service.ts#getLesson` в поле `teacherIds`.
+ */
+export const lessonTeachers = pgTable(
+  "lesson_teachers",
+  {
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references(() => lessons.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.lessonId, t.userId] }),
+    index("lesson_teachers_user_idx").on(t.userId),
+  ],
+);
+
 export const lessonParticipants = pgTable(
   "lesson_participants",
   {

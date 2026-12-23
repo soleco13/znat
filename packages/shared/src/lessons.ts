@@ -53,21 +53,24 @@ export type LessonSettings = z.infer<typeof lessonSettingsSchema>;
 /** Дефолтные настройки урока — единая точка, чтобы бэк и фронт не расходились. */
 export const defaultLessonSettings = (): LessonSettings => lessonSettingsSchema.parse({});
 
-/** Тело `POST /lessons` — только admin (§1.2/§1.4 план-ТЗ). Учитель обязателен, настройки опциональны (мержатся с дефолтами). */
+/** Учителя урока (2026-12-23): права у всех равны, основной — первый. */
+const lessonTeacherIdsSchema = z.array(z.string().uuid()).min(1).max(100);
+
+/** Тело `POST /lessons` — только admin (§1.2/§1.4 план-ТЗ). Хотя бы один учитель обязателен, настройки опциональны (мержатся с дефолтами). */
 export const adminCreateLessonRequestSchema = z.object({
   title: z.string().trim().min(1).max(200),
-  teacherId: z.string().uuid(),
+  teacherIds: lessonTeacherIdsSchema,
   /** Плановое время — только метка для сортировки в списке, ничего не гейтит (§1.1 план-ТЗ). */
   scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
   settings: lessonSettingsSchema.partial().optional(),
 });
 export type AdminCreateLessonRequest = z.infer<typeof adminCreateLessonRequestSchema>;
 
-/** Тело `PATCH /lessons/:id` — имя, учитель, плановое время, настройки; только admin. Пустой запрос допустим (no-op). */
+/** Тело `PATCH /lessons/:id` — имя, учителя (список целиком), плановое время, настройки; только admin. Пустой запрос допустим (no-op). */
 export const updateLessonRequestSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
-    teacherId: z.string().uuid().optional(),
+    teacherIds: lessonTeacherIdsSchema.optional(),
     scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
     settings: lessonSettingsSchema.partial().optional(),
   })
@@ -93,8 +96,8 @@ export const lessonJoinCodeSchema = z.string().regex(/^(?=[a-z0-9]*\d)[a-z0-9]{1
 export const lessonSummarySchema = z.object({
   id: z.string().uuid(),
   title: z.string(),
-  teacherId: z.string().uuid(),
-  teacherName: z.string(),
+  /** Все учителя урока, основной — первый. */
+  teachers: z.array(z.object({ id: z.string().uuid(), fullName: z.string() })),
   scheduledAt: z.string().nullable(),
   settings: lessonSettingsSchema,
   joinToken: z.string(),

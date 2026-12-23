@@ -4,6 +4,7 @@ import type { RecordingStatus, RecordingWithDownload } from "@school/shared";
 
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/shared/api-client";
+import { useAuthStore } from "@/shared/auth-store";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -44,6 +45,8 @@ export function RecordingPanel({
   recordingActive: boolean;
   onActiveChange: (active: boolean) => void;
 }) {
+  // Учителю сервер отдаёт только записи, которые начал он сам.
+  const isAdmin = useAuthStore((s) => s.user?.role) === "admin";
   const [recordings, setRecordings] = useState<RecordingWithDownload[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeSince, setActiveSince] = useState<string | null>(null);
@@ -195,7 +198,7 @@ export function RecordingPanel({
           aria-expanded={expanded}
           className="flex h-9 items-center gap-1 self-start rounded-full px-1 text-[13px] font-semibold text-text-2 transition-colors hover:text-foreground"
         >
-          Записи этого урока · {past.length}
+          {isAdmin ? "Записи этого урока" : "Ваши записи этого урока"} · {past.length}
           <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} aria-hidden />
         </button>
       ) : null}

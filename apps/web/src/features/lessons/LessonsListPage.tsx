@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookOpen,
   CalendarDays,
+  ChevronDown,
   Link2,
   MoreVertical,
   Pencil,
@@ -23,6 +24,7 @@ import type {
 } from "@school/shared";
 import { defaultLessonSettings } from "@school/shared";
 
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/shared/auth-store";
 import { useAsync } from "@/shared/hooks/use-async";
 import { ApiError } from "@/shared/api-client";
@@ -49,6 +51,7 @@ import {
 } from "@/shared/ui/dialog";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -128,7 +131,7 @@ const SETTINGS_FIELDS: { key: keyof LessonSettings; label: string; hint: string 
 
 interface LessonFormValue {
   title: string;
-  teacherId: string;
+  teacherIds: string[];
   scheduledAt: string;
   settings: Partial<LessonSettings>;
 }
@@ -141,6 +144,66 @@ function toLocalInput(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(
     d.getMinutes(),
   )}`;
+}
+
+/** «Анна Петрова, Иван Сидоров и ещё 2» — строка аудитории остаётся в одну-две строки. */
+function teachersLabel(teachers: { fullName: string }[]): string {
+  if (teachers.length === 0) return "—";
+  const shown = teachers.slice(0, 2).map((t) => t.fullName).join(", ");
+  return teachers.length > 2 ? `${shown} и ещё ${teachers.length - 2}` : shown;
+}
+
+/** Учителя аудитории: список с галочками, меню не закрывается после каждого выбора. */
+function TeachersPicker({
+  teachers,
+  value,
+  onChange,
+}: {
+  teachers: UserResponse[];
+  value: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const selected = teachers.filter((t) => value.includes(t.id));
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-labelledby="lesson-teachers-label lesson-teachers-value"
+          className="flex h-10 w-full items-center justify-between gap-2 rounded-md border border-border bg-card px-3.5 py-2 text-left text-[15px] text-foreground shadow-xs transition-[border-color,box-shadow] focus:outline-none focus-visible:border-primary focus-visible:ring-[3.5px] focus-visible:ring-primary/15"
+        >
+          <span
+            id="lesson-teachers-value"
+            className={cn("min-w-0 truncate", selected.length === 0 && "text-muted-foreground")}
+          >
+            {selected.length === 0 ? "Выберите учителей" : teachersLabel(selected)}
+          </span>
+          <ChevronDown className="size-4 shrink-0 opacity-50" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="max-h-[min(320px,var(--radix-dropdown-menu-content-available-height))] w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto"
+      >
+        {teachers.length === 0 ? (
+          <div className="px-2 py-1.5 text-sm text-muted-foreground">Нет активных учителей и администраторов</div>
+        ) : (
+          teachers.map((t) => (
+            <DropdownMenuCheckboxItem
+              key={t.id}
+              checked={value.includes(t.id)}
+              onSelect={(e) => e.preventDefault()}
+              onCheckedChange={(on) => onChange(on ? [...value, t.id] : value.filter((id) => id !== t.id))}
+              className="min-h-10"
+            >
+              {t.fullName}
+              {t.role === "admin" ? " (администратор)" : ""}
+            </DropdownMenuCheckboxItem>
+          ))
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function LessonFormDialog({
@@ -158,7 +221,7 @@ function LessonFormDialog({
 }) {
   const [value, setValue] = useState<LessonFormValue>({
     title: "",
-    teacherId: "",
+    teacherIds: [],
     scheduledAt: "",
     settings: {},
   });
@@ -172,17 +235,18 @@ function LessonFormDialog({
       editing
         ? {
             title: editing.title,
-            teacherId: editing.teacherId,
+            // Отключённых учителей в списке выбора нет — не сохраняем их молча.
+            teacherIds: editing.teachers.map((t) => t.id).filter((id) => teachers.some((t) => t.id === id)),
             scheduledAt: toLocalInput(editing.scheduledAt),
             settings: { ...editing.settings },
           }
         : // Единственный, кто может вести урок (репетитор-одиночка), — выбран сразу.
-          { title: "", teacherId: teachers.length === 1 ? teachers[0]!.id : "", scheduledAt: "", settings: {} },
+          { title: "", teacherIds: teachers.length === 1 ? [teachers[0]!.id] : [], scheduledAt: "", settings: {} },
     );
   }, [open, editing, teachers]);
 
   async function submit() {
-    if (!value.title.trim() || !value.teacherId) return;
+    if (!value.title.trim() || value.teacherIds.length === 0) return;
     setSaving(true);
     setError(null);
     const scheduledAt = value.scheduledAt ? new Date(value.scheduledAt).toISOString() : null;
@@ -190,13 +254,13 @@ function LessonFormDialog({
       const saved = editing
         ? await updateLesson(editing.id, {
             title: value.title.trim(),
-            teacherId: value.teacherId,
+            teacherIds: value.teacherIds,
             scheduledAt,
             settings: value.settings,
           })
         : await createLesson({
             title: value.title.trim(),
-            teacherId: value.teacherId,
+            teacherIds: value.teacherIds,
             scheduledAt,
             settings: value.settings,
           });
@@ -234,29 +298,15 @@ function LessonFormDialog({
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label>Учитель</Label>
-            <Select
-              value={value.teacherId}
-              onValueChange={(teacherId) => setValue((v) => ({ ...v, teacherId }))}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Выберите учителя" />
-              </SelectTrigger>
-              <SelectContent>
-                {teachers.length === 0 ? (
-                  <div className="px-2 py-1.5 text-sm text-muted-foreground">
-                    Нет активных учителей и администраторов
-                  </div>
-                ) : (
-                  teachers.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.fullName}
-                      {t.role === "admin" ? " (администратор)" : ""}
-                    </SelectItem>
-                  ))
-                )}
-              </SelectContent>
-            </Select>
+            <Label id="lesson-teachers-label">Учителя</Label>
+            <TeachersPicker
+              teachers={teachers}
+              value={value.teacherIds}
+              onChange={(teacherIds) => setValue((v) => ({ ...v, teacherIds }))}
+            />
+            <p className="text-xs text-muted-foreground">
+              Каждый ведёт уроки под своим аккаунтом и видит только свои записи.
+            </p>
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -307,7 +357,7 @@ function LessonFormDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Отмена
           </Button>
-          <Button onClick={submit} loading={saving} disabled={!value.title.trim() || !value.teacherId}>
+          <Button onClick={submit} loading={saving} disabled={!value.title.trim() || value.teacherIds.length === 0}>
             {editing ? "Сохранить" : "Создать урок"}
           </Button>
         </DialogFooter>
@@ -580,7 +630,7 @@ function LessonRow({
             ) : null}
           </span>
           <div className="mt-0.5 text-sm text-muted-foreground">
-            {lesson.teacherName} · {formatSchedule(lesson.scheduledAt)}
+            {teachersLabel(lesson.teachers)} · {formatSchedule(lesson.scheduledAt)}
           </div>
         </div>
       </div>

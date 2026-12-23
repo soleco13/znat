@@ -121,7 +121,7 @@ async function assertLessonTeacher(user: AccessTokenPayload, lessonId: string) {
   }
   const lesson = await lessonsService.getLesson(user.schoolId, lessonId);
   if (user.role === "admin") return lesson;
-  if (user.role === "teacher" && lesson.teacherId === user.sub) return lesson;
+  if (user.role === "teacher" && lesson.teacherIds.includes(user.sub)) return lesson;
   throw new AppError(403, "forbidden", "Запускать задания в уроке может только его учитель");
 }
 
@@ -136,7 +136,7 @@ async function assertActivityOwner(user: AccessTokenPayload, activity: ActivityR
   }
   if (user.role === "admin") return;
   const lesson = await lessonsService.getLesson(user.schoolId, activity.lessonId);
-  if (user.role === "teacher" && lesson.teacherId === user.sub) return;
+  if (user.role === "teacher" && lesson.teacherIds.includes(user.sub)) return;
   throw new AppError(403, "forbidden", "Управлять заданием урока может только его учитель");
 }
 
@@ -159,7 +159,7 @@ async function assertLessonActorAccess(actor: LessonActor, lessonId: string): Pr
   }
   const lesson = await lessonsService.getLesson(actor.schoolId, lessonId);
   if (actor.role === "admin") return;
-  if (actor.role === "teacher" && lesson.teacherId === actor.participantId) return;
+  if (actor.role === "teacher" && lesson.teacherIds.includes(actor.participantId)) return;
   throw new AppError(403, "forbidden", "Нет доступа к заданиям этого урока");
 }
 

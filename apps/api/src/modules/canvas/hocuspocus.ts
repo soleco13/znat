@@ -278,7 +278,7 @@ async function assertStaffLessonAccess(
 
   if (user.role === "admin") return;
   if (user.role === "teacher") {
-    if (lesson.teacherId !== user.sub) {
+    if (!lesson.teacherIds.includes(user.sub)) {
       throw new AppError(403, "forbidden", "Вы не ведёте этот урок");
     }
     return;

@@ -204,7 +204,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   envMock.env.RAW_RECORDER_SECRET = undefined;
   envMock.env.RECORDING_EXPERIMENTAL_SCHOOL_IDS = [];
-  lessonsMock.getLesson.mockResolvedValue({ id: LESSON, schoolId: SCHOOL, teacherId: TEACHER });
+  lessonsMock.getLesson.mockResolvedValue({ id: LESSON, schoolId: SCHOOL, teacherId: TEACHER, teacherIds: [TEACHER] });
   lessonsMock.ensureLivekitRoom.mockResolvedValue(`lesson-${LESSON}`);
   repoMock.findActiveRecordingForLesson.mockResolvedValue(null);
   repoMock.insertRecording.mockImplementation(async (input: Record<string, unknown>) => egressRow(input));

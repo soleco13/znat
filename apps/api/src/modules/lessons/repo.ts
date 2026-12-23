@@ -1,35 +1,64 @@
-import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db/client.js";
-import { lessonMaterials, lessonParticipants, lessons } from "../../db/schema.js";
+import { lessonMaterials, lessonParticipants, lessons, lessonTeachers } from "../../db/schema.js";
 
 // ─── Урок (Э12: постоянный, без группы/расписания/статуса) ────────────────────
 
+/**
+ * Урок вместе со всеми его учителями: `teacherIds` — основной первым, дальше
+ * остальные. По этому полю проверяются права, поэтому его несёт каждая выборка урока.
+ */
+const lessonWithTeachers = {
+  ...getTableColumns(lessons),
+  teacherIds: sql<string[]>`array_prepend("lessons"."teacher_id", array(
+    select lt.user_id from lesson_teachers lt
+    where lt.lesson_id = "lessons"."id" and lt.user_id <> "lessons"."teacher_id"
+    order by lt.created_at, lt.user_id
+  ))::text[]`,
+};
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Записать остальных учителей урока целиком (основной — в `lessons.teacher_id`). */
+async function replaceCoTeachers(tx: Tx, lessonId: string, userIds: string[]): Promise<void> {
+  await tx.delete(lessonTeachers).where(eq(lessonTeachers.lessonId, lessonId));
+  if (userIds.length > 0) {
+    await tx.insert(lessonTeachers).values(userIds.map((userId) => ({ lessonId, userId })));
+  }
+}
+
 export async function insertLesson(input: {
   schoolId: string;
-  teacherId: string;
+  /** Все учителя урока, основной — первый. */
+  teacherIds: string[];
   title: string;
   joinToken: string;
   scheduledAt: Date | null;
   settings: unknown;
 }) {
-  const [row] = await db
-    .insert(lessons)
-    .values({
-      schoolId: input.schoolId,
-      teacherId: input.teacherId,
-      title: input.title,
-      joinToken: input.joinToken,
-      // `starts_at` NOT NULL с дефолтом — используем как «плановое время».
-      ...(input.scheduledAt ? { startsAt: input.scheduledAt } : {}),
-      settings: input.settings as Record<string, unknown>,
-    })
-    .returning();
-  return row!;
+  const [mainTeacherId, ...others] = input.teacherIds;
+  const id = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(lessons)
+      .values({
+        schoolId: input.schoolId,
+        teacherId: mainTeacherId!,
+        title: input.title,
+        joinToken: input.joinToken,
+        // `starts_at` NOT NULL с дефолтом — используем как «плановое время».
+        ...(input.scheduledAt ? { startsAt: input.scheduledAt } : {}),
+        settings: input.settings as Record<string, unknown>,
+      })
+      .returning({ id: lessons.id });
+    await replaceCoTeachers(tx, row!.id, others);
+    return row!.id;
+  });
+  return (await findLessonById(id, input.schoolId))!;
 }
 
 export async function findLessonById(id: string, schoolId: string) {
   const rows = await db
-    .select()
+    .select(lessonWithTeachers)
     .from(lessons)
     .where(and(eq(lessons.id, id), eq(lessons.schoolId, schoolId)))
     .limit(1);
@@ -38,7 +67,7 @@ export async function findLessonById(id: string, schoolId: string) {
 
 /** Урок по токену прямой ссылки (Э12, гостевой вход `/j/:token`). Без привязки к школе — токен сам по себе секрет. */
 export async function findLessonByJoinToken(joinToken: string) {
-  const rows = await db.select().from(lessons).where(eq(lessons.joinToken, joinToken)).limit(1);
+  const rows = await db.select(lessonWithTeachers).from(lessons).where(eq(lessons.joinToken, joinToken)).limit(1);
   return rows[0] ?? null;
 }
 
@@ -49,7 +78,7 @@ export async function findLessonByJoinToken(joinToken: string) {
  * хеша текущей ссылки урока (`lt` в payload).
  */
 export async function findLessonByIdAnySchool(id: string) {
-  const rows = await db.select().from(lessons).where(eq(lessons.id, id)).limit(1);
+  const rows = await db.select(lessonWithTeachers).from(lessons).where(eq(lessons.id, id)).limit(1);
   return rows[0] ?? null;
 }
 
@@ -59,7 +88,7 @@ export async function findLessonByIdAnySchool(id: string) {
  * а подлинность подтверждается подписью в самом вебхуке, не сессией пользователя.
  */
 export async function findLessonByLivekitRoom(livekitRoom: string) {
-  const rows = await db.select().from(lessons).where(eq(lessons.livekitRoom, livekitRoom)).limit(1);
+  const rows = await db.select(lessonWithTeachers).from(lessons).where(eq(lessons.livekitRoom, livekitRoom)).limit(1);
   return rows[0] ?? null;
 }
 
@@ -68,18 +97,23 @@ export async function updateLesson(
   schoolId: string,
   patch: {
     title?: string;
-    teacherId?: string;
     startsAt?: Date;
     settings?: Record<string, unknown>;
   },
+  /** Все учителя урока (основной — первый); нет — список не меняется. */
+  teacherIds?: string[],
 ) {
-  if (Object.keys(patch).length === 0) return findLessonById(id, schoolId);
-  const [row] = await db
-    .update(lessons)
-    .set(patch)
-    .where(and(eq(lessons.id, id), eq(lessons.schoolId, schoolId)))
-    .returning();
-  return row ?? null;
+  await db.transaction(async (tx) => {
+    const set = { ...patch, ...(teacherIds ? { teacherId: teacherIds[0]! } : {}) };
+    if (Object.keys(set).length === 0) return;
+    const [row] = await tx
+      .update(lessons)
+      .set(set)
+      .where(and(eq(lessons.id, id), eq(lessons.schoolId, schoolId)))
+      .returning({ id: lessons.id });
+    if (row && teacherIds) await replaceCoTeachers(tx, id, teacherIds.slice(1));
+  });
+  return findLessonById(id, schoolId);
 }
 
 export async function setJoinToken(id: string, schoolId: string, joinToken: string) {
@@ -111,22 +145,28 @@ export async function setLivekitRoomIfEmpty(id: string, schoolId: string, liveki
   return row ?? null;
 }
 
-/** Список уроков: admin — все школы; teacher — только `ownerTeacherId`. Сортировка — плановое время, свежие сверху. */
+/** Список уроков: admin — все школы; teacher — только закреплённые за `ownerTeacherId`. Сортировка — плановое время, свежие сверху. */
 export async function listLessons(input: { schoolId: string; ownerTeacherId?: string }) {
   const conditions: SQL[] = [eq(lessons.schoolId, input.schoolId)];
-  if (input.ownerTeacherId) conditions.push(eq(lessons.teacherId, input.ownerTeacherId));
+  if (input.ownerTeacherId) {
+    const mine = db
+      .select({ id: lessonTeachers.lessonId })
+      .from(lessonTeachers)
+      .where(eq(lessonTeachers.userId, input.ownerTeacherId));
+    conditions.push(or(eq(lessons.teacherId, input.ownerTeacherId), inArray(lessons.id, mine))!);
+  }
   return db
-    .select()
+    .select(lessonWithTeachers)
     .from(lessons)
     .where(and(...conditions))
     .orderBy(desc(lessons.startsAt));
 }
 
-/** Заголовок + teacherId пачкой по id — для админ-списка записей (Э10, recordings/service.ts): без N+1 на каждую запись. */
+/** Заголовок пачкой по id — для админ-списка записей (Э10, recordings/service.ts): без N+1 на каждую запись. */
 export async function listLessonTitlesByIds(ids: string[], schoolId: string) {
   if (ids.length === 0) return [];
   return db
-    .select({ id: lessons.id, title: lessons.title, teacherId: lessons.teacherId })
+    .select({ id: lessons.id, title: lessons.title })
     .from(lessons)
     .where(and(inArray(lessons.id, ids), eq(lessons.schoolId, schoolId)));
 }

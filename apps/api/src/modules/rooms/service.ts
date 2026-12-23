@@ -22,6 +22,7 @@ import * as guestsService from "../guests/service.js";
 import type { LessonActor } from "../guests/service.js";
 import * as billingService from "../billing/service.js";
 import * as lessonsService from "../lessons/service.js";
+import * as usersService from "../users/service.js";
 import * as mediaService from "../media/service.js";
 import * as schoolSettingsService from "../school-settings/service.js";
 import * as presence from "./presence.js";
@@ -180,7 +181,7 @@ async function assertMembership(actor: LessonActor, lessonId: string) {
   }
   if (actor.role === "admin") return lesson;
   if (actor.role === "teacher") {
-    if (lesson.teacherId !== actor.participantId) {
+    if (!lesson.teacherIds.includes(actor.participantId)) {
       throw new AppError(403, "forbidden", "Вы не ведёте этот урок");
     }
     return lesson;
@@ -831,7 +832,7 @@ export async function lowerHands(
   targetUserId?: string,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может опускать руки участникам");
   }
@@ -859,7 +860,7 @@ export async function setPinned(
   pinned: boolean,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может закреплять участников в сетке видео");
   }
@@ -884,7 +885,7 @@ export async function setLessonMode(
   mode: LessonMode,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может менять режим урока");
   }
@@ -935,7 +936,7 @@ export async function setLessonStage(
   stage: LessonStage,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может переключать стейдж");
   }
@@ -972,7 +973,7 @@ export async function updatePermissions(
   patch: UpdateParticipantPermissionsRequest,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может менять права участников");
   }
@@ -1018,7 +1019,7 @@ export async function setDrawForAllStudents(
   canDraw: boolean,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может управлять правом рисования всех участников");
   }
@@ -1041,7 +1042,7 @@ export async function muteParticipantNow(
   targetUserId: string,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может глушить микрофоны участников");
   }
@@ -1057,7 +1058,7 @@ export async function muteParticipantNow(
 /** «Мьют всех» (Э2.5) — глушит микрофоны всех подключённых учеников одной кнопкой, учителя не трогает. */
 export async function muteAllNow(schoolId: string, lessonId: string, requester: AccessTokenPayload): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может заглушить всех участников");
   }
@@ -1077,7 +1078,7 @@ async function assertLessonTeacher(
   message: string,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", message);
   }
@@ -1222,6 +1223,41 @@ async function evictAllGuestsAfterLinkRotation(lessonId: string): Promise<void> 
 }
 
 lessonsService.onJoinLinkRotated(evictAllGuestsAfterLinkRotation);
+
+/**
+ * Администратор убрал учителей из аудитории: новые запросы и так не проходят
+ * (список учителей читается на каждом), но открытые WS, доска и медиа жили бы
+ * дальше. Администратор школы доступ сохраняет — он входит в любой урок.
+ * Отметка «вышел» закрывает возврат в медиа старым токеном
+ * (`handleParticipantJoinedWebhook`); новый `/join` её снимает.
+ */
+async function evictUnassignedTeachers(schoolId: string, lessonId: string, userIds: string[]): Promise<void> {
+  for (const userId of userIds) {
+    try {
+      const user = await usersService.getUserForAuth(schoolId, userId);
+      if (user?.role === "admin") continue;
+      const slots = [...(await presence.listSessionSlots(lessonId, userId)).keys()];
+      await presence.markLeft(lessonId, userId, mediaService.mediaTokenTtlSeconds("staff") + LEFT_MARK_MARGIN_SECONDS);
+      if (!(await presence.getParticipant(lessonId, userId))) continue;
+      await presence.clearSessionSlots(lessonId, userId);
+      await presence.removeParticipant(lessonId, userId);
+      await presence.releaseScreenShare(lessonId, userId);
+      await repo.closeOpenSession(lessonId, userId);
+      emitRoomEvent(lessonId, { type: "participant_removed", userId, reason: "unassigned" });
+      canvasService.disconnectCanvasParticipant(lessonId, userId);
+      const livekitRoom = await lessonsService.findLivekitRoom(lessonId);
+      if (!livekitRoom) continue;
+      for (const slot of new Set([1, ...slots])) {
+        await mediaService.removeParticipant(livekitRoom, mediaService.mediaIdentity(userId, slot));
+      }
+    } catch (err) {
+      logTaskFailure("rooms.evict_unassigned_teacher", err, { lessonId, participantId: userId });
+    }
+  }
+  await scheduleAutoEndIfEmpty(lessonId);
+}
+
+lessonsService.onTeachersUnassigned(evictUnassignedTeachers);
 
 /** «Закрыть вход» — новые ученики по ссылке не попадут, уже бывшие на уроке вернуться могут. */
 export async function setEntryLocked(
@@ -1511,7 +1547,7 @@ export async function deleteChatMessage(
   messageId: string,
 ): Promise<void> {
   const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherId === requester.sub;
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
   if (requester.role !== "admin" && !isOwnerTeacher) {
     throw new AppError(403, "forbidden", "Только учитель урока может модерировать чат");
   }

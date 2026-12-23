@@ -25,7 +25,6 @@ import { ErrorState } from "@/shared/ui/error-state";
 import { Kbd } from "@/shared/ui/kbd";
 import { Loader } from "@/shared/ui/loader";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { getLesson } from "@/features/lessons/lessons-api.js";
 import { EXPIRY_WARN_DAYS, PosterImage, recordingHref } from "./RecordingCard.js";
 import { RecordingPlayer } from "./RecordingPlayer.js";
 import {
@@ -35,7 +34,7 @@ import {
   formatRecordingDate,
   STATUS_LABEL,
 } from "./format.js";
-import { getLessonRecordings } from "./recordings-api.js";
+import { listMyRecordings } from "./recordings-api.js";
 
 /** Пока запись обрабатывается, переспрашиваем сервер — видео появится само. */
 const PROCESSING_POLL_MS = 15_000;
@@ -90,18 +89,17 @@ function PlayerState({ rec }: { rec: RecordingWithDownload }) {
 
 /**
  * Просмотр записи из кабинета учителя (макет «Просмотр записи»). Данные —
- * из `GET /lessons/:id/recordings`: он открыт учителю своего урока и сразу
- * даёт соседние записи для колонки «Другие записи урока».
+ * из `GET /recordings`: там только записи, которые начал он сам, и они
+ * доступны, даже если аудиторию за ним больше не закрепляют.
  */
 export function LessonRecordingPage() {
   const { lessonId, recordingId } = useParams<{ lessonId: string; recordingId: string }>();
   const backTo = "/recordings";
 
-  const lessonAsync = useAsync(() => getLesson(lessonId!), [lessonId]);
-  const recsAsync = useAsync(() => getLessonRecordings(lessonId!), [lessonId]);
-  const all = recsAsync.data?.recordings ?? [];
+  const recsAsync = useAsync(listMyRecordings, []);
+  const all = (recsAsync.data ?? []).filter((r) => r.lessonId === lessonId);
   const rec = all.find((r) => r.id === recordingId) ?? null;
-  const others = all.filter((r) => r.id !== recordingId && r.status !== "aborted");
+  const others = all.filter((r) => r.id !== recordingId);
 
   const processing = rec?.status === "processing" || rec?.status === "starting" || rec?.status === "recording";
   const reloadRecs = recsAsync.reload;
@@ -111,10 +109,10 @@ export function LessonRecordingPage() {
     return () => window.clearInterval(timer);
   }, [processing, reloadRecs]);
 
-  const title = lessonAsync.data?.title ?? "Запись урока";
+  const title = rec?.lessonTitle ?? "Запись урока";
   const left = rec ? daysLeft(rec.expiresAt) : null;
   const soon = left != null && left <= EXPIRY_WARN_DAYS;
-  const loading = recsAsync.loading || lessonAsync.loading;
+  const loading = recsAsync.loading;
 
   return (
     <div className="flex flex-col gap-5 sm:gap-7">
@@ -213,7 +211,7 @@ export function LessonRecordingPage() {
           </section>
 
           <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-3 lg:sticky lg:top-6">
-            <h2 className="text-base font-bold tracking-[-0.02em] text-foreground">Другие записи урока</h2>
+            <h2 className="text-base font-bold tracking-[-0.02em] text-foreground">Другие ваши записи урока</h2>
             {others.length === 0 ? (
               <p className="text-[13.5px] text-muted-foreground">Других записей у этого урока нет.</p>
             ) : (

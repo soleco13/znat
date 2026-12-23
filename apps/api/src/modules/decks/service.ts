@@ -47,7 +47,7 @@ async function assertCanManageLesson(user: AccessTokenPayload, lessonId: string)
   }
   const lesson = await lessonsService.getLesson(user.schoolId, lessonId);
   if (user.role === "admin") return lesson;
-  if (user.role === "teacher" && lesson.teacherId === user.sub) return lesson;
+  if (user.role === "teacher" && lesson.teacherIds.includes(user.sub)) return lesson;
   throw new AppError(403, "forbidden", "Управлять презентациями урока может только его учитель");
 }
 
@@ -63,7 +63,7 @@ async function assertLessonViewer(user: AccessTokenPayload, lessonId: string) {
   }
   const lesson = await lessonsService.getLesson(user.schoolId, lessonId);
   if (user.role === "admin") return lesson;
-  if (user.role === "teacher" && lesson.teacherId === user.sub) return lesson;
+  if (user.role === "teacher" && lesson.teacherIds.includes(user.sub)) return lesson;
   throw new AppError(403, "forbidden", "Нет доступа к этому уроку");
 }
 
@@ -302,7 +302,7 @@ function toDeckDto(deck: DeckRow, slides: SlideRow[], includeNotes: boolean): De
 
 export async function listDecks(user: AccessTokenPayload, lessonId: string): Promise<Deck[]> {
   const lesson = await assertLessonViewer(user, lessonId);
-  const includeNotes = user.role === "admin" || (user.role === "teacher" && lesson.teacherId === user.sub);
+  const includeNotes = user.role === "admin" || (user.role === "teacher" && lesson.teacherIds.includes(user.sub));
   const rows = await repo.listDecksByLesson(lessonId);
   const slides = await repo.listSlidesForDecks(rows.map((d) => d.id));
   const byDeck = new Map<string, typeof slides>();

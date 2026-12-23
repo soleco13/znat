@@ -67,14 +67,14 @@ describe("resolveStaffLessonByLink (GET /j/:token/staff)", () => {
   const TEACHER_ID = "33333333-3333-3333-3333-333333333333";
 
   it("учителю урока и админу школы отдаёт id урока", async () => {
-    lessonsServiceMock.resolveJoinToken.mockResolvedValue(lessonRow({ teacherId: TEACHER_ID }));
+    lessonsServiceMock.resolveJoinToken.mockResolvedValue(lessonRow({ teacherIds: ["99999999-9999-4999-8999-999999999999", TEACHER_ID] }));
 
     await expect(resolveStaffLessonByLink(JOIN_TOKEN, { sub: TEACHER_ID, schoolId: SCHOOL_ID, role: "teacher" })).resolves.toEqual({ lessonId: LESSON_ID, schoolId: SCHOOL_ID });
     await expect(resolveStaffLessonByLink(JOIN_TOKEN, { sub: "x", schoolId: SCHOOL_ID, role: "admin" })).resolves.toEqual({ lessonId: LESSON_ID, schoolId: SCHOOL_ID });
   });
 
   it("супер-админу платформы — любой урок вместе со школой урока", async () => {
-    lessonsServiceMock.resolveJoinToken.mockResolvedValue(lessonRow({ teacherId: TEACHER_ID }));
+    lessonsServiceMock.resolveJoinToken.mockResolvedValue(lessonRow({ teacherIds: ["99999999-9999-4999-8999-999999999999", TEACHER_ID] }));
 
     await expect(
       resolveStaffLessonByLink(JOIN_TOKEN, { sub: "root", schoolId: "platform-school", role: "admin", superAdmin: true }),
@@ -82,7 +82,7 @@ describe("resolveStaffLessonByLink (GET /j/:token/staff)", () => {
   });
 
   it("чужому учителю, методисту и сотруднику другой школы — null", async () => {
-    lessonsServiceMock.resolveJoinToken.mockResolvedValue(lessonRow({ teacherId: TEACHER_ID }));
+    lessonsServiceMock.resolveJoinToken.mockResolvedValue(lessonRow({ teacherIds: ["99999999-9999-4999-8999-999999999999", TEACHER_ID] }));
 
     await expect(resolveStaffLessonByLink(JOIN_TOKEN, { sub: "other", schoolId: SCHOOL_ID, role: "teacher" })).resolves.toBeNull();
     await expect(resolveStaffLessonByLink(JOIN_TOKEN, { sub: TEACHER_ID, schoolId: SCHOOL_ID, role: "methodist" })).resolves.toBeNull();

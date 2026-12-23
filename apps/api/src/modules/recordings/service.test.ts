@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { AccessTokenPayload } from "@school/shared";
 
-const { repoMock, egressMock, lessonsMock, roomsMock, storageMock, schoolSettingsMock } = vi.hoisted(() => ({
+const { repoMock, egressMock, lessonsMock, usersMock, roomsMock, storageMock, schoolSettingsMock } = vi.hoisted(() => ({
   repoMock: {
     insertRecording: vi.fn(),
     findRecordingById: vi.fn(),
@@ -13,6 +13,8 @@ const { repoMock, egressMock, lessonsMock, roomsMock, storageMock, schoolSetting
     listAllActiveRecordings: vi.fn(),
     lessonHasActiveRecording: vi.fn(),
     listUnsettledRecordings: vi.fn(),
+    listRecordingsStartedBy: vi.fn(),
+    listRecordingsForSchool: vi.fn(),
   },
   roomsMock: {
     broadcastToLesson: vi.fn(),
@@ -31,7 +33,9 @@ const { repoMock, egressMock, lessonsMock, roomsMock, storageMock, schoolSetting
   lessonsMock: {
     getLesson: vi.fn(),
     ensureLivekitRoom: vi.fn(),
+    getLessonTitles: vi.fn(),
   },
+  usersMock: { getUserNames: vi.fn() },
   storageMock: {
     getSignedFileUrl: vi.fn(),
     deleteFile: vi.fn(),
@@ -81,6 +85,7 @@ vi.mock("../billing/service.js", () => ({
 }));
 vi.mock("../rooms/service.js", () => roomsMock);
 vi.mock("../storage/service.js", () => storageMock);
+vi.mock("../users/service.js", () => usersMock);
 vi.mock("../school-settings/service.js", () => schoolSettingsMock);
 vi.mock("../../plugins/env.js", () => ({
   env: {
@@ -101,6 +106,7 @@ const service = await import("./service.js");
 const SCHOOL = "11111111-1111-1111-1111-111111111111";
 const LESSON = "22222222-2222-2222-2222-222222222222";
 const TEACHER = "33333333-3333-3333-3333-333333333333";
+const COLLEAGUE = "55555555-5555-4555-8555-555555555555";
 const OTHER = "44444444-4444-4444-4444-444444444444";
 
 const teacherUser = { sub: TEACHER, schoolId: SCHOOL, role: "teacher" as const };
@@ -128,7 +134,7 @@ function row(over: Partial<Record<string, unknown>> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  lessonsMock.getLesson.mockResolvedValue({ id: LESSON, schoolId: SCHOOL, teacherId: TEACHER });
+  lessonsMock.getLesson.mockResolvedValue({ id: LESSON, schoolId: SCHOOL, teacherId: TEACHER, teacherIds: [TEACHER, COLLEAGUE] });
   lessonsMock.ensureLivekitRoom.mockResolvedValue(`lesson-${LESSON}`);
   repoMock.findActiveRecordingForLesson.mockResolvedValue(null);
   repoMock.insertRecording.mockImplementation(async (v: Record<string, unknown>) => row(v));
@@ -160,7 +166,7 @@ describe("startLessonRecording (Э10.3, §10.4 ТЗ)", () => {
   });
 
   it("учителю чужого урока — 404, а не 403", async () => {
-    lessonsMock.getLesson.mockResolvedValue({ id: LESSON, schoolId: SCHOOL, teacherId: "someone-else" });
+    lessonsMock.getLesson.mockResolvedValue({ id: LESSON, schoolId: SCHOOL, teacherId: "someone-else", teacherIds: ["someone-else"] });
     await expect(service.startLessonRecording(teacherUser, LESSON)).rejects.toMatchObject({ statusCode: 404 });
   });
 
@@ -543,5 +549,72 @@ describe("runRecordingAutoStopOnce — запись без учителя/адм
     await service.runRecordingAutoStopOnce(T0);
     await expect(service.runRecordingAutoStopOnce(T0 + service.RECORDING_NO_STAFF_STOP_MS)).resolves.toBe(0);
     await expect(service.runRecordingAutoStopOnce(T0 + service.RECORDING_NO_STAFF_STOP_MS + 30_000)).resolves.toBe(1);
+  });
+});
+
+describe("чьи записи видны в общей аудитории (решение владельца 2026-12-23)", () => {
+  const colleagueUser = { sub: COLLEAGUE, schoolId: SCHOOL, role: "teacher" as const };
+  const mine = row({ id: "mine", status: "ready", startedBy: TEACHER });
+  const theirs = row({ id: "theirs", status: "ready", startedBy: COLLEAGUE });
+  const adminsOwn = row({ id: "admins", status: "ready", startedBy: OTHER });
+
+  beforeEach(() => {
+    repoMock.listRecordingsForLesson.mockResolvedValue([mine, theirs, adminsOwn]);
+    lessonsMock.getLessonTitles.mockResolvedValue(new Map([[LESSON, { title: "8Б" }]]));
+    usersMock.getUserNames.mockResolvedValue(
+      new Map([
+        [TEACHER, { fullName: "Первый" }],
+        [COLLEAGUE, { fullName: "Второй" }],
+        [OTHER, { fullName: "Админ" }],
+      ]),
+    );
+  });
+
+  const ids = async (user: AccessTokenPayload) =>
+    (await service.getLessonRecordings(user, LESSON)).recordings.map((r) => r.id);
+
+  it("учитель видит только начатые им, администратор — все", async () => {
+    expect(await ids(teacherUser)).toEqual(["mine"]);
+    expect(await ids(colleagueUser)).toEqual(["theirs"]);
+    expect(await ids(adminUser)).toEqual(["mine", "theirs", "admins"]);
+  });
+
+  it("внешнему участнику с правами учителя архив основного учителя не отдаётся", async () => {
+    expect(await ids({ ...teacherUser, lessonScope: LESSON })).toEqual([]);
+  });
+
+  it("идущую запись коллеги учитель видит и может остановить, но ссылки на файл не получает", async () => {
+    const live = row({ id: "live", status: "recording", startedBy: COLLEAGUE });
+    repoMock.listRecordingsForLesson.mockResolvedValue([live]);
+    repoMock.findRecordingById.mockResolvedValue(live);
+    const res = await service.getLessonRecordings(teacherUser, LESSON);
+    expect(res.active?.id).toBe("live");
+    expect(res.recordings).toEqual([]);
+    await expect(service.stopLessonRecording(teacherUser, LESSON, "live")).resolves.not.toHaveProperty("url");
+    expect(egressMock.stopRecording).toHaveBeenCalled();
+  });
+
+  it("запись заводится на того, кто её начал, а не на основного учителя", async () => {
+    await service.startLessonRecording(colleagueUser, LESSON);
+    expect(repoMock.insertRecording).toHaveBeenCalledWith(expect.objectContaining({ startedBy: COLLEAGUE }));
+  });
+
+  it("кабинет: запрос строго по самому учителю, без проверки закрепления за аудиторией", async () => {
+    repoMock.listRecordingsStartedBy.mockResolvedValue([theirs]);
+    const { items } = await service.listMyRecordings(colleagueUser);
+    expect(repoMock.listRecordingsStartedBy).toHaveBeenCalledWith(COLLEAGUE, SCHOOL);
+    expect(items).toEqual([expect.objectContaining({ id: "theirs", lessonTitle: "8Б", teacherName: "Второй" })]);
+    expect(lessonsMock.getLesson).not.toHaveBeenCalled();
+  });
+
+  it("кабинет закрыт ученику и внешнему участнику", async () => {
+    await expect(service.listMyRecordings(studentUser)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(service.listMyRecordings({ ...teacherUser, lessonScope: LESSON })).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it("у администратора запись подписана тем, кто её начал", async () => {
+    repoMock.listRecordingsForSchool.mockResolvedValue({ rows: [theirs, mine], total: 2 });
+    const { items } = await service.listAllRecordings(adminUser, { page: 1, pageSize: 20 });
+    expect(items.map((i) => i.teacherName)).toEqual(["Второй", "Первый"]);
   });
 });

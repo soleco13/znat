@@ -42,6 +42,7 @@ const {
     getLessonForGuestSession: vi.fn(),
     findLivekitRoom: vi.fn().mockResolvedValue(null),
     onJoinLinkRotated: vi.fn(),
+    onTeachersUnassigned: vi.fn(),
   },
   usersServiceMock: {
     getUserForAuth: vi.fn(),
@@ -361,6 +362,11 @@ const roomsService = await import("./service.js");
 const onJoinLinkRotatedListener = lessonsServiceMock.onJoinLinkRotated.mock.calls[0]![0] as (
   lessonId: string,
 ) => Promise<void>;
+const onTeachersUnassignedListener = lessonsServiceMock.onTeachersUnassigned.mock.calls[0]![0] as (
+  schoolId: string,
+  lessonId: string,
+  userIds: string[],
+) => Promise<void>;
 const presence = (await import("./presence.js")) as unknown as { __clear: () => void };
 const presenceModule = await import("./presence.js");
 const { roomEvents } = await import("./events.js");
@@ -377,6 +383,7 @@ function baseLesson(overrides: Partial<Record<string, unknown>> = {}) {
     id: LESSON_ID,
     schoolId: SCHOOL_ID,
     teacherId: TEACHER_ID,
+    teacherIds: [TEACHER_ID],
     title: "Урок",
     subject: "Математика",
     startsAt: new Date(),
@@ -448,7 +455,7 @@ describe("join: контроль доступа", () => {
   });
 
   it("учитель, не ведущий этот урок, получает 403", async () => {
-    lessonsServiceMock.getLesson.mockResolvedValue(baseLesson({ teacherId: "77777777-7777-7777-7777-777777777777" }));
+    lessonsServiceMock.getLesson.mockResolvedValue(baseLesson({ teacherIds: ["77777777-7777-7777-7777-777777777777"] }));
 
     await expect(roomsService.join(staffActor(), LESSON_ID)).rejects.toMatchObject({
       statusCode: 403,
@@ -627,6 +634,32 @@ describe("защита от утёкшей ссылки: лимит, закры�
     // Отзыв — чтобы старый LiveKit-токен не пустил обратно в медиа (вебхук participant_joined).
     expect(guestsServiceMock.revokeGuestSession).toHaveBeenCalledWith("guest-1");
     expect(guestsServiceMock.revokeGuestSession).not.toHaveBeenCalledWith(TEACHER_ID);
+  });
+
+  it("учителя убрали из аудитории: WS, доска и медиа закрыты; админ и остальные остаются", async () => {
+    await roomsService.join(staffActor(), LESSON_ID);
+    await roomsService.join(guestActor("guest-1"), LESSON_ID);
+    lessonsServiceMock.findLivekitRoom.mockResolvedValue(`lesson-${LESSON_ID}`);
+    const events: unknown[] = [];
+    const listener = (m: unknown) => events.push(m);
+    roomEvents.on(LESSON_ID, listener);
+
+    usersServiceMock.getUserForAuth.mockResolvedValue({ role: "admin" });
+    await onTeachersUnassignedListener(SCHOOL_ID, LESSON_ID, [TEACHER_ID]);
+    expect(await presenceModule.getParticipant(LESSON_ID, TEACHER_ID)).not.toBeNull();
+
+    usersServiceMock.getUserForAuth.mockResolvedValue({ role: "teacher" });
+    await onTeachersUnassignedListener(SCHOOL_ID, LESSON_ID, [TEACHER_ID]);
+    roomEvents.off(LESSON_ID, listener);
+
+    expect(await presenceModule.getParticipant(LESSON_ID, TEACHER_ID)).toBeNull();
+    expect(await presenceModule.getParticipant(LESSON_ID, "guest-1")).not.toBeNull();
+    expect(events).toContainEqual({ type: "participant_removed", userId: TEACHER_ID, reason: "unassigned" });
+    expect(canvasServiceMock.disconnectCanvasParticipant).toHaveBeenCalledWith(LESSON_ID, TEACHER_ID);
+    expect(mediaServiceMock.removeParticipant).toHaveBeenCalled();
+    // Старым медиа-токеном обратно не войти (вебхук participant_joined).
+    expect(await presenceModule.hasLeft(LESSON_ID, TEACHER_ID)).toBe(true);
+    lessonsServiceMock.findLivekitRoom.mockResolvedValue(null);
   });
 
   it("удалить можно только ученика и только учителю урока", async () => {

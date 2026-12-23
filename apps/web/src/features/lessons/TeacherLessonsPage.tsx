@@ -27,7 +27,7 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { notify } from "@/shared/ui/notify";
 import { RecordingCard } from "@/features/recordings/RecordingCard.js";
 import {
-  listRecordingsForLessons,
+  listMyRecordings,
   type LessonRecordingItem,
 } from "@/features/recordings/recordings-api.js";
 import { getPresenceCounts, listLessonMaterials, listLessons } from "./lessons-api.js";
@@ -181,10 +181,7 @@ export function TeacherLessonsPage() {
   const materials = materialsAsync.refreshing ? null : materialsAsync.data;
   const setMaterials = materialsAsync.setData;
 
-  const recordingsAsync = useAsync(
-    () => listRecordingsForLessons(lessons.map((l) => ({ id: l.id, title: l.title }))),
-    [lessonIdsKey],
-  );
+  const recordingsAsync = useAsync(listMyRecordings, []);
   const recordings = recordingsAsync.refreshing ? null : recordingsAsync.data;
   const recordingsByLesson = useMemo(() => {
     const map: Record<string, LessonRecordingItem[]> = {};

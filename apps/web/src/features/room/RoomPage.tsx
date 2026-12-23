@@ -324,6 +324,11 @@ const REMOVED_SCREEN = {
   text: "Учитель удалил вас из урока. Если это ошибка — напишите учителю.",
 };
 
+const UNASSIGNED_SCREEN = {
+  title: "Аудитория больше не закреплена за вами",
+  text: "Администратор изменил список учителей этой аудитории. Если это ошибка — напишите ему.",
+};
+
 const LINK_ROTATED_SCREEN = {
   title: "Ссылка на урок изменилась",
   text: "Учитель выдал новую ссылку на урок. Попросите её у учителя и войдите заново.",
@@ -584,7 +589,13 @@ export function RoomPage() {
         break;
       case "participant_removed":
         if (message.userId === selfIdRef.current) {
-          setBlocked(message.reason === "link_rotated" ? LINK_ROTATED_SCREEN : REMOVED_SCREEN);
+          setBlocked(
+            message.reason === "link_rotated"
+              ? LINK_ROTATED_SCREEN
+              : message.reason === "unassigned"
+                ? UNASSIGNED_SCREEN
+                : REMOVED_SCREEN,
+          );
           break;
         }
         playLessonSignal("left", soundsRef.current);

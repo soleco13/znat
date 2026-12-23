@@ -2,6 +2,7 @@ import type {
   AdminRecordingDetailResponse,
   AdminRecordingsListResponse,
   LessonRecordingsResponse,
+  MyRecordingsResponse,
   RecordingExternalLinkResponse,
   RecordingSummary,
   RecordingWithDownload,
@@ -17,7 +18,7 @@ import { apiFetch } from "../../shared/api-client.js";
  * `getLessonRecordings`, прямых путей к файлам на клиенте нет.
  */
 
-/** Учитель/админ/методист: активная запись + список всех записей урока с presigned-ссылками. */
+/** Активная запись + записи урока с presigned-ссылками: админу — все, учителю — только свои. */
 export function getLessonRecordings(lessonId: string): Promise<LessonRecordingsResponse> {
   return apiFetch<LessonRecordingsResponse>(`/lessons/${lessonId}/recordings`);
 }
@@ -79,27 +80,12 @@ export function adminDeleteRecording(recordingId: string): Promise<void> {
   return apiFetch<void>(`/admin/recordings/${recordingId}`, { method: "DELETE" });
 }
 
-// ─── Кабинет учителя: записи своих уроков ────────────────────────────────────
+// ─── Кабинет учителя: записи, которые он начал сам ───────────────────────────
 
 /** Запись вместе с названием урока — для архива учителя и блока «Последние записи». */
-export type LessonRecordingItem = RecordingWithDownload & { lessonTitle: string };
+export type LessonRecordingItem = MyRecordingsResponse["items"][number];
 
-/**
- * Архив учителя собирается из `GET /lessons/:id/recordings` по каждому его
- * уроку: общий список `/admin/recordings` учителю закрыт. Урок, по которому
- * запрос упал, просто выпадает из списка — остальные показываем.
- */
-export async function listRecordingsForLessons(
-  lessons: { id: string; title: string }[],
-): Promise<LessonRecordingItem[]> {
-  const results = await Promise.allSettled(lessons.map((l) => getLessonRecordings(l.id)));
-  const items: LessonRecordingItem[] = [];
-  results.forEach((res, i) => {
-    if (res.status !== "fulfilled") return;
-    for (const rec of res.value.recordings) {
-      if (rec.status === "deleted" || rec.status === "aborted") continue;
-      items.push({ ...rec, lessonTitle: lessons[i]!.title });
-    }
-  });
-  return items.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+/** Архив учителя: только его записи — записи коллег из той же аудитории сервер не отдаёт. */
+export async function listMyRecordings(): Promise<LessonRecordingItem[]> {
+  return (await apiFetch<MyRecordingsResponse>("/recordings")).items;
 }

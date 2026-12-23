@@ -124,7 +124,7 @@ export async function resolveStaffLessonByLink(
   if (user.superAdmin === true) return found;
   if (lesson.schoolId !== user.schoolId) return null;
   if (user.role === "admin") return found;
-  if (user.role === "teacher" && lesson.teacherId === user.sub) return found;
+  if (user.role === "teacher" && lesson.teacherIds.includes(user.sub)) return found;
   return null;
 }
 

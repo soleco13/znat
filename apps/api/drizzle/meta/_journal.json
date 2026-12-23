@@ -344,6 +344,13 @@
       "when": 1797885844825,
       "tag": "0048_recordings_compress",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798024100883,
+      "tag": "0049_lesson_teachers",
+      "breakpoints": true
     }
   ]
 }

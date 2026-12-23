@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, sql } from "drizzle-orm";
 import type { LessonRecordingMode, RawRecordingStatus } from "@school/shared";
 import { ACTIVE_RAW_RECORDING_STATUSES } from "@school/shared";
 import { db } from "../../db/client.js";
@@ -528,6 +528,21 @@ export async function listRawRecordingsForSchool(schoolId: string, limit: number
     .where(eq(rawRecordings.schoolId, schoolId))
     .orderBy(desc(rawRecordings.startedAt))
     .limit(limit);
+}
+
+/** Экспериментальные записи, которые начал сам пользователь, — кабинет учителя. */
+export async function listRawRecordingsStartedBy(userId: string, schoolId: string): Promise<RawRecordingRow[]> {
+  return db
+    .select()
+    .from(rawRecordings)
+    .where(
+      and(
+        eq(rawRecordings.startedBy, userId),
+        eq(rawRecordings.schoolId, schoolId),
+        notInArray(rawRecordings.status, ["deleted", "aborted"]),
+      ),
+    )
+    .orderBy(desc(rawRecordings.startedAt));
 }
 
 export async function countRawRecordingsForSchool(schoolId: string): Promise<number> {

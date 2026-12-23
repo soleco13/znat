@@ -97,6 +97,7 @@ function baseLesson(overrides: Partial<Record<string, unknown>> = {}) {
     id: LESSON_ID,
     schoolId: SCHOOL_ID,
     teacherId: TEACHER_ID,
+    teacherIds: [TEACHER_ID],
     title: "Урок",
     subject: "Математика",
     startsAt: new Date(),

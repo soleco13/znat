@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, lt, sql, sum } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lt, notInArray, sql, sum } from "drizzle-orm";
 import type { RecordingStatus } from "@school/shared";
 import { ACTIVE_RECORDING_STATUSES } from "@school/shared";
 import { db } from "../../db/client.js";
@@ -80,6 +80,21 @@ export async function listRecordingsForLesson(
     .select()
     .from(recordings)
     .where(and(eq(recordings.lessonId, lessonId), eq(recordings.schoolId, schoolId)))
+    .orderBy(desc(recordings.startedAt));
+}
+
+/** Записи, которые начал сам пользователь, — кабинет учителя. Удалённые и прерванные не нужны: файла у них нет. */
+export async function listRecordingsStartedBy(userId: string, schoolId: string): Promise<RecordingRow[]> {
+  return db
+    .select()
+    .from(recordings)
+    .where(
+      and(
+        eq(recordings.startedBy, userId),
+        eq(recordings.schoolId, schoolId),
+        notInArray(recordings.status, ["deleted", "aborted"]),
+      ),
+    )
     .orderBy(desc(recordings.startedAt));
 }
 
