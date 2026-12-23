@@ -1,0 +1,420 @@
+diff --git a/pkg/sfu/bwe/sendsidebwe/clock_drift.go b/pkg/sfu/bwe/sendsidebwe/clock_drift.go
+new file mode 100644
+index 00000000..dc02a37a
+--- /dev/null
++++ b/pkg/sfu/bwe/sendsidebwe/clock_drift.go
+@@ -0,0 +1,43 @@
++package sendsidebwe
++
++// Matis: queuing delay is accumulated from the first packet on, so the difference between the clocks of the
++// server and the receiver adds up as well. Real devices drift 19 - 64 ppm (lessons of 2026-12-21 - 23): after
++// 13 - 45 minutes the delay of an idle link reads 50 ms, congestion is declared at no loss and never clears.
++// Let the base follow the lowest recent delay, but no faster than clocks can drift. A queue builds up orders
++// of magnitude faster and is left as it is.
++const clockDriftMaxPPM = 200
++
++func (c *congestionDetector) compensateClockDrift() {
++	if len(c.packetGroups) == 0 {
++		return
++	}
++
++	now := c.packetGroups[len(c.packetGroups)-1].MinSendTime()
++	if now == 0 {
++		return
++	}
++	if c.driftCheckedAt == 0 || now < c.driftCheckedAt {
++		c.driftCheckedAt = now
++		return
++	}
++
++	allowed := (now - c.driftCheckedAt) * clockDriftMaxPPM / 1_000_000
++	if allowed == 0 {
++		return // keep accumulating time, do not lose the fraction
++	}
++	c.driftCheckedAt = now
++
++	lowest, found := int64(0), false
++	for _, pg := range c.packetGroups {
++		if pqd, ok := pg.FinalizedPropagatedQueuingDelay(); ok && (!found || pqd < lowest) {
++			lowest, found = pqd, true
++		}
++	}
++	shift := min(lowest, allowed)
++	if shift <= 0 {
++		return
++	}
++	for _, pg := range c.packetGroups {
++		pg.inheritedQueuingDelay -= shift
++	}
++}
+diff --git a/pkg/sfu/bwe/sendsidebwe/congestion_detector.go b/pkg/sfu/bwe/sendsidebwe/congestion_detector.go
+index 868d6355..5cf82224 100644
+--- a/pkg/sfu/bwe/sendsidebwe/congestion_detector.go
++++ b/pkg/sfu/bwe/sendsidebwe/congestion_detector.go
+@@ -518,6 +518,9 @@ var (
+ 
+ // -------------------------------------------------------------------------------
+ 
++// share of what is sent that has to get lost or stuck for the rate to tell the capacity of the link
++const cCongestedMaxCTR = 0.9
++
+ type congestionDetectorParams struct {
+ 	Config CongestionDetectorConfig
+ 	Logger logger.Logger
+@@ -552,6 +555,13 @@ type congestionDetector struct {
+ 	qdMeasurement    *qdMeasurement
+ 	lossMeasurement  *lossMeasurement
+ 
++	// send time from which the delay counts as settled, groups before it may hold the queue that caused congestion
++	settledFrom  int64
++	settledDelay int64
++
++	// send time up to which the drift of the clocks has been accounted for
++	driftCheckedAt int64
++
+ 	bweListener bwe.BWEListener
+ }
+ 
+@@ -591,6 +601,9 @@ func (c *congestionDetector) Reset() {
+ 	c.congestionReason = congestionReasonNone
+ 	c.qdMeasurement = nil
+ 	c.lossMeasurement = nil
++	c.settledFrom = 0
++	c.settledDelay = 0
++	c.driftCheckedAt = 0
+ }
+ 
+ func (c *congestionDetector) SetBWEListener(bweListener bwe.BWEListener) {
+@@ -918,6 +931,12 @@ func (c *congestionDetector) updateCongestionSignal(
+ 
+ 	qr := queuingRegionIndeterminate
+ 	qdQueuingRegion := c.qdMeasurement.QueuingRegion()
++	if qdQueuingRegion == queuingRegionIndeterminate && c.congestionState != bwe.CongestionStateNone {
++		if lowest, ok := settledDelay(c.packetGroups, c.settledFrom); ok {
++			qdQueuingRegion = queuingRegionDQR
++			c.settledDelay = lowest
++		}
++	}
+ 	lossQueuingRegion := c.lossMeasurement.QueuingRegion()
+ 	switch {
+ 	case qdQueuingRegion == queuingRegionJQR:
+@@ -953,6 +972,8 @@ func (c *congestionDetector) updateCongestedSignal() queuingRegion {
+ }
+ 
+ func (c *congestionDetector) congestionDetectionStateMachine() (bool, bwe.CongestionState, bwe.CongestionState, int64) {
++	c.compensateClockDrift()
++
+ 	fromState := c.congestionState
+ 	toState := c.congestionState
+ 
+@@ -977,14 +998,29 @@ func (c *congestionDetector) congestionDetectionStateMachine() (bool, bwe.Conges
+ 
+ 	shouldNotify := false
+ 	if toState != fromState {
++		c.settledFrom = c.packetGroups[len(c.packetGroups)-1].MinSendTime()
++		if toState == bwe.CongestionStateNone && c.settledDelay > 0 {
++			// what the delay has settled at is the new base
++			for _, pg := range c.packetGroups {
++				pg.inheritedQueuingDelay -= c.settledDelay
++			}
++		}
++		c.settledDelay = 0
++		previousEstimate := c.estimatedAvailableChannelCapacity
+ 		c.estimateAvailableChannelCapacity()
++		if toState == bwe.CongestionStateNone && fromState == bwe.CongestionStateCongested {
++			// little is sent while congested, that does not make the link narrower
++			c.estimatedAvailableChannelCapacity = max(previousEstimate, c.estimatedAvailableChannelCapacity)
++		}
+ 		fromState, toState = c.updateCongestionState(toState)
+ 		shouldNotify = true
+ 	}
+ 
+ 	if c.congestedCTRTrend != nil && c.congestedCTRTrend.GetDirection() == ccutils.TrendDirectionDownward {
+ 		congestedAckedBitrate := c.congestedTrafficStats.AcknowledgedBitrate()
+-		if congestedAckedBitrate < c.estimatedAvailableChannelCapacity {
++		// Matis: all that is sent gets through, so it tells how little is sent (video is cut), not what the link carries
++		isLimitedByLink := c.congestedTrafficStats.CapturedTrafficRatio() < cCongestedMaxCTR
++		if isLimitedByLink && congestedAckedBitrate < c.estimatedAvailableChannelCapacity {
+ 			c.estimatedAvailableChannelCapacity = congestedAckedBitrate
+ 
+ 			c.params.Logger.Infow(
+diff --git a/pkg/sfu/bwe/sendsidebwe/congestion_exit_test.go b/pkg/sfu/bwe/sendsidebwe/congestion_exit_test.go
+new file mode 100644
+index 00000000..4bba44ba
+--- /dev/null
++++ b/pkg/sfu/bwe/sendsidebwe/congestion_exit_test.go
+@@ -0,0 +1,209 @@
++package sendsidebwe
++
++import (
++	"math/rand"
++	"sort"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++
++	"github.com/livekit/protocol/logger"
++
++	"github.com/livekit/livekit-server/pkg/sfu/bwe"
++)
++
++type simNet struct {
++	rate    float64 // kbps
++	jitter  float64 // ms, sd
++	burst   float64 // chance a loss burst starts, %
++	shift   float64 // ms, base delay grows by this at the moment of congestion
++	skew    float64 // ppm, receiver clock
++	warm    float64 // s before
++	queue   float64 // ms standing at t=0
++	reorder bool
++	sparse  float64   // ms between single 950 byte packets, nothing else is sent
++	trace   []float64 // kbps, 6 s each; overrides rate after t=0
++	real    *float64  // out: share of time with a real queue > 50 ms
++}
++
++type simPkt struct {
++	sn   uint64
++	send int64
++	recv int64
++	size int
++	lost bool
++}
++
++// how long the detector stays CONGESTED once the server sends much less than the link carries
++func simExit(seed int64, n simNet, videoKbps float64, maxS float64) float64 {
++	r := rand.New(rand.NewSource(seed))
++	c := newCongestionDetector(congestionDetectorParams{Config: defaultCongestionDetectorConfig, Logger: logger.GetLogger()})
++	group := func(inh int64) *packetGroup {
++		return newPacketGroup(packetGroupParams{Config: c.params.Config.PacketGroup, WeightedLoss: c.params.Config.WeightedLoss, Logger: c.params.Logger}, inh)
++	}
++	c.packetGroups = append(c.packetGroups, group(0))
++
++	const t0 = int64(1_000_000_000)
++	var pkts []simPkt
++	for t := -n.warm * 1e6; n.sparse > 0 && t < maxS*1e6; t += n.sparse * 1000 {
++		pkts = append(pkts, simPkt{send: t0 + int64(t) + r.Int63n(50_000), size: 950})
++	}
++	for t := -n.warm * 1e6; n.sparse == 0 && t < maxS*1e6; t += 20_000 { // two voices
++		for range 2 {
++			pkts = append(pkts, simPkt{send: t0 + int64(t) + r.Int63n(3000), size: 130})
++		}
++	}
++	if videoKbps > 0 {
++		for t := -n.warm * 1e6; t < maxS*1e6; t += 66_667 {
++			b := int(videoKbps * 1000 / 8 / 15)
++			for b > 0 {
++				s := min(b, 1100)
++				pkts = append(pkts, simPkt{send: t0 + int64(t) + r.Int63n(5000), size: s})
++				b -= s
++			}
++		}
++	}
++	sort.Slice(pkts, func(i, j int) bool { return pkts[i].send < pkts[j].send })
++	free, last, bad := 0.0, int64(0), false
++	queued, total := 0, 0
++	for i := range pkts {
++		p := &pkts[i]
++		p.sn = uint64(i + 1)
++		start := max(float64(p.send), free)
++		if p.send >= t0 && n.queue > 0 {
++			start += n.queue * 1000
++			n.queue = 0
++		}
++		rate := n.rate
++		if len(n.trace) > 0 && p.send >= t0 {
++			rate = n.trace[int((start-float64(t0))/6e6)%len(n.trace)]
++			if start-float64(p.send) > 1_000_000 { // router drops what waits longer than 1 s
++				p.lost = true
++				p.recv = last + 50
++				last = p.recv
++				continue
++			}
++			if start-float64(p.send) > 50_000 {
++				queued++
++			}
++			total++
++		}
++		free = start + float64(p.size+28)*8/rate*1000
++		d := free + 25_000
++		if n.jitter > 0 {
++			d += max(-20, min(40, r.NormFloat64()*n.jitter)) * 1000
++		}
++		if p.send >= t0 {
++			d += n.shift * 1000
++		}
++		d += (d - float64(t0)) * n.skew / 1e6
++		p.recv = int64(d)
++		if !n.reorder {
++			p.recv = max(p.recv, last+50)
++			last = p.recv
++		}
++		if bad {
++			bad = r.Float64() > .45
++		} else {
++			bad = r.Float64()*100 < n.burst
++		}
++		p.lost = bad
++	}
++	if n.real != nil && total > 0 {
++		*n.real = float64(queued) / float64(total)
++	}
++	byRecv := append([]simPkt{}, pkts...)
++	sort.SliceStable(byRecv, func(i, j int) bool { return byRecv[i].recv < byRecv[j].recv })
++
++	add := func(pi *packetInfo, sd, rd int64, lost bool) {
++		pg := c.packetGroups[len(c.packetGroups)-1]
++		err := pg.Add(pi, sd, rd, lost)
++		if err == errGroupFinalized {
++			pg = group(pg.PropagatedQueuingDelay())
++			c.packetGroups = append(c.packetGroups, pg)
++			_ = pg.Add(pi, sd, rd, lost)
++		} else if err != nil {
++			for k := len(c.packetGroups) - 2; k >= 0; k-- {
++				if c.packetGroups[k].Add(pi, sd, rd, lost) == nil {
++					break
++				}
++			}
++		}
++	}
++	congestedAt, entered := int64(0), false
++	inC, inAll := 0, 0
++	var prev *packetInfo
++	for at, i := byRecv[0].recv+100_000, 0; i < len(byRecv); at += 100_000 {
++		var rep []simPkt
++		for i < len(byRecv) && byRecv[i].recv <= at {
++			rep = append(rep, byRecv[i])
++			i++
++		}
++		sort.Slice(rep, func(a, b int) bool { return rep[a].sn < rep[b].sn }) // TWCC lists packets by number
++		c.lock.Lock()
++		for _, p := range rep {
++			pi := &packetInfo{sequenceNumber: p.sn, sendTime: p.send, recvTime: p.recv, size: uint16(p.size)}
++			if p.lost {
++				pi.recvTime = 0
++				add(pi, 0, 0, true)
++				continue
++			}
++			var sd, rd int64
++			if prev != nil {
++				sd, rd = pi.sendTime-prev.sendTime, pi.recvTime-prev.recvTime
++			}
++			prev = pi
++			add(pi, sd, rd, false)
++		}
++		for len(c.packetGroups) > 1 && c.packetGroups[0].MinSendTime() < at-10_000_000 {
++			c.packetGroups = c.packetGroups[1:]
++		}
++		if at >= t0+1_000_000 && !entered && len(n.trace) == 0 {
++			entered, congestedAt = true, at
++			c.congestionState = bwe.CongestionStateCongested
++		}
++		c.congestionDetectionStateMachine()
++		st := c.congestionState
++		c.lock.Unlock()
++		if len(n.trace) > 0 {
++			if at >= t0 {
++				inAll++
++				if st == bwe.CongestionStateCongested {
++					inC++
++				}
++			}
++			continue
++		}
++		if entered && st != bwe.CongestionStateCongested {
++			return float64(at-congestedAt) / 1e6
++		}
++	}
++	if len(n.trace) > 0 {
++		return float64(inC) / float64(inAll)
++	}
++	return maxS
++}
++
++// Lesson of 2026-12-23: ~2 Mbps link, 2.5 packets a second left after the cut, Wi-Fi jitter. It stayed cut for 6 minutes.
++func TestCongestionClearsOnJitteryLink(t *testing.T) {
++	for seed := int64(1); seed <= 60; seed++ {
++		held := simExit(seed, simNet{rate: 2000, jitter: 16, burst: 2.5, warm: 5, sparse: 400}, 0, 600)
++		require.Less(t, held, 30.0, "seed %d", seed)
++	}
++}
++
++// Lessons of 2026-12-21 - 23: congestion at the same minute of every lesson, no loss, for up to 25 minutes.
++func TestClockDriftIsNotCongestion(t *testing.T) {
++	for _, ppm := range []float64{-60, 20, 60} {
++		congested := simExit(1, simNet{rate: 2000, jitter: 8, skew: ppm, trace: []float64{2000}}, 300, 3600)
++		require.Less(t, congested, 0.01, "%v ppm", ppm)
++	}
++}
++
++// A link that is really too narrow has to be found congested all the same.
++func TestNarrowLinkIsCongested(t *testing.T) {
++	for seed := int64(1); seed <= 10; seed++ {
++		congested := simExit(seed, simNet{rate: 2000, jitter: 8, trace: []float64{250}}, 300, 120)
++		require.Greater(t, congested, 0.8, "seed %d", seed)
++	}
++}
+diff --git a/pkg/sfu/bwe/sendsidebwe/flat_delay.go b/pkg/sfu/bwe/sendsidebwe/flat_delay.go
+new file mode 100644
+index 00000000..c8d9215b
+--- /dev/null
++++ b/pkg/sfu/bwe/sendsidebwe/flat_delay.go
+@@ -0,0 +1,59 @@
++package sendsidebwe
++
++import "time"
++
++// Matis: queuing delay is measured from the lowest one way delay ever seen, and congestion is over only when
++// it stays below DQRMaxDelay (20 ms). On Wi-Fi and mobile links jitter alone is more than that, a handover
++// raises the delay for good and the clocks of the two ends drift apart, so congestion was held for tens of
++// seconds (or for ever) on a link that had long been free. A queue grows or drains, it does not stand still
++// while we send less than the link carries. So a delay that has settled is the delay of the link, not a queue;
++// libwebrtc / mediasoup get the same from the slope of the delay and an adaptive threshold.
++const (
++	flatDelayMinWindow = int64(1500 * time.Millisecond / time.Microsecond)
++	flatDelayMinGroups = 4
++	flatDelayMaxGrowth = int64(5 * time.Millisecond / time.Microsecond)
++	flatDelayMaxDrain  = int64(10 * time.Millisecond / time.Microsecond)
++	flatDelayMax       = int64(200 * time.Millisecond / time.Microsecond)
++)
++
++// settledDelay returns the delay the link has settled at, false while a queue is growing or draining.
++func settledDelay(groups []*packetGroup, notBefore int64) (int64, bool) {
++	var delays []int64 // newest first
++	newest, oldest := int64(0), int64(0)
++	for idx := len(groups) - 1; idx >= 0; idx-- {
++		pqd, ok := groups[idx].FinalizedPropagatedQueuingDelay()
++		if !ok {
++			continue
++		}
++		minSendTime, maxSendTime := groups[idx].SendWindow()
++		if minSendTime < notBefore {
++			break
++		}
++		if newest == 0 {
++			newest = maxSendTime
++		}
++		oldest = minSendTime
++		delays = append(delays, pqd)
++		if newest-oldest >= flatDelayMinWindow && len(delays) >= flatDelayMinGroups {
++			break
++		}
++	}
++	if newest-oldest < flatDelayMinWindow || len(delays) < flatDelayMinGroups {
++		return 0, false
++	}
++
++	lowest, half, recent, earlier := delays[0], len(delays)/2, int64(0), int64(0)
++	for i, d := range delays {
++		if d > flatDelayMax {
++			return 0, false
++		}
++		lowest = min(lowest, d)
++		if i < half {
++			recent += d
++		} else if i >= len(delays)-half {
++			earlier += d
++		}
++	}
++	growth := (recent - earlier) / int64(half)
++	return lowest, growth <= flatDelayMaxGrowth && growth >= -flatDelayMaxDrain
++}

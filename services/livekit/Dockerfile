@@ -51,10 +51,21 @@ COPY probe-padding-upstream-5013.patch /src/
 RUN patch -d livekit -p1 < probe-padding-upstream-5013.patch \
  && grep -q 'probe with padding to keep the probe cluster progressing' livekit/pkg/sfu/downtrack.go
 
+# Ложный затор: сервер резал видео, хотя канал свободен (уроки 21–23.12.2026).
+# 1) Задержка копится от первого пакета вместе с расхождением часов (19–64 ppm):
+#    на 13–45-й минуте урока набегало 50 мс, и затор объявлялся без потерь.
+# 2) Затор кончался только после 5 замеров подряд ниже 20 мс — на Wi-Fi это
+#    минуты с картинкой 300p, а оценка падала до того малого, что сервер сам слал.
+# Пробы и учёт потерь (ced26c6, ffe4cd3) не возвращаем: выигрыша на уроке не было.
+COPY bwe-false-congestion.patch /src/
+RUN patch -d livekit -p1 < bwe-false-congestion.patch \
+ && grep -q 'c.compensateClockDrift()' livekit/pkg/sfu/bwe/sendsidebwe/congestion_detector.go
+
 WORKDIR /src/livekit
 RUN go mod edit -replace github.com/livekit/mediatransportutil=../mediatransportutil \
  && go mod download
 RUN (cd ../mediatransportutil && go test ./pkg/twcc/...) \
+ && go test ./pkg/sfu/bwe/... \
  && CGO_ENABLED=0 GOOS=linux go build -a -o /livekit-server ./cmd/server
 
 FROM alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b

@@ -120,8 +120,12 @@ export default async function roomsWsRoutes(app: FastifyInstance) {
       // Подписка и уборка — до await (см. комментарий у участника ниже).
       const onEvent = (message: ServerRoomMessage) => send(message);
       roomEvents.on(lessonId, onEvent);
+      // `ping` браузеру не виден: без `heartbeat` страница записи считала сокет
+      // мёртвым и переподключалась каждые 55 с (уроки 21–23.12.2026).
       const pingTimer = setInterval(() => {
-        if (socket.readyState === socket.OPEN) socket.ping();
+        if (socket.readyState !== socket.OPEN) return;
+        socket.ping();
+        send({ type: "heartbeat" });
       }, PING_INTERVAL_MS);
       const cleanup = () => {
         clearInterval(pingTimer);

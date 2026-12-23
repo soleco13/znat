@@ -6,7 +6,7 @@ import { linkQuality } from "@/shared/link-quality";
 import { track as trackEvent } from "@/shared/telemetry";
 import { peerStats, selectedPair, statsEntries } from "./peer-stats.js";
 import { markReceivePressure } from "./receive-pressure.js";
-import { applyVideoBuffer, VideoBufferPlan } from "./video-buffer.js";
+import { applyVideoBuffer, lagLimitMs, VideoBufferPlan } from "./video-buffer.js";
 
 /**
  * Звук собеседника «застрял» с задержкой после скачка сети (UX-аудит
@@ -211,7 +211,10 @@ export function AudioLagGuard() {
             const got = cur.received - before.received;
             const lost = Math.max(0, cur.lost - before.lost);
             calm = jitter < CALM_JITTER_S && got > 0 && lost / (got + lost) < CALM_LOSS;
-            if (delayMs < LAG_MS) {
+            // Запас видео стоит только у камер (`applyVideoBuffer`): нет камеры — звук тянуть нечему.
+            const camera = room.remoteParticipants.get(identity)?.getTrackPublication(Track.Source.Camera);
+            const cameraOn = pub.source === Track.Source.Microphone && !!camera?.isSubscribed && !camera.isMuted;
+            if (delayMs < lagLimitMs(LAG_MS, cameraOn ? videoBuffer.target(identity, at) : null)) {
               lagSince.delete(sid);
               lastLag.delete(sid);
               lastOk.set(sid, now);
