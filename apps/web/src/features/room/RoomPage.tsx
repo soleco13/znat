@@ -111,7 +111,8 @@ import { ParticipantMenu } from "./ParticipantMenu.js";
 import { ApplyParticipantVolumes } from "./participant-volume.js";
 import { AudioLagGuard } from "./AudioLagGuard.js";
 import { TileMenuContext } from "./tile-menu-context.js";
-import { canShareScreenHere, ScreenShareNotice, SelfScreenShareButton } from "./ScreenShareControls.js";
+import { OwnScreenStub, useOwnFullScreenShare } from "./OwnScreenStub.js";
+import { canShareScreenHere, ScreenShareNotice, SelfScreenShareButton, useStopOwnShare } from "./ScreenShareControls.js";
 import { boardLeadIds } from "./board-lead-ids.js";
 import { RoomVideoGrid, SoloStage } from "./RoomVideoGrid.js";
 import { ScreenShareTile } from "./ScreenShareTile.js";
@@ -2649,6 +2650,8 @@ function StageContent({
   // демонстрацию, и пока она грузится, `ScreenShareTile` показывает лоадер.
   const screenSharing =
     useTracks([Track.Source.ScreenShare], { onlySubscribed: false }).length > 0;
+  const ownScreen = useOwnFullScreenShare();
+  const stopOwnShare = useStopOwnShare(lessonId, onScreenShareStopped);
   const studentRail = useMinViewportWidth(STUDENT_RAIL_MIN_WIDTH);
   const phoneLandscape = useIsPhoneLandscape();
   const viewportH = useViewportHeight();
@@ -2668,9 +2671,13 @@ function StageContent({
       />
     ) : screenSharing ? (
       <div className="h-full min-h-0">
-        <ScreenShareNotice lessonId={lessonId} participants={participants} onStopped={onScreenShareStopped} />
+        <ScreenShareNotice lessonId={lessonId} participants={participants} onStopped={onScreenShareStopped} quiet={ownScreen.hidden} />
         {/* Телефон горизонтально — кадр к правому краю: слева сверху камеры. */}
-        <ScreenShareTile className={phoneLandscape ? "object-right" : undefined} />
+        {ownScreen.hidden ? (
+          <OwnScreenStub onStop={() => void stopOwnShare()} onReveal={ownScreen.reveal} />
+        ) : (
+          <ScreenShareTile className={phoneLandscape ? "object-right" : undefined} />
+        )}
       </div>
     ) : view === "board" && lessonId ? (
       <Board lessonId={lessonId} canDraw={canDraw} invisible={invisible} leadIds={boardLeadIds(participants)} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive cams={cams} {...boardLink} />

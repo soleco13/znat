@@ -439,6 +439,22 @@ export function SelfScreenShareButton({
   );
 }
 
+/** Остановить свою демонстрацию: из уведомления и из заглушки (`OwnScreenStub.tsx`). */
+export function useStopOwnShare(lessonId: string | undefined, onStopped?: () => void): () => Promise<void> {
+  const { localParticipant } = useLocalParticipant();
+  return async () => {
+    onStopped?.();
+    // Остановка на плохой связи может упасть по таймауту переговоров LiveKit —
+    // блокировку демонстрации на сервере всё равно освобождаем, иначе её
+    // не мог начать никто другой.
+    try {
+      await stopOwnScreenShare(localParticipant);
+    } finally {
+      if (lessonId) releaseScreenShare(lessonId);
+    }
+  };
+}
+
 /**
  * Кто показывает экран — уведомлением справа сверху, а не строкой над
  * демонстрацией: у себя — «Вы показываете экран» с «Остановить», через 5 с
@@ -449,10 +465,13 @@ export function ScreenShareNotice({
   lessonId,
   participants,
   onStopped,
+  quiet = false,
 }: {
   lessonId: string | undefined;
   participants: { userId: string; fullName: string }[];
   onStopped?: () => void;
+  /** Своё уведомление не нужно: то же самое сказано на месте показа. */
+  quiet?: boolean;
 }) {
   const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
   const track = useTracks([Track.Source.ScreenShare], { onlySubscribed: true })[0];
@@ -461,18 +480,7 @@ export function ScreenShareNotice({
     participants.find((p) => p.userId === track?.participant.identity)?.fullName ??
     (track?.participant.name || "Участник");
 
-  async function stop() {
-    onStopped?.();
-    // Остановка на плохой связи может упасть по таймауту переговоров LiveKit —
-    // блокировку демонстрации на сервере всё равно освобождаем, иначе её
-    // не мог начать никто другой.
-    try {
-      await stopOwnScreenShare(localParticipant);
-    } finally {
-      if (lessonId) releaseScreenShare(lessonId);
-    }
-  }
-
+  const stop = useStopOwnShare(lessonId, onStopped);
   const sharerId = track?.participant.identity;
   const ownShare = isSelf && isScreenShareEnabled;
   const stopRef = useRef(stop);
@@ -480,6 +488,7 @@ export function ScreenShareNotice({
   useEffect(() => {
     if (!sharerId) return;
     if (ownShare) {
+      if (quiet) return;
       notify("Вы показываете экран", {
         id: "screen-share-self",
         icon: MonitorUp,
@@ -493,7 +502,7 @@ export function ScreenShareNotice({
     if (!isSelf) notify(`${name} показывает экран`, { id: "screen-share-other", icon: MonitorUp });
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- имя берём на момент начала
-  }, [sharerId, ownShare]);
+  }, [sharerId, ownShare, quiet]);
 
   return null;
 }
