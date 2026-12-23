@@ -124,7 +124,7 @@ import { BrandMark } from "@/shared/ui/brand-mark";
 import { PoorLinkMediaAdapter } from "./PoorLinkMedia.js";
 import { CpuLoadAdapter } from "./cpu-load.js";
 import { currentTabId, renewTabId } from "./tab-id.js";
-import { NoiseSuppressionController, effectiveNoise, schoolNoiseMode } from "./noise-suppression.js";
+import { prepareNoise, NoiseSuppressionController, effectiveNoise, schoolNoiseMode } from "./noise-suppression.js";
 import { ScreenShareStopSweep } from "./screen-share-stop.js";
 import { MEDIA_CONNECT_OPTIONS, MEDIA_RECONNECT_POLICY, MediaRecovery } from "./MediaRecovery.js";
 import {
@@ -411,7 +411,10 @@ export function RoomPage() {
   // Профиль устройства — молча, пока человек на экране проверки устройств.
   const [deviceProfile, setDeviceProfile] = useState<DeviceProfile | null>(deviceProfileNow);
   useEffect(() => {
-    void detectDeviceProfile().then(setDeviceProfile);
+    void detectDeviceProfile().then((profile) => {
+      setDeviceProfile(profile);
+      void prepareNoise();
+    });
   }, []);
   // Перезагрузка вкладки посреди урока — сразу обратно в урок, с теми же
   // устройствами и тем, что было включено (см. `rejoin-state.ts`).

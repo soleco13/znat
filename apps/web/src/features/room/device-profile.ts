@@ -38,6 +38,12 @@ export interface DeviceProfile {
    * Там «слабое» решает фактическая перегрузка (`cpu-governor`).
    */
   benchmarkTrusted: boolean;
+  /**
+   * Mac на процессоре Apple (M1 и новее): слабых среди них нет. Замер ниже
+   * даёт им 21–33 (журнал 15–23.12, MacBook Air M5 — 28,5–32,4) при 57–66 у
+   * обычных ПК: они попадали то в «мощные», то в «слабые».
+   */
+  appleSilicon: boolean;
 }
 
 /** Ниже — процессор уровня Celeron/Pentium N, Atom, старых i3 мобильных. */
@@ -72,6 +78,7 @@ export function detectDeviceProfile(): Promise<DeviceProfile> {
         score: 0,
         cores: navigator.hardwareConcurrency ?? 0,
         benchmarkTrusted: false,
+        appleSilicon: false,
       }),
     )
     .then((profile) => {
@@ -124,10 +131,12 @@ async function detect(): Promise<DeviceProfile> {
   const score = cpuScore();
   const benchmarkTrusted = !isWebKit();
   const memoryGb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const appleSilicon = await isAppleSilicon();
   const weak =
-    (cores > 0 && cores <= 2) ||
-    (benchmarkTrusted && score > 0 && score < WEAK_SCORE) ||
-    (cores > 0 && cores <= WEAK_MAX_CORES && typeof memoryGb === "number" && memoryGb <= WEAK_MAX_MEMORY_GB);
+    !appleSilicon &&
+    ((cores > 0 && cores <= 2) ||
+      (benchmarkTrusted && score > 0 && score < WEAK_SCORE) ||
+      (cores > 0 && cores <= WEAK_MAX_CORES && typeof memoryGb === "number" && memoryGb <= WEAK_MAX_MEMORY_GB));
   const [vp8, h264] = await Promise.all([encoderInfo("video/VP8"), encoderInfo(H264_CONTENT_TYPE)]);
   const h264Hw = !vp8.powerEfficient && h264.supported && h264.powerEfficient;
   // H.264 пока не включаем (урок 2026-10-13): у ученицы с Pentium-уровнем
@@ -136,7 +145,22 @@ async function detect(): Promise<DeviceProfile> {
   // запасного не переживает («can't regress codec»), и демонстрацию не видел
   // никто. Вернуть — только с проверкой фактического кодека после публикации.
   const codec: VideoCodec = "vp8";
-  return { codec, h264Hw, weak, score: Math.round(score * 10) / 10, cores, benchmarkTrusted };
+  return { codec, h264Hw, weak, score: Math.round(score * 10) / 10, cores, benchmarkTrusted, appleSilicon };
+}
+
+/** Спрашиваем сам браузер; умеет только Chromium, в остальных — `false`, как раньше. */
+async function isAppleSilicon(): Promise<boolean> {
+  const uaData = (
+    navigator as Navigator & {
+      userAgentData?: { platform?: string; getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string }> };
+    }
+  ).userAgentData;
+  if (uaData?.platform !== "macOS" || !uaData.getHighEntropyValues) return false;
+  try {
+    return (await uaData.getHighEntropyValues(["architecture"])).architecture === "arm";
+  } catch {
+    return false;
+  }
 }
 
 /** Движок WebKit: Safari на Mac и любой браузер на iPhone/iPad (включая iPadOS с UA Mac). */

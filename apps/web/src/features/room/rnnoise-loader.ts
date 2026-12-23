@@ -39,6 +39,35 @@ export function rnnoiseWorkerUrl(): string | null {
   return blobUrl;
 }
 
+let restoring: Promise<boolean> | null = null;
+
+/**
+ * Модуль, скачанный на прошлом уроке: лежит в кэше устройства (`sw.js`, имя
+ * файла — хеш содержимого). В сеть не ходим, поэтому и хорошей связи не ждём.
+ * До 2026-12-23 сохранённый модуль тоже ждал 30 с стабильной связи — «сильное»
+ * каждый урок включалось заново через минуту-две. Не бросает.
+ */
+export function restoreRnnoise(): Promise<boolean> {
+  if (blobUrl) return Promise.resolve(true);
+  restoring ??= readSaved()
+    .catch(() => false)
+    .finally(() => {
+      restoring = null;
+    });
+  return restoring;
+}
+
+async function readSaved(): Promise<boolean> {
+  if (typeof caches === "undefined") return false;
+  const files = await chunkFiles(PARTS_KEY);
+  if (!files?.length) return false;
+  const saved = await Promise.all(files.map((file) => caches.match(file)));
+  if (!saved.every((res) => res?.ok)) return false;
+  const bodies = await Promise.all(saved.map((res) => res!.arrayBuffer()));
+  blobUrl ??= URL.createObjectURL(new Blob(bodies, { type: "text/javascript" }));
+  return true;
+}
+
 let stableSince = 0;
 
 function linkAllows(now = Date.now()): boolean {
@@ -90,11 +119,12 @@ async function downloadPart(url: string, signal: AbortSignal): Promise<ArrayBuff
 
 /**
  * Докачать модуль. `needed` — нужен ли он прямо сейчас (микрофон включён).
- * `true` — готов; `false` — остановили (`signal`) или не вышло. Повторный
+ * `saved` — уже был на устройстве, `downloaded` — скачали сейчас; `false` —
+ * остановили (`signal`) или не вышло. Повторный
  * вызов продолжает с того куска, на котором остановились.
  */
-export async function loadRnnoise(signal: AbortSignal, needed: () => boolean): Promise<boolean> {
-  if (blobUrl) return true;
+export async function loadRnnoise(signal: AbortSignal, needed: () => boolean): Promise<"saved" | "downloaded" | false> {
+  if (await restoreRnnoise()) return "saved";
   if (saveData()) return false;
   let files: string[] | null = null;
   while (!signal.aborted && strikes < MAX_STRIKES) {
@@ -115,7 +145,7 @@ export async function loadRnnoise(signal: AbortSignal, needed: () => boolean): P
     if (parts.length === files.length) {
       blobUrl ??= URL.createObjectURL(new Blob(parts, { type: "text/javascript" }));
       parts.length = 0;
-      return true;
+      return "downloaded";
     }
     if (!part || elapsed > SLOW_PART_MS) {
       strikes += 1;

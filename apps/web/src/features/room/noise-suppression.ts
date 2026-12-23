@@ -18,7 +18,7 @@ import { deviceProfileNow, type DeviceProfile } from "./device-profile.js";
 import { setLessonPrefs, useLessonPrefs } from "./lesson-prefs.js";
 import workletUrl from "./rnnoise-worklet.ts?worker&url";
 import RnnoiseWorker from "./rnnoise-worker.ts?worker";
-import { loadRnnoise, rnnoiseWorkerUrl } from "./rnnoise-loader.js";
+import { loadRnnoise, rnnoiseWorkerUrl, restoreRnnoise } from "./rnnoise-loader.js";
 
 /**
  * Шумоподавление микрофона по силе устройства (запрос 2026-10-17):
@@ -80,6 +80,8 @@ const STATS_EVERY_MS = 60_000;
 const PROCESSOR_NAME = "matis-rnnoise";
 
 export function noiseTier(profile: DeviceProfile | null): NoiseTier {
+  // Mac на процессоре Apple справляется любой; замер у них занижен (device-profile.ts).
+  if (profile?.appleSilicon) return "strong";
   if (!profile || profile.score === 0 || !profile.benchmarkTrusted) return "weak";
   if (profile.score < VERY_WEAK_SCORE) return "very_weak";
   // `weak` — два ядра, низкий замер или мало памяти (4 потока и ≤ 4 ГБ, ПК Елены).
@@ -145,6 +147,27 @@ function moduleReady(): boolean {
 
 /** Модуль скачан и дождались паузы в речи — дальше включаем сразу (и после переподключения). */
 let switchAllowed = false;
+/** Урок уже открыт — дальше модулем занимается `NoiseSuppressionController`. */
+let inRoom = false;
+
+/**
+ * До входа в урок: модуль с прошлого раза уже на устройстве — микрофон сразу
+ * откроется с «сильным», без переключения посреди разговора.
+ */
+export async function prepareNoise(): Promise<void> {
+  if (userMode === "off" || userMode === "standard" || !strongNoiseAvailable()) return;
+  if (!(await restoreRnnoise()) || inRoom) return;
+  switchAllowed = true;
+  notify();
+}
+
+/** Почему сейчас не «сильное»: браузер не умеет, модуль ещё готовится или бережём устройство. */
+export function strongNoiseState(): "ready" | "preparing" | "unsupported" | "saving" {
+  if (!rnnoiseSupported()) return "unsupported";
+  if (!strongNoiseAvailable()) return "saving";
+  return moduleReady() ? "ready" : "preparing";
+}
+
 const PAUSE_MS = 1_200;
 const PAUSE_WAIT_MAX_MS = 180_000;
 
@@ -401,6 +424,13 @@ export function NoiseSuppressionController({ schoolMode }: { schoolMode: NoiseSu
   const mode = currentNoiseMode(schoolMode);
   const effective = effectiveNoise(schoolMode);
 
+  useEffect(() => {
+    inRoom = true;
+    return () => {
+      inRoom = false;
+    };
+  }, []);
+
   // Мощное устройство и «Сильное» не выключено — тихо докачиваем модуль;
   // готов — `notify` пересчитает `effective`, и эффект ниже включит RNNoise.
   const wantModule = mode !== "off" && mode !== "standard" && strongNoiseAvailable() && !moduleReady();
@@ -409,7 +439,8 @@ export function NoiseSuppressionController({ schoolMode }: { schoolMode: NoiseSu
     const controller = new AbortController();
     const me = room.localParticipant;
     void loadRnnoise(controller.signal, () => me.isMicrophoneEnabled)
-      .then((ready) => ready && waitForPause(me, controller.signal))
+      // Модуль с прошлого раза готов сразу после входа — паузы не ждём: разговор только начинается.
+      .then((ready) => (ready === "downloaded" ? waitForPause(me, controller.signal) : ready && !controller.signal.aborted))
       .then((ready) => {
         if (ready) {
           switchAllowed = true;

@@ -25,6 +25,7 @@ import {
   effectiveNoise,
   setUserNoiseMode,
   strongNoiseAvailable,
+  strongNoiseState,
   useNoiseVersion,
 } from "./noise-suppression.js";
 import { playSignalSample, playSound, playSpeakerTest } from "./participant-sound.js";
@@ -278,17 +279,20 @@ const NOISE_TITLE: Record<NoiseSuppressionMode, string> = {
 const NOISE_LEFT = { strong: 0.05, standard: 0.42, off: 1 } as const;
 
 function noiseText(mode: NoiseSuppressionMode, school: NoiseSuppressionMode): string {
+  const state = strongNoiseState();
   if (mode === "off") return "Остальные слышат всё, что слышит микрофон";
   if (mode === "standard") return "Убирает ровный гул: вентилятор, кондиционер";
   if (mode === "strong") {
-    if (!strongNoiseAvailable()) return "Сильное сейчас недоступно, работает обычное";
+    if (state === "unsupported") return "В этом браузере сильного нет, работает обычное";
+    if (state === "saving") return "Сильное сейчас недоступно, работает обычное";
     return effectiveNoise(school) === "strong"
       ? "Убирает стук клавиш, шаги и шум улицы"
       : "Скоро включится, пока работает обычное";
   }
-  return autoNoise() === "strong"
-    ? "Матис выбрал сильное: ваше устройство справляется"
-    : "Матис выбрал обычное: оно бережёт ваше устройство";
+  if (autoNoise() === "strong") return "Матис выбрал сильное: ваше устройство справляется";
+  if (state === "unsupported") return "В этом браузере работает обычное";
+  if (state === "preparing") return "Скоро включится сильное, пока работает обычное";
+  return "Матис выбрал обычное: оно бережёт ваше устройство";
 }
 
 function NoisePicker({ schoolNoiseMode }: { schoolNoiseMode: NoiseSuppressionMode }) {
