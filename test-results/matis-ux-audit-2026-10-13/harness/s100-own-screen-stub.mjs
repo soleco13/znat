@@ -15,7 +15,7 @@ const theme = (v) => T.send("Emulation.setEmulatedMedia", { features: [{ name: "
 await theme("dark"); await sleep(600); await shot(T, "dark"); await theme("light");
 for (const [n, width, height] of [["small", 900, 560], ["wide", 1728, 1000]]) {
   await T.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await sleep(600);
-  check(`${n}: всё помещается`, await T.eval(`(() => { const s = document.getElementById('own-screen-title').closest('section'); return s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1; })()`)); await shot(T, n);
+  check(`${n}: всё помещается`, await T.eval(`(() => { const s = document.getElementById('own-screen-title').closest('section').lastElementChild; return s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1; })()`)); await shot(T, n);
 }
 await T.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 await T.click(byText("button", "Всё равно показать"));

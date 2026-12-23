@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useTracks } from "@livekit/components-react";
 import { Track } from "livekit-client";
 
+import { cn } from "@/lib/utils";
 import { BrandMark } from "@/shared/ui/brand-mark";
-import { Button } from "@/shared/ui/button";
 
 /**
  * Показывает ли человек сам ВЕСЬ экран. Тогда страница урока попадает в
@@ -23,32 +23,41 @@ export function useOwnFullScreenShare(): { hidden: boolean; reveal: () => void }
   };
 }
 
-/** На месте своей демонстрации, пока показывают весь экран. */
+const PILL =
+  "inline-flex h-12 items-center justify-center whitespace-nowrap rounded-full px-6 text-[15px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-primary";
+
+/**
+ * На месте своей демонстрации, пока показывают весь экран. Тот же язык, что у
+ * «Настроек урока» и кабинета методиста: синяя панель, знак за краем, Manrope
+ * в два тона, белая кнопка.
+ */
 export function OwnScreenStub({ onStop, onReveal }: { onStop: () => void; onReveal: () => void }) {
   return (
     <section
       aria-labelledby="own-screen-title"
-      className="flex size-full flex-col items-center overflow-y-auto rounded-2xl border border-border bg-card px-6 py-8 text-center shadow-xs"
+      className="relative size-full overflow-hidden rounded-[28px] bg-primary text-white"
     >
-      <div className="my-auto flex max-w-[360px] flex-col items-center">
-        <div aria-hidden className="mb-10 flex flex-col items-center [@media(max-height:620px)]:hidden">
-          <div className="flex h-[104px] w-[164px] items-center justify-center rounded-2xl bg-accent">
-            <BrandMark className="size-11 text-primary" />
-          </div>
-          <div className="h-3 w-7 bg-accent" />
-          <div className="h-1.5 w-16 rounded-full bg-accent" />
+      <BrandMark className="pointer-events-none absolute -bottom-[18%] -right-[9%] size-[min(78%,620px)] text-white/[0.08] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-90 motion-safe:duration-700" />
+      <div className="relative flex size-full flex-col justify-between gap-8 overflow-y-auto p-6 sm:p-10 xl:p-14">
+        <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-4 motion-safe:duration-500">
+          <h2
+            id="own-screen-title"
+            className="font-display text-[36px] font-extrabold leading-none tracking-[-0.045em] sm:text-[52px] xl:text-[68px] [@media(max-height:620px)]:text-[40px]"
+          >
+            Вы показываете <span className="block text-white/60">весь экран</span>
+          </h2>
+          <p className="mt-5 text-pretty text-base leading-relaxed text-white/80 xl:text-lg">
+            <span className="block">Остальные его видят.</span>
+            Чтобы видеть показ и у себя, выберите вкладку или окно.
+          </p>
         </div>
-        <h2 id="own-screen-title" className="text-balance text-[22px] font-semibold leading-tight tracking-[var(--tracking-head)]">
-          Вы показываете весь экран
-        </h2>
-        <p className="mt-3 text-pretty text-[15px] leading-relaxed text-muted-foreground">
-          Остальные его видят. Чтобы видеть показ и у себя, выберите вкладку или окно.
-        </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
-          <Button className="rounded-full px-5" onClick={onStop}>Остановить показ</Button>
-          <Button variant="ghost" className="rounded-full px-5" onClick={onReveal}>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={onStop} className={cn(PILL, "bg-white text-primary hover:bg-white/90")}>
+            Остановить показ
+          </button>
+          <button type="button" onClick={onReveal} className={cn(PILL, "bg-white/[0.14] text-white hover:bg-white/25")}>
             Всё равно показать
-          </Button>
+          </button>
         </div>
       </div>
     </section>
