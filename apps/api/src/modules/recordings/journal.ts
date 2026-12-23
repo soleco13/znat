@@ -57,6 +57,8 @@ interface ActiveJournal {
   lastViewportJson: string | null;
   lastViewportAt: number;
   pendingViewport: { tsMs: number; json: string } | null;
+  leadClientId: number | null;
+  leadStrokes: Map<number, number>;
   lastKeyframeAt: number;
   closing: boolean;
 }
@@ -110,21 +112,40 @@ function onCanvasUpdate(lessonId: string, update: Uint8Array): void {
 function onCanvasAwareness(lessonId: string, states: ReadonlyArray<Record<string | number, unknown>>): void {
   const journal = journals.get(lessonId);
   if (!journal) return;
-  for (const state of states) {
-    const user = state.user as { id?: unknown } | undefined;
-    if (user?.id !== journal.followUserId) continue;
-    const viewport = state.viewport;
-    if (!viewport) return;
-    const json = JSON.stringify(viewport);
-    if (json === journal.lastViewportJson) return;
-    const now = Date.now();
-    if (now - journal.lastViewportAt >= VIEWPORT_MIN_INTERVAL_MS) {
-      emitViewport(journal, now, json);
-    } else {
-      journal.pendingViewport = { tsMs: now, json };
-    }
-    return;
+  const lead = pickLead(journal, states);
+  if (!lead) return;
+  const json = JSON.stringify(lead.viewport);
+  if (json === journal.lastViewportJson) return;
+  const now = Date.now();
+  if (now - journal.lastViewportAt >= VIEWPORT_MIN_INTERVAL_MS) {
+    emitViewport(journal, now, json);
+  } else {
+    journal.pendingViewport = { tsMs: now, json };
   }
+}
+
+/**
+ * За чьим видом доски следует запись: вид публикуют только ведущие (учитель,
+ * внешний участник с его правами). Если их двое — тот, кто последним рисовал
+ * (`strokes`), как у учеников на уроке (web: canvas/board-lead.ts).
+ */
+function pickLead(
+  journal: ActiveJournal,
+  states: ReadonlyArray<Record<string | number, unknown>>,
+): { viewport: unknown } | null {
+  const leads = states
+    .filter((s) => (s.user as { id?: unknown } | null | undefined)?.id && s.viewport)
+    .map((s) => ({ clientId: Number(s.clientId), strokes: Number(s.strokes ?? 0), viewport: s.viewport }));
+  for (const l of leads) {
+    const before = journal.leadStrokes.get(l.clientId);
+    if (before !== undefined && l.strokes > before) journal.leadClientId = l.clientId;
+  }
+  journal.leadStrokes = new Map(leads.map((l) => [l.clientId, l.strokes]));
+  const kept = leads.find((l) => l.clientId === journal.leadClientId);
+  if (kept && (kept.strokes > 0 || leads.every((l) => l.strokes === 0))) return kept;
+  const best = leads.sort((a, b) => b.strokes - a.strokes)[0] ?? null;
+  journal.leadClientId = best?.clientId ?? null;
+  return best;
 }
 
 function emitViewport(journal: ActiveJournal, tsMs: number, json: string): void {
@@ -188,6 +209,8 @@ async function openJournal(row: rawRepo.RawRecordingRow): Promise<void> {
     lastViewportJson: null,
     lastViewportAt: 0,
     pendingViewport: null,
+    leadClientId: null,
+    leadStrokes: new Map(),
     lastKeyframeAt: 0,
     closing: false,
   };

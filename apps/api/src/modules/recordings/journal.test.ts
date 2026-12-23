@@ -119,16 +119,38 @@ describe("журнал экспериментальной записи", () => {
     ]);
   });
 
-  it("viewport — только того, за кем следует запись, без повторов", async () => {
+  it("viewport — только ведущего: безымянный участник не в счёт, повторы не пишутся", async () => {
     await journal.flushJournalsForTest();
     const vp = { scrollX: 1, scrollY: 2, zoom: 1, containerWidth: 100, containerHeight: 50 };
-    canvasObserver.onAwareness(LESSON, [{ clientId: 1, user: { id: "someone-else" }, viewport: { ...vp, scrollX: 99 } }]);
-    canvasObserver.onAwareness(LESSON, [{ clientId: 2, user: { id: FOLLOW }, viewport: vp }]);
-    canvasObserver.onAwareness(LESSON, [{ clientId: 2, user: { id: FOLLOW }, viewport: vp }]);
+    canvasObserver.onAwareness(LESSON, [{ clientId: 1, viewport: { ...vp, scrollX: 99 } }]);
+    canvasObserver.onAwareness(LESSON, [{ clientId: 2, user: { id: "guest-teacher" }, viewport: vp }]);
+    canvasObserver.onAwareness(LESSON, [{ clientId: 2, user: { id: "guest-teacher" }, viewport: vp }]);
     await journal.flushJournalsForTest();
     const viewports = inserted.filter((e) => e.kind === "viewport");
     expect(viewports).toHaveLength(1);
     expect(viewports[0]!.payload).toEqual({ userId: FOLLOW, viewport: vp });
+  });
+
+  it("двое ведущих: запись следует за тем, кто последним рисовал", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const state = (clientId: number, x: number, strokes: number) => ({ clientId, user: { id: `lead-${clientId}` }, strokes, viewport: { scrollX: x } });
+      const steps = [
+        [state(1, 10, 0), state(2, 20, 1)],
+        [state(1, 11, 0), state(2, 20, 1)], // первый только прокрутил
+        [state(1, 11, 1), state(2, 20, 1)], // первый начал писать
+        [state(2, 21, 1)], // первый вышел
+      ];
+      for (const [i, step] of steps.entries()) {
+        vi.setSystemTime(new Date(Date.UTC(2026, 11, 23, 10, 0, i)));
+        canvasObserver.onAwareness(LESSON, step);
+      }
+      await journal.flushJournalsForTest();
+      const xs = inserted.filter((e) => e.kind === "viewport").map((e) => (e.payload as { viewport: { scrollX: number } }).viewport.scrollX);
+      expect(xs).toEqual([20, 11, 21]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("частые viewport прореживаются, но последний не теряется", async () => {

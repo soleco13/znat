@@ -196,7 +196,7 @@ export function RecordingReplayPage() {
           canDraw={false}
           connectionToken="replay"
           readOnlyChrome
-          followUserId={data.followUserId}
+          leadIds={[data.followUserId]}
         />
       </div>
       {scene.kind === "activity" && scene.view && (

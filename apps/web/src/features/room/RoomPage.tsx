@@ -112,6 +112,7 @@ import { ApplyParticipantVolumes } from "./participant-volume.js";
 import { AudioLagGuard } from "./AudioLagGuard.js";
 import { TileMenuContext } from "./tile-menu-context.js";
 import { canShareScreenHere, ScreenShareNotice, SelfScreenShareButton } from "./ScreenShareControls.js";
+import { boardLeadIds } from "./board-lead-ids.js";
 import { RoomVideoGrid, SoloStage } from "./RoomVideoGrid.js";
 import { ScreenShareTile } from "./ScreenShareTile.js";
 import { useRoomSocket } from "./useRoomSocket.js";
@@ -1586,6 +1587,7 @@ export function RoomPage() {
             teacher={isTeacher}
             keepAlive
             invisible={selfHidden}
+            leadIds={boardLeadIds(participants)}
             onClose={isTeacher ? () => changeLessonStage("people") : undefined}
             {...boardLink}
           />
@@ -2668,7 +2670,7 @@ function StageContent({
         <ScreenShareTile className={phoneLandscape ? "object-right" : undefined} />
       </div>
     ) : view === "board" && lessonId ? (
-      <Board lessonId={lessonId} canDraw={canDraw} invisible={invisible} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive cams={cams} {...boardLink} />
+      <Board lessonId={lessonId} canDraw={canDraw} invisible={invisible} leadIds={boardLeadIds(participants)} decks={decks} teacher={Boolean(onBoardClose)} onClose={onBoardClose} keepAlive cams={cams} {...boardLink} />
     ) : (
       <RoomVideoGrid
         participants={participants}

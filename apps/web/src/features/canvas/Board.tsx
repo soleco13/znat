@@ -47,6 +47,8 @@ import { getPdfPageSizes } from "./pdf.js";
 import { MobileToolRail, type RailTool } from "./MobileToolRail.js";
 import { SlideSearch } from "./SlideSearch.js";
 import { MediaLoader } from "@/shared/ui/media-loader";
+import type { BoardViewportState } from "./board-lead.js";
+import { useBoardFollow } from "./use-board-follow.js";
 import { createCoalescingApi, paceUpstream, throttleWhen, useBoardLinkPoor } from "./board-link.js";
 import { acquireBoardSession, recalledViewport, releaseBoardSession, rememberViewport, type BoardViewport } from "./board-session.js";
 import { undoManagerFor } from "./board-undo.js";
@@ -147,55 +149,6 @@ function cursorColorFor(userId: string): string {
   return `hsl(${hash % 360}, 70%, 45%)`;
 }
 
-type ViewportAwarenessState = {
-  scrollX: number;
-  scrollY: number;
-  zoom: number;
-  /** CSS px контейнера холста источника — нужны получателю, чтобы пересчитать
-   * scroll под СВОЙ размер контейнера (см. `centerScrollFor` ниже). */
-  containerWidth: number;
-  containerHeight: number;
-};
-
-/**
- * Пересчёт чужого viewport'а под СВОЙ контейнер: показать ту же область
- * сцены, что видит источник, целиком и по центру.
- *
- * Почему нельзя просто скопировать `scrollX/scrollY/zoom` (так было, и это
- * дважды ловил пользователь как «доска обрезана», 2026-09-11): `zoom` —
- * это масштаб «сцена → CSS-пиксели», а видимая область = размер контейнера
- * / zoom. Контейнеры не совпадают и совпасть не могут: у автора доски —
- * его окно браузера (замерено вживую: 2338×1162), у записи — кадр 1280×720
- * минус лента камер (~1068×696). При одинаковом `zoom` вдвое меньший
- * контейнер физически показывает вдвое меньше сцены — всё, что не влезло,
- * обрезается по краям.
- *
- * Поэтому zoom масштабируем на отношение размеров (`min` по осям — чтобы
- * область источника поместилась целиком, а не обрезалась по узкой оси), а
- * центр совмещаем: `screenX = (sceneX + scrollX) * zoom` ⇒
- * `sceneX = screenX / zoom - scrollX` (тот же приём, что ниже по файлу для
- * центрирования новых фигур). Зум/позиция при этом остаются ЖИВЫМИ: автор
- * зумит или панорамирует — пересчёт едет за ним.
- */
-function centerScrollFor(
-  viewport: ViewportAwarenessState,
-  ownWidth: number,
-  ownHeight: number,
-): { scrollX: number; scrollY: number; zoom: number } {
-  const { scrollX, scrollY, zoom, containerWidth, containerHeight } = viewport;
-  if (!containerWidth || !containerHeight || !ownWidth || !ownHeight) {
-    return { scrollX, scrollY, zoom };
-  }
-  const fitZoom = clampZoom(zoom * Math.min(ownWidth / containerWidth, ownHeight / containerHeight));
-  const centerSceneX = containerWidth / 2 / zoom - scrollX;
-  const centerSceneY = containerHeight / 2 / zoom - scrollY;
-  return {
-    scrollX: ownWidth / 2 / fitZoom - centerSceneX,
-    scrollY: ownHeight / 2 / fitZoom - centerSceneY,
-    zoom: fitZoom,
-  };
-}
-
 /** Ширина слайда в координатах доски — как `SLIDE_WORLD_WIDTH` в PageBackground.tsx. */
 const SLIDE_FIT_WIDTH = 1000;
 
@@ -213,15 +166,17 @@ function contentBounds(api: ExcalidrawImperativeAPI, slide: SlidePageRef | null)
 
 /** Строка инструментов снизу (телефон горизонтально) вместе с отступами. */
 const TOOL_ROW_H = 60;
+/** Вид ведущего — не чаще 20 раз в секунду, последнее положение доходит всегда. */
+const VIEWPORT_SEND_MS = 50;
+const STROKES_SEND_MS = 400;
 
 /** Вписать слайд или записи листа между окнами камер и инструментами. Крупнее 100 % не делаем. */
 function fitBetween(
   api: ExcalidrawImperativeAPI,
   size: { width: number; height: number },
   inset: { top: number; bottom: number },
-  slide: SlidePageRef | null,
+  [x1, y1, x2, y2]: readonly [number, number, number, number],
 ) {
-  const [x1, y1, x2, y2] = contentBounds(api, slide);
   const h = Math.max(1, size.height - inset.top - inset.bottom);
   const zoom = clampZoom(Math.min(1, Math.min(size.width / Math.max(1, x2 - x1), h / Math.max(1, y2 - y1)) * 0.94));
   const view = {
@@ -234,6 +189,7 @@ function fitBetween(
   });
   return view;
 }
+const NO_LEADS: readonly string[] = [];
 type UserAwarenessState = { id: string; name: string; color: string; role: string };
 
 /**
@@ -294,7 +250,7 @@ export function Board({
   onClose,
   connectionToken,
   readOnlyChrome = false,
-  followUserId,
+  leadIds = NO_LEADS,
   teacher,
   keepAlive = false,
   invisible = false,
@@ -330,15 +286,11 @@ export function Board({
    */
   readOnlyChrome?: boolean;
   /**
-   * Доработка после теста записи (2026-09-11): recorder следует за
-   * viewport'ом КОНКРЕТНО того, кто запустил запись (`userId`, передан
-   * через `startLessonRecording` → `templateQuery.followUserId` →
-   * `EgressPage.tsx`), а не за первым встречным с `role === "teacher"` —
-   * инициатор мог быть admin, и матчинг по роли тогда молча не находил
-   * никого. Для обычного «следовать за учителем» (кнопка в тулбаре
-   * ученика) не передаётся — там матчинг по роли, как и был.
+   * Кто может вести доску: персонал и внешние участники с правами учителя, id
+   * из состава урока (сервер). За ведущим следуют ученики и запись — см.
+   * board-lead.ts и use-board-follow.ts.
    */
-  followUserId?: string;
+  leadIds?: readonly string[];
   /**
    * Боковая панель урока (2026-12-11): `show` — показать презентацию на
    * доске (не на холсте — импортировать слайды, как пункт меню доски; уже
@@ -396,7 +348,8 @@ export function Board({
   const asStaff = hasAccessToken && !isGuest;
   const role = me?.role;
   const isTeacher = teacher ?? (role === "teacher" || role === "admin");
-  const [followTeacher, setFollowTeacher] = useState(false);
+  /** Ведёт доску: его вид видят остальные. Невидимый администратор — зритель. */
+  const isLead = isTeacher && !invisible && !readOnlyChrome;
   const boardContainerRef = useRef<HTMLDivElement>(null);
   /** Колонка миниатюр слайдов — прокрутить к текущему слайду. */
   const slideRailRef = useRef<HTMLDivElement>(null);
@@ -922,6 +875,7 @@ export function Board({
   phoneInsetRef.current = phoneInset;
   const showAll = () => {
     setOffscreenEdit(false);
+    follow.release();
     excalidrawAPI?.scrollToContent(undefined, {
       fitToViewport: true,
       viewportZoomFactor: 0.9,
@@ -937,15 +891,28 @@ export function Board({
    * локальное поле `user` в awareness должны выставить мы, иначе
    * собеседники увидят анонимный курсор без имени/цвета.
    */
+  // Внешний учитель — гость: аккаунта нет, личность из гостевой сессии. Без
+  // `user` его никто не мог найти на доске (2026-12-23). Ученик остаётся
+  // безымянным, даже если в этом браузере открыт учительский аккаунт.
+  const ownId = isGuest ? (isLead ? guestSession?.guestId : undefined) : me?.id;
+  const ownName = isGuest ? guestSession?.name : me?.fullName;
+  const ownRole = isGuest ? "teacher" : me?.role;
   useEffect(() => {
-    if (!provider?.awareness || !me) return;
+    const awareness = provider?.awareness;
+    if (!awareness) return;
     if (invisible) {
-      provider.awareness.setLocalState(null);
+      awareness.setLocalState(null);
       return;
     }
-    const userState: UserAwarenessState = { id: me.id, name: me.fullName, color: cursorColorFor(me.id), role: me.role };
-    provider.awareness.setLocalStateField("user", userState);
-  }, [provider, me, invisible]);
+    // Был невидимым и стал видимым: пустое состояние поля не принимает.
+    if (awareness.getLocalState() === null) awareness.setLocalState({});
+    if (!ownId || !ownRole) {
+      if (awareness.getLocalState()?.user) awareness.setLocalStateField("user", null);
+      return;
+    }
+    const userState: UserAwarenessState = { id: ownId, name: ownName ?? "", color: cursorColorFor(ownId), role: ownRole };
+    awareness.setLocalStateField("user", userState);
+  }, [provider, ownId, ownName, ownRole, invisible]);
 
   /**
    * Мобильная/планшетная адаптация (жалоба пользователя, 2026-09-12): на
@@ -985,124 +952,165 @@ export function Board({
     };
   }, [excalidrawAPI]);
 
+  const follow = useBoardFollow({
+    api: excalidrawReady ? excalidrawAPI : null,
+    provider,
+    leadIds,
+    mode: readOnlyChrome ? "always" : isLead ? "manual" : "auto",
+    canDraw,
+    pageId: activePageId,
+    wrapperRef: excalidrawWrapperRef,
+    inset: phoneInset,
+  });
+
   /**
-   * Э3.9: транслируем собственный viewport (scroll/zoom) в awareness —
-   * это НЕ то же самое, что курсор/`pointer` (который уже покрыт
-   * `binding.onPointerUpdate` ниже): viewport нужен ученикам, следящим за
-   * учителем, чтобы знать, куда именно скроллить свой холст.
+   * Ведущий сообщает, какую часть доски видит. Только он: пока вид слали все,
+   * каждая прокрутка следующего ученика уходила бы всему классу. Размер — у
+   * самого холста, без колонки слайдов. Кто сам следует за другим ведущим, вид
+   * не сообщает — иначе двое гоняли бы доску друг за другом.
    */
+  const leadsView = isLead && !follow.active;
   useEffect(() => {
-    if (!excalidrawAPI || !provider?.awareness || invisible) return;
-    const awareness = provider.awareness;
-    const broadcastViewport = (scrollX: number, scrollY: number, zoomValue: number) => {
-      const container = boardContainerRef.current;
-      const viewportState: ViewportAwarenessState = {
-        scrollX,
-        scrollY,
-        zoom: zoomValue,
-        containerWidth: container?.clientWidth ?? 0,
-        containerHeight: container?.clientHeight ?? 0,
+    const awareness = provider?.awareness;
+    if (!excalidrawAPI || !excalidrawReady || !awareness) return;
+    if (!leadsView) {
+      if (awareness.getLocalState()?.viewport) awareness.setLocalStateField("viewport", null);
+      return;
+    }
+    let disposed = false;
+    const send = throttleWhen<void>(
+      () => {
+        const wrapper = excalidrawWrapperRef.current;
+        if (disposed || !wrapper?.clientWidth) return;
+        const { scrollX, scrollY, zoom } = excalidrawAPI.getAppState();
+        const viewport: BoardViewportState = {
+          scrollX,
+          scrollY,
+          zoom: zoom.value,
+          containerWidth: wrapper.clientWidth,
+          containerHeight: wrapper.clientHeight,
+        };
+        awareness.setLocalStateField("viewport", viewport);
+      },
+      () => true,
+      VIEWPORT_SEND_MS,
+    );
+    send();
+    const off = excalidrawAPI.onScrollChange(() => send());
+    const ro = new ResizeObserver(() => send());
+    if (excalidrawWrapperRef.current) ro.observe(excalidrawWrapperRef.current);
+    return () => {
+      disposed = true;
+      off();
+      ro.disconnect();
+    };
+  }, [excalidrawAPI, excalidrawReady, provider, leadsView]);
+
+  // Счётчик своих правок ведущего: по нему остальные понимают, кто из двух
+  // ведущих сейчас пишет (board-lead.ts).
+  useEffect(() => {
+    const awareness = provider?.awareness;
+    if (!ydoc || !awareness || !activePageId || !isLead) return;
+    const yElements = ydoc.getArray(`elements:${activePageId}`);
+    let lastAt = -Infinity;
+    const onEdit = (_: unknown, tx: Y.Transaction) => {
+      // Без origin — служебная чистка битых записей, это не рука учителя.
+      if (!tx.local || tx.origin === null || performance.now() - lastAt < STROKES_SEND_MS) return;
+      lastAt = performance.now();
+      const strokes = awareness.getLocalState()?.strokes;
+      awareness.setLocalStateField("strokes", (typeof strokes === "number" ? strokes : 0) + 1);
+    };
+    yElements.observeDeep(onEdit);
+    return () => yElements.unobserveDeep(onEdit);
+  }, [ydoc, provider, activePageId, isLead]);
+
+  /**
+   * Записи есть, а в окне пусто (доска постоянного урока, вчерашние записи в
+   * стороне) — показать их целиком, а не белый лист. Запись урока без ведущего
+   * на доске делает так при каждой правке, остальные — один раз при открытии.
+   */
+  const showContentIfBlank = () => {
+    const wrapper = excalidrawWrapperRef.current;
+    if (!excalidrawAPI || !ydoc || !activePageId || !wrapper?.clientWidth) return;
+    const elements = ydoc
+      .getArray<Y.Map<unknown>>(`elements:${activePageId}`)
+      .map((m) => (m instanceof Y.Map ? (m.get("el") as OrderedExcalidrawElement | undefined) : undefined))
+      .filter((el): el is OrderedExcalidrawElement => !!el && !el.isDeleted && typeof el.x === "number");
+    if (elements.length === 0) return;
+    const { scrollX, scrollY, zoom } = excalidrawAPI.getAppState();
+    const seen = (el: OrderedExcalidrawElement) => {
+      const x = (el.x + scrollX) * zoom.value;
+      const y = (el.y + scrollY) * zoom.value;
+      return (
+        x < wrapper.clientWidth && y < wrapper.clientHeight && x + el.width * zoom.value > 0 && y + el.height * zoom.value > 0
+      );
+    };
+    if (readOnlyChrome ? elements.every(seen) : elements.some(seen)) return;
+    fitBetween(
+      excalidrawAPI,
+      { width: wrapper.clientWidth, height: wrapper.clientHeight },
+      phoneInsetRef.current ?? { top: 0, bottom: 0 },
+      getCommonBounds(elements),
+    );
+  };
+  const showContentRef = useRef(showContentIfBlank);
+  showContentRef.current = showContentIfBlank;
+  const hasSlide = Boolean(pages.find(([id]) => id === activePageId)?.[1].slide);
+  /** Лист, на котором запись уже шла за ведущим. */
+  const ledPageRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (follow.active) ledPageRef.current = activePageId;
+    if (!excalidrawReady || !boardSynced || !ydoc || !activePageId || follow.active || hasSlide) return;
+    if (readOnlyChrome) {
+      const yElements = ydoc.getArray(`elements:${activePageId}`);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const later = () => {
+        timer ??= setTimeout(() => {
+          timer = undefined;
+          showContentRef.current();
+        }, 500);
       };
-      awareness.setLocalStateField("viewport", viewportState);
-    };
-    const state = excalidrawAPI.getAppState();
-    broadcastViewport(state.scrollX, state.scrollY, state.zoom.value);
-    return excalidrawAPI.onScrollChange((scrollX, scrollY, zoom) => broadcastViewport(scrollX, scrollY, zoom.value));
-  }, [excalidrawAPI, provider, invisible]);
-
-  /**
-   * Э3.9: «следовать за учителем» (кнопка в тулбаре ученика) — пока
-   * включено, viewport этого клиента подчиняется viewport'у учителя из
-   * awareness: та же точка сцены оказывается в центре СВОЕГО контейнера
-   * (`centerScrollFor`, см. докстринг типа выше) — зум берём как у
-   * учителя (значит, когда он зумирует — зумирует и здесь), но не копируем
-   * `scrollX/scrollY` буквально, иначе при другом размере окна получалась
-   * обрезка по краю, а не центрированный показ. Учителя среди состояний
-   * ищем по `user.role`, а не по фиксированному userId — пришедшая с Э3.1
-   * модель прав не завязана на конкретного «главного» участника (со-
-   * учителя/подмена тоже были бы `role: "teacher"`).
-   */
-  useEffect(() => {
-    if (!followTeacher || !excalidrawAPI || !provider?.awareness) return;
-    const awareness = provider.awareness;
-    const applyTeacherViewport = () => {
-      const container = boardContainerRef.current;
-      if (!container) return;
-      for (const state of awareness.getStates().values()) {
-        const user = (state as { user?: UserAwarenessState }).user;
-        const viewport = (state as { viewport?: ViewportAwarenessState }).viewport;
-        if (user?.role === "teacher" && viewport) {
-          const centered = centerScrollFor(viewport, container.clientWidth, container.clientHeight);
-          excalidrawAPI.updateScene({
-            appState: {
-              scrollX: centered.scrollX,
-              scrollY: centered.scrollY,
-              zoom: { value: centered.zoom as NormalizedZoomValue },
-            },
-          });
-          return;
-        }
-      }
-    };
-    applyTeacherViewport();
-    awareness.on("change", applyTeacherViewport);
-    return () => awareness.off("change", applyTeacherViewport);
-  }, [followTeacher, excalidrawAPI, provider]);
-
-  /**
-   * Recorder (`followUserId` передан, Э10.6 доработка) — тот же приём, что
-   * выше у «следовать за учителем», только матчинг по конкретному `user.id`
-   * (не по роли: инициатор записи может быть admin, не teacher — прежняя
-   * версия матчинга по роли на записи никого не находила и висела на
-   * дефолтном viewport'е; см. память по этой доработке от 2026-09-11).
-   * Раньше здесь было буквальное копирование чужого scrollX/scrollY — при
-   * иной ширине контейнера (лента камер в записи отъедает часть кадра) это
-   * визуально резало по краю, а не центрировало (баг, пользователь заметил
-   * дважды). Потом — периодический `scrollToContent(fitToViewport)`, но это
-   * убивало реальное движение: масштаб/позиция на записи не менялись при
-   * панорамировании/зуме у инициатора (пользователь заметил и это). Сейчас
-   * — живое центрированное слежение, как у «следовать за учителем»: зум
-   * меняется вместе с инициатором, позиция скорректирована под размер
-   * контейнера записи.
-   */
-  useEffect(() => {
-    if (!followUserId || !excalidrawAPI || !provider?.awareness) return;
-    const awareness = provider.awareness;
-    const applyFollowedViewport = () => {
-      const container = boardContainerRef.current;
-      if (!container) return;
-      for (const state of awareness.getStates().values()) {
-        const user = (state as { user?: UserAwarenessState }).user;
-        const viewport = (state as { viewport?: ViewportAwarenessState }).viewport;
-        if (user?.id === followUserId && viewport) {
-          const centered = centerScrollFor(viewport, container.clientWidth, container.clientHeight);
-          excalidrawAPI.updateScene({
-            appState: {
-              scrollX: centered.scrollX,
-              scrollY: centered.scrollY,
-              zoom: { value: centered.zoom as NormalizedZoomValue },
-            },
-          });
-          return;
-        }
-      }
-    };
-    applyFollowedViewport();
-    awareness.on("change", applyFollowedViewport);
-    return () => awareness.off("change", applyFollowedViewport);
-  }, [followUserId, excalidrawAPI, provider]);
+      // Учитель вышел или у него оборвалась связь — кадр остаётся, где был.
+      if (ledPageRef.current !== activePageId) later();
+      yElements.observeDeep(later);
+      return () => {
+        clearTimeout(timer);
+        yElements.unobserveDeep(later);
+      };
+    }
+    if (!recalledViewport(lessonId, activePageId) && !cams) showContentRef.current();
+    // `follow.active` и `cams` намеренно не в зависимостях: только при открытии
+    // листа, а не когда человек сам отошёл от учителя.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [excalidrawReady, boardSynced, ydoc, activePageId, lessonId, readOnlyChrome, readOnlyChrome && follow.active, hasSlide]);
 
   const onPhoneLandscape = Boolean(cams);
   const refitRef = useRef<(() => void) | null>(null);
   const wasLandscapeRef = useRef(false);
+  const followedPageRef = useRef<string | null>(null);
   // Масштаб и положение — свои у каждой страницы и переживают пересоздание
   // доски (board-session.ts). Новый слайд без сохранённого вида — целиком в
   // окне. Кто следует за чужим видом (ученик, запись), тот не запоминает.
   useEffect(() => {
-    if (!excalidrawAPI || !excalidrawReady || !ydoc || !activePageId || followTeacher || followUserId) return;
+    if (!excalidrawAPI || !excalidrawReady || !ydoc || !activePageId || readOnlyChrome) return;
     const pageId = activePageId;
     // Горизонтальный экран телефона помнит свой вид: вертикальный ему не подходит.
     const viewKey = onPhoneLandscape ? `${pageId}|landscape` : pageId;
+    if (follow.active) {
+      followedPageRef.current = pageId;
+      return;
+    }
+    const remember = () =>
+      excalidrawAPI.onScrollChange((scrollX, scrollY, zoom) =>
+        rememberViewport(lessonId, viewKey, { scrollX, scrollY, zoom: zoom.value }),
+      );
+    // Только что следовал за учителем и отошёл (или учитель вышел) — остаёмся
+    // там, где были, а не прыгаем к старому сохранённому виду.
+    if (followedPageRef.current === pageId) {
+      followedPageRef.current = null;
+      return remember();
+    }
+    followedPageRef.current = null;
     const saved = recalledViewport(lessonId, viewKey);
     const container = boardContainerRef.current;
     const slide = ydoc.getMap<PageMeta>("pages").get(pageId)?.slide;
@@ -1117,7 +1125,7 @@ export function Board({
         const inset = phoneInsetRef.current;
         if (!inset || wrapper.clientWidth === 0 || wrapper.clientHeight === 0) return;
         if (!slide && excalidrawAPI.getSceneElements().length === 0) return;
-        fitted = fitBetween(excalidrawAPI, { width: wrapper.clientWidth, height: wrapper.clientHeight }, inset, slide ?? null);
+        fitted = fitBetween(excalidrawAPI, { width: wrapper.clientWidth, height: wrapper.clientHeight }, inset, contentBounds(excalidrawAPI, slide ?? null));
       };
       refit();
       const untouched = (x: number, y: number, zoom: number) =>
@@ -1158,10 +1166,8 @@ export function Board({
         },
       });
     }
-    return excalidrawAPI.onScrollChange((scrollX, scrollY, zoom) =>
-      rememberViewport(lessonId, viewKey, { scrollX, scrollY, zoom: zoom.value }),
-    );
-  }, [excalidrawAPI, excalidrawReady, ydoc, activePageId, followTeacher, followUserId, lessonId, onPhoneLandscape]);
+    return remember();
+  }, [excalidrawAPI, excalidrawReady, ydoc, activePageId, follow.active, readOnlyChrome, lessonId, onPhoneLandscape]);
   // Камеры свернули или развернули — размер доски тот же, а место под ними другое.
   const insetTop = phoneInset?.top;
   useEffect(() => refitRef.current?.(), [insetTop]);
@@ -1645,10 +1651,10 @@ export function Board({
                 <Maximize2 aria-hidden />
                 Показать всё на доске
               </DropdownMenuItem>
-              {!isTeacher && (
-                <DropdownMenuItem onSelect={() => setFollowTeacher((v) => !v)}>
+              {follow.hasLead && (
+                <DropdownMenuItem onSelect={follow.following ? follow.release : follow.follow}>
                   <Navigation aria-hidden />
-                  {followTeacher ? "Не следовать за учителем" : "Следовать за учителем"}
+                  {follow.following ? "Не следовать за учителем" : "Следовать за учителем"}
                 </DropdownMenuItem>
               )}
               {/* Дубли `board-chrome-page-admin` кнопок из ленты страниц —
@@ -1756,7 +1762,7 @@ export function Board({
     <div className="flex h-full min-h-0 flex-col">
       <div
         ref={boardContainerRef}
-        className={cn("canvas-board theme-light relative min-h-0 flex-1", ydoc && slidePages.length > 0 && "has-slide-rail")}
+        className={cn("canvas-board theme-light relative min-h-0 flex-1", ydoc && slidePages.length > 0 && "has-slide-rail", readOnlyChrome && "board-recorder", follow.away && "board-away")}
         style={{ position: "relative" }}
         onDragOverCapture={handleDragOverCapture}
         onDropCapture={handleDropCapture}
@@ -1830,7 +1836,20 @@ export function Board({
             <MobileToolRail excalidrawAPI={excalidrawAPI} activeTool={railActiveTool} locked={railLocked} horizontal={Boolean(cams)} />
           </div>
         )}
-        {offscreenEdit && !readOnlyChrome && (
+        {follow.away && (
+          <div className="pointer-events-none absolute left-3 right-[calc(var(--slide-rail-reserve,0px)+0.75rem)] top-[max(4rem,var(--cams-h,0px))] z-20 flex justify-center">
+            <button
+              type="button"
+              onClick={follow.follow}
+              className="pointer-events-auto inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-[0_4px_14px_rgba(16,24,40,.12)] hover:bg-primary/90"
+            >
+              <Navigation className="size-4" aria-hidden />
+              Вернуться к учителю
+            </button>
+          </div>
+        )}
+        {/* Кто следует за учителем, тому подсказка не нужна: его ведут или зовёт кнопка выше. */}
+        {offscreenEdit && !readOnlyChrome && (isLead || !follow.hasLead) && (
           <div className="absolute left-3 right-[calc(var(--slide-rail-reserve,0px)+0.75rem)] top-[max(4rem,var(--cams-h,0px))] z-20 flex justify-center">
             <button
               type="button"

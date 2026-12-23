@@ -187,11 +187,10 @@ export async function startLessonRecording(
       roomName: livekitRoom,
       storageKey,
       absoluteFilepath: absoluteFilepath(storageKey),
-      // followUserId (Э10.6 доработка) — запись следует за viewport'ом ТОГО,
-      // кто её запустил (`user.sub`), не за ролью «teacher»: инициатор может
-      // быть admin, а прежний матчинг по роли в Board.tsx тогда молча не
-      // находил никого и запись оставалась на независимом дефолтном виде.
-      templateQuery: { lessonId, recorderToken, followUserId: user.sub },
+      // За кем следовать на доске, шаблон записи решает сам — по составу урока
+      // (web: canvas/board-lead.ts). `user.sub` не годится: внешний учитель
+      // действует от имени владельца урока, которого на доске нет.
+      templateQuery: { lessonId, recorderToken },
       quality: {
         resolution: settings.recordingResolution,
         fps: settings.recordingFps,

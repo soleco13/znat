@@ -193,7 +193,7 @@ export const rawRenderFailedRequestSchema = z.object({
 export const rawReplayDataSchema = z.object({
   recordingId: z.string().uuid(),
   lessonId: z.string().uuid(),
-  /** За кем следует viewport доски в записи — тот, кто запустил запись. */
+  /** Условный id ведущего на странице кадров; чей вид писать, решает журнал (recordings/journal.ts). */
   followUserId: z.string().uuid(),
   t0Ms: z.number().int(),
   t1Ms: z.number().int(),

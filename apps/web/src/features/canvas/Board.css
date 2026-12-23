@@ -422,3 +422,12 @@
 .phone-stage .canvas-board.has-slide-rail {
   --slide-rail-w: 84px;
 }
+
+/* Кадр записи урока: кнопки масштаба и «Вернуться к содержимому» там лишние. */
+.canvas-board.board-recorder .excalidraw .layer-ui__wrapper {
+  display: none !important;
+}
+/* Две похожие кнопки рядом путают: пока зовём к учителю, штатную прячем. */
+.canvas-board.board-away .excalidraw .scroll-back-to-content {
+  display: none !important;
+}

@@ -9,6 +9,7 @@ import {
 import { ConnectionState, Track } from "livekit-client";
 import type { LessonStage, ParticipantSnapshot, ServerRoomMessage } from "@school/shared";
 import { Board } from "@/features/canvas/Board.js";
+import { boardLeadIds } from "@/features/room/board-lead-ids.js";
 import { RoomVideoGrid } from "@/features/room/RoomVideoGrid.js";
 import { useRoomSocket } from "@/features/room/useRoomSocket.js";
 import { RecorderActivityStage } from "./RecorderActivityStage.js";
@@ -69,7 +70,6 @@ interface EgressParams {
   token: string | null;
   lessonId: string | null;
   recorderToken: string | null;
-  followUserId: string | null;
 }
 
 function useEgressParams(): EgressParams {
@@ -80,13 +80,12 @@ function useEgressParams(): EgressParams {
       token: p.get("token"),
       lessonId: p.get("lessonId"),
       recorderToken: p.get("recorderToken"),
-      followUserId: p.get("followUserId"),
     };
   }, []);
 }
 
 export function EgressPage() {
-  const { url, token, lessonId, recorderToken, followUserId } = useEgressParams();
+  const { url, token, lessonId, recorderToken } = useEgressParams();
 
   // Параметры ещё не подставлены (страницу открыли вручную) — чёрный кадр,
   // никаких подключений.
@@ -97,7 +96,7 @@ export function EgressPage() {
   return (
     <div style={{ ...FULLSCREEN_BLACK, overflow: "hidden" }}>
       <LiveKitRoom serverUrl={url} token={token} connect audio={false} video={false}>
-        <EgressStage lessonId={lessonId} recorderToken={recorderToken} followUserId={followUserId} />
+        <EgressStage lessonId={lessonId} recorderToken={recorderToken} />
         {/* Аудио комнаты играет в скрытых <audio> — Chrome внутри egress
             захватывает звук вкладки, поэтому рендерер обязателен. */}
         <RoomAudioRenderer />
@@ -166,11 +165,9 @@ function RecordingSignal() {
 function EgressStage({
   lessonId,
   recorderToken,
-  followUserId,
 }: {
   lessonId: string | null;
   recorderToken: string | null;
-  followUserId: string | null;
 }) {
   const [stage, setStage] = useState<LessonStage>("people");
   const [activeActivityId, setActiveActivityId] = useState<string | null>(null);
@@ -263,7 +260,7 @@ function EgressStage({
         canDraw={false}
         connectionToken={recorderToken ?? undefined}
         readOnlyChrome
-        followUserId={followUserId ?? undefined}
+        leadIds={boardLeadIds(participants)}
       />
     );
   } else {
@@ -282,7 +279,7 @@ function EgressStage({
   }
 
   return (
-    <div style={{ position: "absolute", inset: 0, display: "flex", gap: 12, padding: 12, background: "#000", boxSizing: "border-box" }}>
+    <div className="[&_*]:[scrollbar-width:none]" style={{ position: "absolute", inset: 0, display: "flex", gap: 12, padding: 12, background: "#000", boxSizing: "border-box" }}>
       <div style={{ flex: 1, minWidth: 0, minHeight: 0, background: "#fff", borderRadius: 8, overflow: "hidden" }}>
         {main}
       </div>
