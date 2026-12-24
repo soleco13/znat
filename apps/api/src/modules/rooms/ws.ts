@@ -220,13 +220,28 @@ export default async function roomsWsRoutes(app: FastifyInstance) {
       }
       const parsed = clientRoomMessageSchema.safeParse(raw);
       if (!parsed.success) return;
-      const { to, toSlot, fromSlot } = parsed.data;
+      const message = parsed.data;
+      const { to } = message;
+      // Неполадка с устройством и «Помочь» (2026-12-24): так же, только адресату.
+      // Отправителя ставит сервер; от кого принимать «Помочь», решает адресат —
+      // роли участников он получает от сервера (`presence`).
+      if (message.type === "device_state" || message.type === "device_help") {
+        if (to === userId) return;
+        statsRelay.emit(
+          `${lessonId}:${to}`,
+          message.type === "device_state"
+            ? { type: "device_state", from: userId, issue: message.issue }
+            : { type: "device_help", from: userId },
+        );
+        return;
+      }
+      const { toSlot, fromSlot } = message;
       // Себе — только со второго устройства того же аккаунта на первое и
       // наоборот; сообщение получат все его вкладки, нужная узнает себя по номеру.
       if (to === userId && (toSlot ?? 1) === (fromSlot ?? 1)) return;
       const target = `${lessonId}:${to}`;
-      if (parsed.data.type === "stats_request") statsRelay.emit(target, { type: "stats_request", from: userId, toSlot, fromSlot });
-      else statsRelay.emit(target, { type: "stats_report", from: userId, stats: parsed.data.stats, toSlot, fromSlot });
+      if (message.type === "stats_request") statsRelay.emit(target, { type: "stats_request", from: userId, toSlot, fromSlot });
+      else statsRelay.emit(target, { type: "stats_report", from: userId, stats: message.stats, toSlot, fromSlot });
     });
     // G-04: не больше MAX_SOCKETS_PER_PARTICIPANT каналов на участника —
     // лишние старые закрываются (см. socket-registry.ts).

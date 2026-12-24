@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { ChevronUp, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -7,6 +8,8 @@ import { SimpleTooltip } from "@/shared/ui/tooltip";
 import { Loader } from "@/shared/ui/loader";
 import { notify } from "@/shared/ui/notify";
 
+import { HelpMark } from "./device-help/HelpMark.js";
+import type { HelpSlot } from "./device-help/store.js";
 import { useLessonPrefs } from "./lesson-prefs.js";
 
 export type RoomControlVariant = "circle" | "bare" | "pill" | "tile" | "rail" | "menu";
@@ -46,6 +49,8 @@ export function RoomControlButton({
   settingsLabel = "Настройки устройства",
   badge,
   hotkey,
+  help,
+  onExplain,
 }: {
   active: boolean;
   activeIcon: LucideIcon;
@@ -69,6 +74,10 @@ export function RoomControlButton({
   badge?: number;
   /** Горячая клавиша (`RoomHotkeys` нажимает кнопку с этим `data-hotkey`) — и подсказка в тултипе. */
   hotkey?: string;
+  /** Устройство этой кнопки: сюда встают подсказка и отметка «!» (`device-help`). */
+  help?: HelpSlot;
+  /** Недоступна с причиной: чем объяснить нажатие вместо обычной карточки. */
+  onExplain?: () => void;
 }) {
   const Icon = active ? ActiveIcon : InactiveIcon;
   const label = title ?? (active ? activeLabel : inactiveLabel);
@@ -86,9 +95,17 @@ export function RoomControlButton({
   // указателя), и ученик видел просто серую кнопку, которая не жмётся.
   const explain = disabled && title ? title : null;
   const handleToggle = explain
-    ? () => notify(explain, { id: "room-control-hint", level: "you" })
+    ? (onExplain ?? (() => notify(explain, { id: "room-control-hint", level: "you" })))
     : onToggle;
   const blocked = disabled && !explain;
+  const withHelp = (node: ReactElement, radius: string, className?: string) =>
+    help ? (
+      <HelpMark slot={help} radius={radius} className={className}>
+        {node}
+      </HelpMark>
+    ) : (
+      node
+    );
 
   if (variant === "menu") {
     return (
@@ -116,7 +133,7 @@ export function RoomControlButton({
   }
 
   if (variant === "tile") {
-    return (
+    return withHelp(
       <button
         type="button"
         onClick={handleToggle}
@@ -142,12 +159,14 @@ export function RoomControlButton({
             {badge}
           </span>
         ) : null}
-      </button>
+      </button>,
+      "16px",
+      "min-w-0 flex-1",
     );
   }
 
   if (variant === "rail") {
-    return (
+    return withHelp(
       <button
         type="button"
         onClick={handleToggle}
@@ -172,12 +191,14 @@ export function RoomControlButton({
             {badge}
           </span>
         ) : null}
-      </button>
+      </button>,
+      "16px",
+      "shrink-0",
     );
   }
 
   if (variant === "pill") {
-    return (
+    return withHelp(
       <span
         className={cn(
           "inline-flex shrink-0 items-center overflow-hidden rounded-full border transition-colors",
@@ -236,7 +257,9 @@ export function RoomControlButton({
             </SimpleTooltip>
           </>
         ) : null}
-      </span>
+      </span>,
+      "99px",
+      "shrink-0",
     );
   }
 
@@ -258,10 +281,10 @@ export function RoomControlButton({
       </span>
     </SimpleTooltip>
   );
-  if (!caption || variant === "bare") return button;
+  if (!caption || variant === "bare") return withHelp(button, "99px");
   return (
     <div className="flex flex-col items-center gap-1">
-      {button}
+      {withHelp(button, "99px")}
       <span className="text-[11px] leading-none text-muted-foreground">{caption}</span>
     </div>
   );

@@ -5,6 +5,7 @@ import type { ClaimScreenShareResponse } from "@school/shared";
 import { MonitorUp, MonitorX, VolumeX } from "lucide-react";
 
 import { apiFetch } from "@/shared/api-client";
+import { raiseTrouble } from "./device-help/store.js";
 import { RoomControlButton, type RoomControlVariant } from "./RoomControlButton.js";
 import { notify } from "@/shared/ui/notify";
 import { clearStaleScreenShare, stopOwnScreenShare, stopScreenShareAudio } from "./screen-share-stop.js";
@@ -121,9 +122,6 @@ function isPickerCancel(err: unknown): boolean {
 }
 
 function captureErrorMessage(err: unknown): { title: string; text: string } {
-  if (err instanceof Error && err.name === "NotAllowedError") {
-    return { title: "Система не даёт показать экран", text: "Разрешите браузеру запись экрана в настройках" };
-  }
   if (err instanceof Error && err.name === "DeviceUnsupportedError") {
     return { title: "Браузер не умеет показывать экран", text: "Откройте урок в Chrome, Edge или Firefox" };
   }
@@ -355,8 +353,12 @@ export function SelfScreenShareButton({
       releaseScreenShare(lessonId);
       // Закрыл окно выбора — передумал, это не ошибка.
       if (!isPickerCancel(e)) {
-        const { title, text } = captureErrorMessage(e);
-        notify.error(title, { id: "screen-share-error", level: "you", icon: MonitorX, text });
+        // Отмену отсеяли выше: остался запрет самой системы — показываем, где его снять.
+        if (e instanceof Error && e.name === "NotAllowedError") raiseTrouble("scr", { code: "system" });
+        else {
+          const { title, text } = captureErrorMessage(e);
+          notify.error(title, { id: "screen-share-error", level: "you", icon: MonitorX, text });
+        }
       }
       return;
     }
@@ -434,6 +436,7 @@ export function SelfScreenShareButton({
       disabled={blocked}
       title={blocked ? "Кто-то уже демонстрирует экран" : undefined}
       caption="Экран"
+      help="scr"
       variant={variant}
     />
   );

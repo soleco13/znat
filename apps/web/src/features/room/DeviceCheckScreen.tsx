@@ -1,17 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorFields, track } from "@/shared/telemetry";
 import { installCameraFallback, parkCamera, releaseParkedCamera } from "./camera-open.js";
 // Значки — те же, что на кнопках урока (MicControls, CameraControls, RoomPage).
-import { Mic, MicOff, Settings, Video, VideoOff } from "lucide-react";
+import { ArrowLeft, Mic, MicOff, Settings, Video, VideoOff } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { clsx } from "clsx";
 
 import { warmChunk } from "@/shared/chunk-warmup";
+import { AccessButton, accessHint } from "./device-help/AccessButton.js";
+import { browserEnv, chromeIntentUrl, classifyFailure, openedInsideApp, permissionStatus, type AccessFailure, type MediaKind } from "./device-help/access.js";
+import type { HelpDialog } from "./device-help/store.js";
+import { deviceOptions, findDevice } from "./device-options.js";
 import { LessonScreen } from "@/shared/ui/lesson-screen";
 import { Loader } from "@/shared/ui/loader";
 
 type DevicesDialogComponent = typeof import("./DevicesDialog.js").DevicesDialog;
+
+type AccessDialogComponent = typeof import("./device-help/AccessDialog.js").default;
 
 /** Сначала докачка с повторами: оборванный `import()` браузер запоминает до перезагрузки. */
 async function loadDevicesDialog(): Promise<DevicesDialogComponent> {
@@ -118,39 +124,6 @@ function reportCheckFailure(kind: "camera" | "microphone" | "both", err: unknown
 
 installCameraFallback();
 
-/** Короткий синус-бип 440 Гц для теста динамиков (WAV data-URI, без сети). */
-const BEEP_SRC = makeBeep();
-function makeBeep(): string {
-  const rate = 8000;
-  const seconds = 0.4;
-  const total = Math.floor(rate * seconds);
-  const bytes = 44 + total * 2;
-  const buf = new ArrayBuffer(bytes);
-  const view = new DataView(buf);
-  const wr = (off: number, s: string) => {
-    for (let i = 0; i < s.length; i += 1) view.setUint8(off + i, s.charCodeAt(i));
-  };
-  wr(0, "RIFF");
-  view.setUint32(4, bytes - 8, true);
-  wr(8, "WAVE");
-  wr(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  wr(36, "data");
-  view.setUint32(40, total * 2, true);
-  for (let i = 0; i < total; i += 1) {
-    const fade = Math.min(1, i / 400, (total - i) / 400);
-    const sample = Math.sin((2 * Math.PI * 440 * i) / rate) * 0.3 * fade;
-    view.setInt16(44 + i * 2, sample * 0x7fff, true);
-  }
-  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
-}
-
 /** Вход по ссылке: имя вводят на том же экране (макет docs/mockups/lesson-entry, 2026-12-24). */
 export type GuestEntry = {
   name: string;
@@ -210,7 +183,7 @@ export function DeviceCheckScreen({
   const [micId, setMicId] = useState<string>(saved?.micId ?? "");
   const [micPick, setMicPick] = useState<string>(saved?.micId ?? "");
   const [micEnabled, setMicEnabled] = useState(defaultMicOn);
-  const [micError, setMicError] = useState<string | null>(null);
+  const [micFailure, setMicFailure] = useState<AccessFailure | null>(null);
   const [echoState, setEchoState] = useState<EchoState>("idle");
   /** Микрофон действительно слушается: до нажатия на странице браузер может держать анализ звука на паузе. */
   const [listening, setListening] = useState(false);
@@ -237,7 +210,10 @@ export function DeviceCheckScreen({
     }
     setDevicesOpen(true);
   }
-  const [beeping, setBeeping] = useState(false);
+  /** Окно «где включить доступ» — отдельным куском: нужно единицам. */
+  const [AccessDialog, setAccessDialog] = useState<AccessDialogComponent | null>(null);
+  const [help, setHelp] = useState<HelpDialog | null>(null);
+  const [copied, setCopied] = useState(false);
   const [recordLeft, setRecordLeft] = useState(0);
 
   const [camPermission, setCamPermission] = useState<PermissionState>("idle");
@@ -245,7 +221,7 @@ export function DeviceCheckScreen({
   const [camId, setCamId] = useState<string>(saved?.camId ?? "");
   const [camPick, setCamPick] = useState<string>(saved?.camId ?? "");
   const [camEnabled, setCamEnabled] = useState(defaultCameraOn);
-  const [camError, setCamError] = useState<{ title: string; text?: string } | null>(null);
+  const [camFailure, setCamFailure] = useState<AccessFailure | null>(null);
 
   const [spkDevices, setSpkDevices] = useState<MediaDeviceInfo[]>([]);
   const [spkId, setSpkId] = useState<string>(saved?.spkId ?? "");
@@ -260,7 +236,6 @@ export function DeviceCheckScreen({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioElRef = useRef<HTMLAudioElement>(null);
   const objectUrlRef = useRef<string | null>(null);
-  const beepElRef = useRef<HTMLAudioElement>(null);
   const camStreamRef = useRef<MediaStream | null>(null);
   const camVideoRef = useRef<HTMLVideoElement>(null);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -348,7 +323,7 @@ export function DeviceCheckScreen({
   }
 
   async function openMic(deviceId: string | null) {
-    setMicError(null);
+    setMicFailure(null);
     setMicPermission("requesting");
     try {
       const stream = await getStreamWithFallback({ audio: deviceId, video: false });
@@ -364,24 +339,14 @@ export function DeviceCheckScreen({
       reportCheckFailure("microphone", err);
       stopStream();
       stopMeter();
-      if (
-        err instanceof DOMException &&
-        (err.name === "NotFoundError" || err.name === "OverconstrainedError")
-      ) {
-        setMicPermission("unavailable");
-        setMicError("Микрофон не найден");
-      } else if (isDeviceBusy(err)) {
-        setMicPermission("denied");
-        setMicError("Микрофон занят другой программой");
-      } else {
-        setMicPermission("denied");
-        setMicError("Нет доступа к микрофону");
-      }
+      const failure = classifyFailure(err);
+      setMicFailure(failure);
+      setMicPermission(failure === "missing" ? "unavailable" : "denied");
     }
   }
 
   async function openCam(deviceId: string | null) {
-    setCamError(null);
+    setCamFailure(null);
     setCamPermission("requesting");
     try {
       const stream = await getStreamWithFallback({ audio: false, video: deviceId });
@@ -397,19 +362,9 @@ export function DeviceCheckScreen({
     } catch (err) {
       reportCheckFailure("camera", err);
       stopCamStream();
-      if (
-        err instanceof DOMException &&
-        (err.name === "NotFoundError" || err.name === "OverconstrainedError")
-      ) {
-        setCamPermission("unavailable");
-        setCamError({ title: "Камера не найдена" });
-      } else if (isDeviceBusy(err)) {
-        setCamPermission("denied");
-        setCamError({ title: "Камера не отвечает", text: "Закройте другую программу с видео или переподключите камеру" });
-      } else {
-        setCamPermission("denied");
-        setCamError({ title: "Нет доступа к камере", text: "Разрешите её в настройках браузера. Войти можно и без неё" });
-      }
+      const failure = classifyFailure(err);
+      setCamFailure(failure);
+      setCamPermission(failure === "missing" ? "unavailable" : "denied");
     }
   }
 
@@ -600,18 +555,6 @@ export function DeviceCheckScreen({
     }
   }
 
-  function testSpeaker() {
-    const el = beepElRef.current;
-    if (!el) return;
-    setBeeping(true);
-    void applySink(el)
-      .then(() => {
-        el.currentTime = 0;
-        return el.play();
-      })
-      .catch(() => setBeeping(false));
-  }
-
   function handleContinue(invisible = false) {
     const micOn = micPermission === "granted" && micEnabled;
     const camOn = camPermission === "granted" && camEnabled;
@@ -638,10 +581,11 @@ export function DeviceCheckScreen({
 
   const camActive = camPermission === "granted" && camEnabled;
   const micActive = micPermission === "granted" && micEnabled;
-  const camFailed = camPermission === "denied" || camPermission === "unavailable";
-  const micFailed = micPermission === "denied" || micPermission === "unavailable";
-  /** Человек (или браузер) запретил и то и другое — одно объяснение вместо двух. */
-  const bothDenied = camPermission === "denied" && micPermission === "denied";
+  const blocked = (f: AccessFailure | null) => f === "denied" || f === "dismissed" || f === "system";
+  const micBlocked = blocked(micFailure);
+  const camBlocked = blocked(camFailure);
+  /** Окно мессенджера само не даёт камеру и микрофон — просить доступ бесполезно. */
+  const insideApp = (micBlocked || camBlocked || !navigator.mediaDevices) && openedInsideApp();
 
   // Войти не вышло — экран остался: камеру, отданную уроку, забираем обратно.
   const error = guest?.error ?? null;
@@ -651,22 +595,168 @@ export function DeviceCheckScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, error]);
 
-  async function retryBoth() {
-    await openMic(micPick || null);
-    await openCam(camPick || null);
+  /** Доступ вернули — открываем то, что не открылось. */
+  function openBlocked(kinds: readonly MediaKind[]) {
+    setHelp(null);
+    void (async () => {
+      if (kinds.includes("mic")) await openMic(micPick || null);
+      if (kinds.includes("cam")) await openCam(camPick || null);
+    })();
+  }
+  const openRef = useRef(openBlocked);
+  openRef.current = openBlocked;
+
+  /** Оба закрыты: спрашиваем один раз сразу про оба. */
+  function askAgain(kinds: readonly MediaKind[]) {
+    if (kinds.length < 2) return openBlocked(kinds);
+    setPrompting(true);
+    navigator.mediaDevices
+      .getUserMedia({ audio: true, video: true })
+      .then(
+        (stream) => {
+          stream.getTracks().forEach((t) => t.stop());
+          openBlocked(kinds);
+        },
+        (err: unknown) => {
+          reportCheckFailure("both", err);
+          setMicFailure(classifyFailure(err));
+          setCamFailure(classifyFailure(err));
+        },
+      )
+      .finally(() => setPrompting(false));
   }
 
-  const say = prompting
-    ? { title: "Разрешите доступ", text: "Браузер спросит про камеру и микрофон" }
-    : camPermission === "requesting"
-      ? { title: "Включаем камеру…" }
-      : bothDenied
-        ? { title: "Нет доступа", text: "Разрешите камеру и микрофон в настройках браузера. Войти можно и без них" }
-        : camFailed && camError
-          ? camError
-          : { title: "Камера выключена" };
-  const canRetry = !prompting && camFailed;
-  const hear = bothDenied ? null : micFailed ? micError : micActive && listening ? (heard ? "Вас слышно" : "Скажите что-нибудь") : null;
+  async function showWhere(kinds: readonly MediaKind[], failure: AccessFailure) {
+    setHelp({ reason: failure === "system" ? "system" : "browser", slots: [...kinds] });
+    if (AccessDialog) return;
+    try {
+      await warmChunk("src/features/room/device-help/AccessDialog.tsx");
+      const loaded = await import("./device-help/AccessDialog.js");
+      setAccessDialog(() => loaded.default);
+    } catch {
+      setHelp(null);
+    }
+  }
+
+  // Доступ дали в настройках браузера или подключили то, чего не было, —
+  // включаем сами, без нажатий.
+  useEffect(() => {
+    if (!micBlocked && !camBlocked) return;
+    let stopped = false;
+    const cleanups: (() => void)[] = [];
+    for (const kind of ["mic", "cam"] as const) {
+      if (!(kind === "mic" ? micBlocked : camBlocked)) continue;
+      void permissionStatus(kind).then((status) => {
+        if (stopped || !status) return;
+        const onChange = () => status.state === "granted" && openRef.current([kind]);
+        status.addEventListener("change", onChange);
+        cleanups.push(() => status.removeEventListener("change", onChange));
+      });
+    }
+    return () => {
+      stopped = true;
+      for (const c of cleanups) c();
+    };
+  }, [micBlocked, camBlocked]);
+  const waitMic = micFailure === "missing" || micFailure === "busy";
+  const waitCam = camFailure === "missing" || camFailure === "busy";
+  useEffect(() => {
+    if (!waitMic && !waitCam) return;
+    const retry = () => {
+      void navigator.mediaDevices.enumerateDevices().then((list) => {
+        const kinds: MediaKind[] = [];
+        if (waitMic && list.some((d) => d.kind === "audioinput")) kinds.push("mic");
+        if (waitCam && list.some((d) => d.kind === "videoinput")) kinds.push("cam");
+        if (kinds.length) openRef.current(kinds);
+      });
+    };
+    navigator.mediaDevices?.addEventListener?.("devicechange", retry);
+    return () => navigator.mediaDevices?.removeEventListener?.("devicechange", retry);
+  }, [waitMic, waitCam]);
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  const accessButton = (kinds: readonly MediaKind[], failure: AccessFailure, className?: string) => (
+    <AccessButton
+      key={kinds.join()}
+      kinds={kinds}
+      failure={failure}
+      className={className}
+      onAsk={() => askAgain(kinds)}
+      onGranted={() => openBlocked(kinds)}
+      onFailure={(err) => {
+        reportCheckFailure(kinds.length > 1 ? "both" : kinds[0] === "mic" ? "microphone" : "camera", err);
+        if (kinds.includes("mic")) setMicFailure(classifyFailure(err));
+        if (kinds.includes("cam")) setCamFailure(classifyFailure(err));
+      }}
+      onReload={() => {
+        // Имя уже ввели — после обновления оно останется в поле (`GuestJoinPage`).
+        if (guest?.name) window.history.replaceState({ ...(window.history.state as object | null), guestName: guest.name }, "");
+        window.location.reload();
+      }}
+      onShow={() => void showWhere(kinds, failure)}
+      label={failure === "dismissed" ? "Спросить ещё раз" : undefined}
+    />
+  );
+
+  /** Одно сообщение на экране: сначала то, без чего не услышат. */
+  const say = ((): { title: string; text?: string; action?: ReactNode } => {
+    if (prompting) return { title: "Нажмите «Разрешить»", text: "Чтобы вас видели и слышали" };
+    if (camPermission === "requesting") return { title: "Включаем камеру…" };
+    if (insideApp) {
+      if (copied) return { title: "Ссылка скопирована", text: `Вставьте её в ${browserEnv().os === "ios" ? "Safari" : "Chrome"}` };
+      return {
+        title: "Откройте урок в браузере",
+        text: "Здесь камера и микрофон не работают",
+        action:
+          browserEnv().os === "android" ? (
+            <a className="le-act" href={chromeIntentUrl(window.location.href)}>
+              Открыть в Chrome
+            </a>
+          ) : (
+            <button type="button" className="le-act" onClick={() => void copyLink()}>
+              Скопировать ссылку
+            </button>
+          ),
+      };
+    }
+    const failure = micBlocked ? micFailure : camBlocked ? camFailure : null;
+    if (failure) {
+      const kinds: MediaKind[] = [...(micBlocked ? (["mic"] as const) : []), ...(camBlocked ? (["cam"] as const) : [])];
+      const lost = kinds.length > 1 ? "Без доступа вас не увидят и не услышат" : micBlocked ? "Без доступа вас не услышат" : "Без доступа вас не увидят";
+      return {
+        title:
+          failure === "dismissed"
+            ? "Браузер ждёт ответа"
+            : kinds.length > 1
+              ? "Нет доступа"
+              : failure === "system"
+                ? `${micBlocked ? "Микрофон закрыт" : "Камера закрыта"} для браузера`
+                : `Нет доступа к ${micBlocked ? "микрофону" : "камере"}`,
+        text: failure === "dismissed" ? lost : `${lost}. ${accessHint(failure)}`,
+        action: accessButton(kinds, failure, "le-act"),
+      };
+    }
+    if (micFailure === "missing") return { title: "Микрофон не найден", text: "Подключите его, и он включится сам. Слушать урок можно и без него" };
+    if (micFailure) return { title: micFailure === "busy" ? "Микрофон занят" : "Микрофон не включился", text: "Закройте Zoom или другой звонок", action: <Again onClick={() => openBlocked(["mic"])} /> };
+    if (camFailure === "missing") return { title: "Камера не найдена", text: "Подключите её, и она включится сама" };
+    if (camFailure) return { title: "Камера не отвечает", text: "Закройте другие видеозвонки или переподключите её", action: <Again onClick={() => openBlocked(["cam"])} /> };
+    return { title: "Камера выключена" };
+  })();
+  // Камера работает — сообщения под ней не видно: о микрофоне говорит строка поверх видео.
+  const micSay =
+    micFailure === "missing" ? "Микрофон не найден" : micBlocked ? "Нет доступа к микрофону" : micFailure === "busy" ? "Микрофон занят" : micFailure ? "Микрофон не включился" : null;
+  const hear = !camActive && micFailure ? null : (micSay ?? (micActive && listening ? (heard ? "Вас слышно" : "Скажите что-нибудь") : null));
+  const env = browserEnv();
+  /** Chrome и Firefox спрашивают слева под адресной строкой — показываем туда. */
+  const pointing = prompting && !env.phone && env.browser !== "safari";
 
   const aside = guest ? (
     // Учитель открыл ссылку своего урока, не войдя в кабинет, — и вёл урок
@@ -679,22 +769,26 @@ export function DeviceCheckScreen({
 
   return (
     <LessonScreen aside={aside}>
+      {pointing ? (
+        <p className="le-arrow" aria-hidden>
+          <ArrowLeft />
+          Сюда
+        </p>
+      ) : null}
       <main className="le-join">
         <section className={clsx("le-cam room-icons", camActive && "on")} aria-label="Камера и микрофон">
           <video ref={camVideoRef} autoPlay playsInline muted />
           <div className="le-say">
             <b role="status">{say.title}</b>
             {say.text ? <p>{say.text}</p> : null}
-            {canRetry ? (
-              <button type="button" className="le-link" onClick={() => void (bothDenied ? retryBoth() : openCam(null))}>
-                Проверить ещё раз
-              </button>
-            ) : null}
+            {camActive ? null : say.action}
           </div>
           {hear ? (
             <div className="le-hear" role="status">
               {hear}
-              {micFailed ? (
+              {micBlocked && micFailure ? (
+                accessButton(["mic"], micFailure)
+              ) : micFailure && micFailure !== "missing" ? (
                 <button type="button" onClick={() => void openMic(null)}>
                   Ещё раз
                 </button>
@@ -714,6 +808,7 @@ export function DeviceCheckScreen({
             >
               <span ref={levelRef} className="le-level" aria-hidden />
               {micActive ? <Mic aria-hidden /> : <MicOff aria-hidden />}
+              {micFailure ? <Mark /> : null}
             </button>
             <button
               type="button"
@@ -725,6 +820,7 @@ export function DeviceCheckScreen({
               onClick={toggleCam}
             >
               {camActive ? <Video aria-hidden /> : <VideoOff aria-hidden />}
+              {camFailure ? <Mark /> : null}
             </button>
             <button
               type="button"
@@ -809,18 +905,29 @@ export function DeviceCheckScreen({
             // Safari и Firefox выбирать динамики не дают — поле не показываем.
             ...(spkDevices.length > 0 ? [{ id: "device-check-spk", label: "Звук", devices: spkDevices, value: spkId, onChange: setSpkId }] : []),
           ]}
+          outputs={deviceOptions(spkDevices, "audiooutput")}
+          outputId={findDevice(deviceOptions(spkDevices, "audiooutput"), spkId)?.id ?? null}
+          onOutput={setSpkId}
         >
           <button type="button" className="le-btn soft" onClick={startEchoTest} disabled={!micActive || echoState !== "idle"} aria-busy={echoState !== "idle"}>
             {echoState === "recording" ? `Говорите… ${recordLeft}` : echoState === "playing" ? "Слушайте" : "Послушать себя"}
-          </button>
-          <button type="button" className="le-btn soft" onClick={testSpeaker} disabled={beeping} aria-busy={beeping}>
-            {beeping ? "Играет…" : "Проверить звук"}
           </button>
         </DevicesDialog>
       ) : null}
 
       <audio ref={audioElRef} onEnded={() => setEchoState("idle")} className="hidden" />
-      <audio ref={beepElRef} src={BEEP_SRC} onEnded={() => setBeeping(false)} className="hidden" preload="auto" />
+      {help && AccessDialog ? <AccessDialog dialog={help} onClose={() => setHelp(null)} onGranted={() => openBlocked(help.slots.filter((k): k is MediaKind => k !== "scr"))} /> : null}
     </LessonScreen>
   );
 }
+
+const Mark = () => (
+  <span className="le-mark" aria-hidden>
+    !
+  </span>
+);
+const Again = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="le-act" onClick={onClick}>
+    Попробовать ещё раз
+  </button>
+);

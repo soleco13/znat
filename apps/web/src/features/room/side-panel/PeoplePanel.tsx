@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/shared/ui/avatar";
 import { markRoleOf, participantColorKey } from "@/shared/ui/role-mark";
 import { Slider } from "@/shared/ui/slider";
+import { ISSUE_TEXT, helpParticipant, usePeerIssues } from "../device-help/peer-issues.js";
 import { useParticipantVolumeStore } from "../participant-volume.js";
 
 export type PermissionKey = "canDraw" | "canSpeak" | "canPublishVideo" | "canShareScreen";
@@ -95,6 +96,8 @@ export function PeoplePanelView({
   const volumes = useParticipantVolumeStore((s) => s.volumes);
   const setVolume = useParticipantVolumeStore((s) => s.setVolume);
 
+  const issues = usePeerIssues((s) => s.byUser);
+
   const q = query.trim().toLowerCase();
   // Вы — первым, затем поднявшие руку (по очереди), затем по входу; вышедшие — в конце.
   const handRank = (p: ParticipantSnapshot) => (p.handRaised && p.connected ? 0 : 1);
@@ -135,6 +138,7 @@ export function PeoplePanelView({
           const talking = micOn && (live?.speaking.has(p.userId) ?? false);
           const weak = live?.weak.has(p.userId) ?? false;
           const hand = isTeacher && !isSelf && p.handRaised && p.connected;
+          const trouble = isTeacher && !isSelf && p.connected ? issues[p.userId] : undefined;
           const roleLabel = p.kind === "staff" && p.role ? ROLE_LABEL[p.role] : p.cohost ? "учитель" : undefined;
           const suffix = isSelf
             ? " · вы"
@@ -198,6 +202,25 @@ export function PeoplePanelView({
                   />
                 ) : null}
               </button>
+
+              {/* Причину сообщает браузер ученика; «Помочь» снова открывает подсказку у него. */}
+              {trouble ? (
+                <div className="flex min-h-9 items-center gap-2 pb-3 pl-[60px] pr-3">
+                  <span className={cn("min-w-0 flex-1 text-[13px] font-semibold leading-[1.35]", trouble.helped ? "text-text-2" : "text-destructive")}>
+                    {trouble.helped ? "Подсказка уже на экране ученика" : ISSUE_TEXT[trouble.issue]}
+                  </span>
+                  {trouble.helped ? null : (
+                    <button
+                      type="button"
+                      onClick={() => helpParticipant(p.userId)}
+                      aria-label={`Помочь: ${p.fullName}`}
+                      className="h-9 shrink-0 rounded-full bg-surface-3 px-4 text-[13.5px] font-semibold text-foreground transition-colors hover:bg-soft-hover active:scale-[.97]"
+                    >
+                      Помочь
+                    </button>
+                  )}
+                </div>
+              ) : null}
 
               {hand ? (
                 <div className="flex items-center gap-2 pb-3 pl-[60px] pr-3">

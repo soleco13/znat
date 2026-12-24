@@ -180,10 +180,33 @@ const statsSlots = {
   fromSlot: z.number().int().min(1).max(5).optional(),
 };
 
+/**
+ * Что у участника не работает (2026-12-24) — только код причины. Участник сам
+ * шлёт его учителям урока, чтобы в списке было видно, у кого беда со звуком.
+ */
+export const deviceIssueSchema = z.enum([
+  "mic_denied",
+  "mic_missing",
+  "mic_busy",
+  "mic_silent",
+  "mic_lost",
+  "cam_denied",
+  "cam_missing",
+  "cam_busy",
+  "cam_black",
+  "cam_lost",
+  "sound_blocked",
+]);
+export type DeviceIssue = z.infer<typeof deviceIssueSchema>;
+
 /** Сообщения браузера в `/ws` урока. Всё остальное по-прежнему идёт через HTTP. */
 export const clientRoomMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stats_request"), to: z.string().uuid(), ...statsSlots }),
   z.object({ type: z.literal("stats_report"), to: z.string().uuid(), stats: connectionStatsSchema, ...statsSlots }),
+  /** Участник — учителю: что у него не работает; `null` — всё в порядке. */
+  z.object({ type: z.literal("device_state"), to: z.string().uuid(), issue: deviceIssueSchema.nullable() }),
+  /** Учитель — участнику: снова открыть подсказку про его неполадку. */
+  z.object({ type: z.literal("device_help"), to: z.string().uuid() }),
 ]);
 export type ClientRoomMessage = z.infer<typeof clientRoomMessageSchema>;
 
@@ -293,6 +316,8 @@ export const serverRoomMessageSchema = z.discriminatedUnion("type", [
   /** Кто-то открыл окно связи с нашим именем — ответить `stats_report` (только адресату). */
   z.object({ type: z.literal("stats_request"), from: z.string().uuid(), ...statsSlots }),
   z.object({ type: z.literal("stats_report"), from: z.string().uuid(), stats: connectionStatsSchema, ...statsSlots }),
+  z.object({ type: z.literal("device_state"), from: z.string().uuid(), issue: deviceIssueSchema.nullable() }),
+  z.object({ type: z.literal("device_help"), from: z.string().uuid() }),
 ]);
 export type ServerRoomMessage = z.infer<typeof serverRoomMessageSchema>;
 

@@ -105,6 +105,7 @@ import { useWakeLock } from "./use-wake-lock.js";
 import { RoomHotkeys } from "./RoomHotkeys.js";
 import { useIsNarrowViewport, useIsPhoneLandscape, useMinViewportWidth } from "./use-narrow-viewport.js";
 import { KnockRequests } from "./KnockRequests.js";
+import { DeviceHelp } from "./device-help/DeviceHelp.js";
 import { MicPrewarm, SelfMicButton, setOwnMicrophone } from "./MicControls.js";
 import { LocalDeviceRecovery } from "./local-device-recovery.js";
 import { installCameraFallback, releaseParkedCamera } from "./camera-open.js";
@@ -2159,7 +2160,7 @@ export function RoomPage() {
             board) всё же не помещаются (очень узкий `md`-планшет), группа
             скроллится сама в своих границах вместо наезда на соседние
             секции футера, а не расползается по всей ширине без ограничений. */}
-        <div className="flex min-w-0 items-center gap-2.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
+        <div className="-mx-1 -my-3 flex min-w-0 items-center gap-2.5 overflow-x-auto px-1 py-3 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
           {!isTeacher ? (
             <RoomControlButton
               variant="pill"
@@ -2481,6 +2482,23 @@ export function RoomPage() {
               // Говорить сейчас не разрешено — микрофон не возвращаем.
               self?.permissions.canSpeak ? setOwnMicrophone(participant, true) : Promise.reject(new Error("not allowed"))
             }
+          />
+        ) : null}
+        {lessonId && self && !selfHidden ? (
+          <DeviceHelp
+            lessonId={lessonId}
+            participants={participants}
+            selfId={selfId}
+            isTeacher={isTeacher}
+            canSpeak={self.permissions.canSpeak}
+            canShowVideo={isTeacher || self.permissions.canPublishVideo}
+            handRaised={self.handRaised}
+            micId={micDeviceId}
+            speakerId={spkDeviceId}
+            onRaiseHand={toggleHand}
+            restoreCamera={restoreOwnCamera}
+            chooseDevice={chooseDevice}
+            openSettings={openSettings}
           />
         ) : null}
         <RoomHotkeys />

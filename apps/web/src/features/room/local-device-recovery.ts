@@ -12,6 +12,7 @@ import {
 
 import { track } from "@/shared/telemetry";
 import { cameraAttemptsExhausted } from "./camera-open.js";
+import { clearTrouble, raiseTrouble, useDeviceHelp } from "./device-help/store.js";
 
 /**
  * Камера или микрофон отвалились посреди урока (урок 2026-12-11, Windows:
@@ -65,6 +66,7 @@ export function isSilentCameraRetry(): boolean {
 /** Человек сам нажал кнопку камеры/микрофона — его решение важнее автоматики. */
 export function clearLostDevice(kind: Kind): void {
   lost.delete(kind);
+  clearTrouble(kind === "camera" ? "cam" : "mic");
   if (kind === "camera") {
     failedCameraUntil = 0;
     retrySeriesUntil = 0;
@@ -163,7 +165,10 @@ export function LocalDeviceRecovery({
               track("media_track_recovered", { kind, reason });
             }
           } catch {
-            /* устройства всё ещё нет — ждём devicechange или следующую попытку */
+            // Устройства всё ещё нет — ждём devicechange или следующую попытку.
+            // Работало и пропало — говорим об этом; отказ при включении уже показан.
+            const slot = kind === "camera" ? "cam" : "mic";
+            if (reason === "timer" && lost.has(kind) && !useDeviceHelp.getState().troubles[slot]) raiseTrouble(slot, { code: "lost" });
           }
         }
       } finally {

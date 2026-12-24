@@ -143,7 +143,8 @@ export function GuestJoinPage() {
     void prefetchRoom();
   }, []);
 
-  const [name, setName] = useState("");
+  // Обновили страницу, чтобы Safari снова спросил про микрофон, — имя уже ввели.
+  const [name, setName] = useState(() => (window.history.state as { guestName?: string } | null)?.guestName ?? "");
   // Имя с прошлого входа (любой урок, этот браузер) — в поле, его можно поменять.
   const prefilled = useRef(false);
   useEffect(() => {

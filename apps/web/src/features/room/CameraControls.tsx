@@ -4,6 +4,7 @@ import { VideoPresets, type VideoEncoding, type VideoResolution } from "livekit-
 import { Video, VideoOff } from "lucide-react";
 
 import { clearLostDevice, withBusyRetry } from "./local-device-recovery.js";
+import { showTip } from "./device-help/store.js";
 import { reportMediaDeviceError } from "./media-device-errors.js";
 import { RoomControlButton, type RoomControlVariant } from "./RoomControlButton.js";
 import { useSelfCameraUiStore } from "./self-camera-ui-store.js";
@@ -75,6 +76,8 @@ export function SelfCameraButton({
       caption="Камера"
       tone="quiet"
       hotkey="V"
+      help="cam"
+      onExplain={() => showTip({ code: "floor", slot: "cam" })}
       disabled={disabled}
       title={disabled ? disabledReason : undefined}
       variant={variant}

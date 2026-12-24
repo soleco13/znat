@@ -74,6 +74,7 @@ export const CLIENT_EVENT_NAMES = [
   "client_error",
   // Вход в урок со старой сборкой приложения (`app-freshness.ts`): `reload` — страница перезагружена.
   "app_stale",
+  "device_hint",
 ] as const;
 export type ClientEventName = (typeof CLIENT_EVENT_NAMES)[number];
 

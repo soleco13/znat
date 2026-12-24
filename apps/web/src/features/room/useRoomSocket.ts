@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { ServerRoomMessage } from "@school/shared";
+import type { ClientRoomMessage, ServerRoomMessage } from "@school/shared";
 import { getFreshAccessToken } from "../../shared/api-client.js";
 import { linkQuality } from "../../shared/link-quality.js";
 import { clientSessionId, track } from "../../shared/telemetry.js";
+import { handleDeviceMessage, setDeviceSocketSender } from "./device-help/peer-issues.js";
 import { handleStatsMessage, setStatsSocketSender } from "./participant-stats.js";
 
 export type SocketStatus = "connecting" | "connected" | "reconnecting" | "closed";
@@ -137,9 +138,11 @@ export function useRoomSocket(
 
       current.onopen = () => {
         if (mode !== "recorder") {
-          setStatsSocketSender((message) => {
+          const send = (message: ClientRoomMessage) => {
             if (current === socket && current.readyState === WebSocket.OPEN) current.send(JSON.stringify(message));
-          });
+          };
+          setStatsSocketSender(send);
+          setDeviceSocketSender(send);
         }
         everOpened = true;
         connectTimeouts = 0;
@@ -160,7 +163,7 @@ export function useRoomSocket(
         try {
           const message = JSON.parse(event.data) as ServerRoomMessage;
           // Окно связи участника — адресные сообщения, в состояние урока не идут.
-          if (handleStatsMessage(message)) return;
+          if (handleStatsMessage(message) || handleDeviceMessage(message)) return;
           onMessageRef.current(message);
         } catch {
           // игнорируем нераспознанные сообщения
@@ -270,7 +273,10 @@ export function useRoomSocket(
 
     return () => {
       stopped = true;
-      if (mode !== "recorder") setStatsSocketSender(null);
+      if (mode !== "recorder") {
+        setStatsSocketSender(null);
+        setDeviceSocketSender(null);
+      }
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearInterval(staleTimer);

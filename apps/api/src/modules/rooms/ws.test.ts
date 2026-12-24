@@ -188,7 +188,7 @@ describe("окно связи участника: адресная пересы�
     const got: { type: string; from?: string }[] = [];
     ws.on("message", (data: Buffer) => {
       const msg = JSON.parse(data.toString()) as { type: string; from?: string };
-      if (msg.type.startsWith("stats_")) got.push(msg);
+      if (msg.type.startsWith("stats_") || msg.type.startsWith("device_")) got.push(msg);
     });
     return got;
   }
@@ -219,6 +219,26 @@ describe("окно связи участника: адресная пересы�
     expect(toFirst).toContainEqual({ type: "stats_report", from: A, toSlot: 1, fromSlot: 2, stats });
     first.close();
     second.close();
+  });
+
+  it("неполадка устройства и «Помочь» — только адресату, отправителя ставит сервер", async () => {
+    const [a, b, c] = [await open(app, A), await open(app, B), await open(app, C)];
+    const [toA, toB, toC] = [inbox(a), inbox(b), inbox(c)];
+    a.send(JSON.stringify({ type: "device_state", to: B, from: C, issue: "mic_denied" }));
+    a.send(JSON.stringify({ type: "device_state", to: B, issue: null }));
+    a.send(JSON.stringify({ type: "device_state", to: B, issue: "что угодно" }));
+    a.send(JSON.stringify({ type: "device_help", to: A }));
+    b.send(JSON.stringify({ type: "device_help", to: A }));
+    await flush();
+    expect(toB).toEqual([
+      { type: "device_state", from: A, issue: "mic_denied" },
+      { type: "device_state", from: A, issue: null },
+    ]);
+    expect(toA).toEqual([{ type: "device_help", from: B }]);
+    expect(toC).toEqual([]);
+    a.close();
+    b.close();
+    c.close();
   });
 
   it("неверные сообщения, себе и сверх частоты — отбрасываются", async () => {

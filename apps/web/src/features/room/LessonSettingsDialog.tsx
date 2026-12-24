@@ -18,6 +18,7 @@ import { parkCamera } from "./camera-open.js";
 import { findDevice, useLessonDevices, type DeviceKind, type DeviceOption } from "./lesson-devices.js";
 import { setLessonPrefs, useLessonPrefs } from "./lesson-prefs.js";
 import { clearLostDevice, withBusyRetry } from "./local-device-recovery.js";
+import { SoundCheck } from "./device-help/SoundCheck.js";
 import { reportMediaDeviceError } from "./media-device-errors.js";
 import {
   autoNoise,
@@ -28,7 +29,7 @@ import {
   strongNoiseState,
   useNoiseVersion,
 } from "./noise-suppression.js";
-import { playSignalSample, playSound, playSpeakerTest } from "./participant-sound.js";
+import { playSignalSample, playSound } from "./participant-sound.js";
 import { useSelfCameraUiStore } from "./self-camera-ui-store.js";
 import { useCameraPreview, useLevelMeter, useMicEcho, useMicStream } from "./settings-media.js";
 import type { SettingsTab } from "./settings-tab.js";
@@ -254,14 +255,22 @@ function SoundSection({ devices, onDeviceChange, schoolNoiseMode }: LessonSettin
             className={PILL}
             disabled={testing}
             aria-busy={testing || undefined}
-            onClick={() => {
-              setTesting(true);
-              void playSpeakerTest().finally(() => setTimeout(() => setTesting(false), 1_500));
-            }}
+            onClick={() => setTesting(true)}
           >
             {testing ? "Играет…" : "Проверить"}
           </button>
         </div>
+        {testing ? (
+          <SoundCheck
+            outputs={lesson.options.audiooutput}
+            currentId={speaker?.id ?? null}
+            onPick={(id) => {
+              const device = lesson.options.audiooutput.find((d) => d.id === id);
+              return device ? switchTo("audiooutput", device) : undefined;
+            }}
+            onDone={() => setTesting(false)}
+          />
+        ) : null}
       </div>
 
       <NoisePicker schoolNoiseMode={schoolNoiseMode} />

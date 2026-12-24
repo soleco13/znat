@@ -64,8 +64,17 @@
 .le-say { position: absolute; inset: 0 0 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; transition: opacity 0.3s; }
 .le-say b { font-size: 24px; line-height: 1.15; letter-spacing: -0.035em; }
 .le-say p { max-width: 34ch; font-size: 15px; line-height: 1.45; color: hsl(var(--muted-foreground)); text-wrap: balance; }
-.le-say .le-link { margin-top: 2px; }
-.le-say .le-link, .le-hear button { color: hsl(var(--primary-ink)); }
+.le-act { display: inline-flex; min-height: 48px; align-items: center; margin-top: 14px; border-radius: 99px; padding: 8px 26px; background: var(--le-blue); color: #fff; font-size: 15px; font-weight: 600; transition: background-color 0.2s; }
+.le-act:hover { background: var(--le-blue-hover); }
+/* Кнопка доступа, которую рисует сам браузер (`device-help/AccessButton.tsx`). */
+.le-say .dh-native { margin-top: 14px; }
+.lesson-entry .dh-native usermedia { width: auto; height: 48px; border: 0; border-radius: 99px; padding: 8px 24px; background-color: var(--c-primary); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+.lesson-entry .le-hear .dh-native usermedia { height: 36px; margin-right: -12px; padding: 4px 14px; font-size: 14px; }
+.le-mark { position: absolute; right: -2px; top: -4px; width: 22px; height: 22px; border-radius: 50%; background: hsl(var(--destructive)); color: #fff; font-size: 14px; font-weight: 700; line-height: 22px; text-align: center; }
+.le-arrow { position: fixed; left: 372px; top: 26px; z-index: 5; display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 650; color: hsl(var(--primary-ink)); animation: le-nudge 1.2s ease-in-out infinite alternate; }
+.le-check { margin-top: 12px; }
+.lesson-entry .le-check .dh-hear { background: var(--le-soft); }
+.le-hear button { color: hsl(var(--primary-ink)); }
 .le-cam.on .le-say { visibility: hidden; opacity: 0; }
 .le-hear { position: absolute; left: 20px; top: 20px; display: flex; min-height: 36px; max-width: calc(100% - 40px); align-items: center; gap: 12px; border-radius: 18px; padding: 0 16px; background: var(--le-card); font-size: 14px; font-weight: 600; animation: le-fade 0.3s; }
 .le-hear button { min-height: 36px; flex: none; font-weight: 600; }
@@ -105,6 +114,7 @@
 .le-two .le-btn { height: 52px; padding: 0 12px; font-size: 15px; }
 
 @keyframes le-up { from { opacity: 0; transform: translateY(14px); } }
+@keyframes le-nudge { to { transform: translateX(-8px); } }
 @keyframes le-fade { from { opacity: 0; } }
 
 /* ---------- Телефон и планшет стоя ---------- */

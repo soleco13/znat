@@ -278,6 +278,8 @@ export function pressureVerdict(
 class RnnoiseProcessor implements TrackProcessor<Track.Kind.Audio, AudioProcessorOptions> {
   readonly name = PROCESSOR_NAME;
   processedTrack?: MediaStreamTrack;
+  /** Звук до обработки — подсказкам «вас не слышно» и «микрофон молчит». */
+  input?: MediaStreamTrack;
   private ctx: AudioContext | null = null;
   private moduleLoaded = false;
   private source: MediaStreamAudioSourceNode | null = null;
@@ -308,6 +310,7 @@ class RnnoiseProcessor implements TrackProcessor<Track.Kind.Audio, AudioProcesso
   }
 
   private async build(input: MediaStreamTrack) {
+    this.input = input;
     this.ctx ??= new AudioContext({ sampleRate: 48_000, latencyHint: "interactive" });
     const ctx = this.ctx;
     if (!this.moduleLoaded) {

@@ -26,10 +26,10 @@ export function setSignalOutput(deviceId: string | null): void {
 }
 
 /** Сыграть звук сейчас, без ограничения частоты, — для сигналов и проверок в настройках. */
-export async function playSound(url: string, volume = 1): Promise<HTMLAudioElement> {
+export async function playSound(url: string, volume = 1, output = sinkId): Promise<HTMLAudioElement> {
   const audio = new Audio(url) as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
   audio.volume = Math.min(1, Math.max(0, volume));
-  if (sinkId && typeof audio.setSinkId === "function") await audio.setSinkId(sinkId).catch(() => undefined);
+  if (output && typeof audio.setSinkId === "function") await audio.setSinkId(output).catch(() => undefined);
   // Автоплей может быть заблокирован браузером вне жеста пользователя —
   // тогда просто нет звука, урок это не должно ронять.
   await audio.play().catch(() => undefined);
@@ -41,8 +41,8 @@ export function playSignalSample(): Promise<HTMLAudioElement> {
 }
 
 /** Проверка динамиков — на полной громкости, она не зависит от громкости сигналов. */
-export function playSpeakerTest(): Promise<HTMLAudioElement> {
-  return playSound(SOUND_URL.joined);
+export function playSpeakerTest(output?: string): Promise<HTMLAudioElement> {
+  return playSound(SOUND_URL.joined, 1, output);
 }
 
 /** Сигнал урока, если человек его не выключил. */

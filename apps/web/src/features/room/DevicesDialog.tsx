@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
+import { SoundCheck } from "./device-help/SoundCheck.js";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select";
 
 type DeviceFieldProps = {
@@ -18,13 +19,21 @@ export function DevicesDialog({
   open,
   onOpenChange,
   fields,
+  outputs,
+  outputId,
+  onOutput,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   fields: DeviceFieldProps[];
+  /** Куда может играть звук — для «Проверить звук». */
+  outputs: readonly { id: string; name: string }[];
+  outputId: string | null;
+  onOutput: (id: string) => void;
   children: ReactNode;
 }) {
+  const [checking, setChecking] = useState(false);
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -41,7 +50,17 @@ export function DevicesDialog({
               <DeviceField key={field.id} {...field} />
             ))}
           </div>
-          <div className="le-two">{children}</div>
+          <div className="le-two">
+            {children}
+            <button type="button" className="le-btn soft" onClick={() => setChecking(true)} disabled={checking} aria-busy={checking}>
+              {checking ? "Играет…" : "Проверить звук"}
+            </button>
+          </div>
+          {checking ? (
+            <div className="le-check">
+              <SoundCheck outputs={outputs} currentId={outputId} onPick={onOutput} onDone={() => setChecking(false)} />
+            </div>
+          ) : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
