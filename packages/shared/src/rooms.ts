@@ -224,7 +224,20 @@ export const serverRoomMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chat_message"), message: chatMessageSchema }),
   z.object({ type: z.literal("lesson_mode"), mode: lessonModeSchema }),
   // Э12 полировка: учитель переключил доску/плитки — стейдж меняется у всех.
-  z.object({ type: z.literal("stage_changed"), stage: lessonStageSchema }),
+  // `snapshot` — только при (пере)подключении канала: что сейчас открыто у
+  // класса целиком. Без него это живое действие учителя, и экран меняется у всех.
+  z.object({
+    type: z.literal("stage_changed"),
+    stage: lessonStageSchema,
+    snapshot: z
+      .object({
+        /** Материал, в который учитель перевёл класс; `null` — класс на доске или камерах. */
+        activityId: z.string().uuid().nullable(),
+        /** Материал открыли уже во время демонстрации — он поверх неё. */
+        overShare: z.boolean(),
+      })
+      .optional(),
+  }),
   // Э4.4: прогресс конвертации презентации — по одному сообщению на каждую
   // смену статуса/шаг рендера. Канал `/ws` уже per-lesson, deckId хватает.
   z.object({ type: z.literal("deck_status"), deck: deckProgressEventSchema }),
@@ -235,9 +248,9 @@ export const serverRoomMessageSchema = z.discriminatedUnion("type", [
   // задание» — сам материал и ответы идут индивидуально по HTTP
   // (`GET /activities/:id/my`), НЕ через этот канал и НЕ через Y.Doc урока.
   z.object({ type: z.literal("activity_started"), activityId: z.string().uuid() }),
-  // Текущее задание урока — при (пере)подключении канала. В отличие от
-  // `activity_started`, клиент открывает его, только если ещё не видел:
-  // переподключение не должно выдёргивать в задание того, кто его закрыл.
+  // Текущее задание урока — при (пере)подключении канала. Нужно странице
+  // записи и вкладкам, открытым до обновления: живой урок берёт то же самое
+  // из `stage_changed.snapshot`.
   z.object({ type: z.literal("activity_current"), activityId: z.string().uuid() }),
   // Э8.10: учитель начал разбор задания. Тоже только СИГНАЛ — полный
   // материал (с правильными ответами) идёт отдельным HTTP-запросом

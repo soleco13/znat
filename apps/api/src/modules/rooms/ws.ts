@@ -279,7 +279,11 @@ export default async function roomsWsRoutes(app: FastifyInstance) {
       // Невидимка (2026-10-17) в общем списке отсутствует — себя он видит.
       send({ type: "presence", participants: self.hidden ? [...participants, self] : participants });
       const state = await roomsService.getLessonStateSnapshot(lessonId);
-      send({ type: "stage_changed", stage: state.stage });
+      send({
+        type: "stage_changed",
+        stage: state.stage,
+        snapshot: { activityId: state.currentActivityId, overShare: state.activityOverShare },
+      });
       send({ type: "lesson_mode", mode: state.mode });
       send({ type: "entry_locked", locked: state.entryLocked });
       send({ type: "chat_locked", locked: state.chatLocked });

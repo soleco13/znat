@@ -7,6 +7,7 @@ import { Button } from "@/shared/ui/button";
 import { CenteredSpinner } from "@/shared/ui/spinner";
 import { getMyActivity, saveActivityPosition } from "./activity-api.js";
 import { MaterialPlayer } from "./MaterialPlayer.js";
+import { unsavedResponses } from "./useActivityAutosave.js";
 
 /** Пауза после смены слайда перед отправкой позиции на сервер. */
 const POSITION_DEBOUNCE_MS = 800;
@@ -16,6 +17,9 @@ const POSITION_DEBOUNCE_MS = 800;
  * а без кнопки «Свернуть» он не видел и доску с демонстрацией (E2E 2026-10-04).
  */
 const LOAD_RETRY_DELAYS_MS = [2000, 5000, 10_000, 20_000];
+
+/** Где ученик остановился: материал могли закрыть раньше, чем позиция дошла до сервера. */
+const lastPosition = new Map<string, string>();
 
 /** 403/404 — задание закрыто или недоступно, повтор не поможет. */
 function isRetryable(err: unknown): boolean {
@@ -58,10 +62,16 @@ export function ActivityPlayer({
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const load = (attempt: number) => {
+      // И до запроса, и после: ответ мог сохраниться, пока сервер уже читал старое.
+      const before = unsavedResponses(activityId);
       getMyActivity(activityId)
         .then((data) => {
           if (cancelled) return;
-          setActivity(data);
+          setActivity({
+            ...data,
+            savedResponses: { ...data.savedResponses, ...before, ...unsavedResponses(activityId) },
+            currentBlockId: lastPosition.get(activityId) ?? data.currentBlockId,
+          });
           setError(null);
         })
         .catch((err: unknown) => {
@@ -113,6 +123,7 @@ export function ActivityPlayer({
 
   const handlePositionChange = useCallback(
     (blockId: string) => {
+      lastPosition.set(activityId, blockId);
       if (posTimer.current) clearTimeout(posTimer.current);
       posTimer.current = setTimeout(() => {
         void saveActivityPosition(activityId, blockId).catch(() => undefined);

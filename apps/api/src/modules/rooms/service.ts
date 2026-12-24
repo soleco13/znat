@@ -740,6 +740,7 @@ export async function claimScreenShare(
   if (actor.kind === "staff" || (await presence.isCohost(lessonId, actor.participantId))) {
     const previousHolder = await presence.getScreenShareHolder(lessonId);
     await presence.forceClaimScreenShare(lessonId, actor.participantId);
+    await presence.clearActivityOverShare(lessonId);
     if (previousHolder && previousHolder !== actor.participantId) {
       emitRoomEvent(lessonId, { type: "screen_share_preempted", userId: previousHolder });
     }
@@ -747,7 +748,10 @@ export async function claimScreenShare(
   }
 
   const granted = await presence.claimScreenShare(lessonId, actor.participantId);
-  if (granted) return { granted: true, holderName: null };
+  if (granted) {
+    await presence.clearActivityOverShare(lessonId);
+    return { granted: true, holderName: null };
+  }
 
   const holderId = await presence.getScreenShareHolder(lessonId);
   const holder = holderId ? await presence.getParticipant(lessonId, holderId) : null;
@@ -914,15 +918,23 @@ export async function setLessonMode(
  */
 export async function getLessonStateSnapshot(
   lessonId: string,
-): Promise<{ stage: LessonStage; mode: LessonMode; entryLocked: boolean; chatLocked: boolean; currentActivityId: string | null }> {
-  const [stage, mode, entryLocked, chatLocked, currentActivityId] = await Promise.all([
+): Promise<{
+  stage: LessonStage;
+  mode: LessonMode;
+  entryLocked: boolean;
+  chatLocked: boolean;
+  currentActivityId: string | null;
+  activityOverShare: boolean;
+}> {
+  const [stage, mode, entryLocked, chatLocked, currentActivityId, activityOverShare] = await Promise.all([
     presence.getLessonStage(lessonId),
     presence.getLessonMode(lessonId),
     presence.isEntryLocked(lessonId),
     presence.isChatLocked(lessonId),
     presence.getCurrentActivity(lessonId),
+    presence.isActivityOverShare(lessonId),
   ]);
-  return { stage, mode, entryLocked, chatLocked, currentActivityId };
+  return { stage, mode, entryLocked, chatLocked, currentActivityId, activityOverShare };
 }
 
 export async function getCurrentLessonStage(lessonId: string): Promise<LessonStage> {

@@ -22,8 +22,6 @@
 export interface RejoinState {
   mic: boolean;
   cam: boolean;
-  /** На стейдже было задание — после перезагрузки вернуть его, а не сетку камер. */
-  act: boolean;
   micId: string | null;
   camId: string | null;
   spkId: string | null;
@@ -69,7 +67,7 @@ function save(lessonId: string, rec: StoredRejoin) {
 }
 
 function empty(): StoredRejoin {
-  return { inRoom: false, joinPath: null, mic: false, cam: false, act: false, micId: null, camId: null, spkId: null, savedAt: 0 };
+  return { inRoom: false, joinPath: null, mic: false, cam: false, micId: null, camId: null, spkId: null, savedAt: 0 };
 }
 
 /** Путь документа, если вкладку перезагрузили; иначе `null`. */
@@ -92,7 +90,7 @@ export function readRejoinState(lessonId: string | undefined): RejoinState | nul
   if (!lessonId) return null;
   const rec = load(lessonId);
   if (!rec?.inRoom || !matchesReload(lessonId, rec)) return null;
-  return { mic: rec.mic, cam: rec.cam, act: rec.act, micId: rec.micId, camId: rec.camId, spkId: rec.spkId };
+  return { mic: rec.mic, cam: rec.cam, micId: rec.micId, camId: rec.camId, spkId: rec.spkId };
 }
 
 /** Вкладку перезагрузили именно на этом адресе. */

@@ -31,14 +31,17 @@ export function ActivityStage({
   reviewSignal = 0,
   gradedSignal = 0,
   onClose,
+  roomBelow = false,
 }: {
   activityId: string;
   isTeacher: boolean;
   reviewSignal?: number;
   gradedSignal?: number;
   onClose?: () => void;
+  /** Снизу поверх материала лежит кнопка — оставить под неё место. */
+  roomBelow?: boolean;
 }) {
-  if (!isTeacher) return <StudentActivityStage activityId={activityId} gradedSignal={gradedSignal} onClose={onClose} />;
+  if (!isTeacher) return <StudentActivityStage activityId={activityId} gradedSignal={gradedSignal} onClose={onClose} roomBelow={roomBelow} />;
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
       <TeacherActivityStage activityId={activityId} reviewSignal={reviewSignal} onClose={onClose} />
@@ -57,10 +60,12 @@ function StudentActivityStage({
   activityId,
   gradedSignal,
   onClose,
+  roomBelow,
 }: {
   activityId: string;
   gradedSignal: number;
   onClose?: () => void;
+  roomBelow: boolean;
 }) {
   const strokes = useStudentAnnotationsPoll(activityId, true);
   const phoneLandscape = useIsPhoneLandscape();
@@ -71,7 +76,7 @@ function StudentActivityStage({
           каждую страницу свой (см. `TextbookView`). Снизу — место под
           плавающее окно учителя, чтобы оно не закрывало конец страницы (на
           телефоне горизонтально камеры сверху, место снизу не нужно). */}
-      <div className={phoneLandscape ? "pb-3" : "pb-24"}>
+      <div className={phoneLandscape && !roomBelow ? "pb-3" : "pb-24"}>
         <ActivityPlayer
           activityId={activityId}
           gradedSignal={gradedSignal}

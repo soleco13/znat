@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { QuestionResponse } from "@school/shared";
 import { ApiError } from "@/shared/api-client";
 import { saveResponse } from "./activity-api.js";
@@ -21,6 +21,32 @@ const DEBOUNCE_MS = 5_000;
 const RETRY_MS = 10_000;
 
 /**
+ * Очередь ответов — на задание, а не на открытый плеер: материал закрывается
+ * демонстрацией или доской и открывается снова, пока последние ответы ещё в
+ * пути. Новый плеер продолжает ту же очередь, а не теряет её.
+ */
+interface AutosaveQueue {
+  pending: Map<string, QuestionResponse>;
+  /** Последние ответы, которые сервер ещё не подтвердил (в очереди или в пути). */
+  unsaved: Map<string, QuestionResponse>;
+  inFlight: Promise<boolean> | null;
+}
+const queues = new Map<string, AutosaveQueue>();
+
+function queueOf(activityId: string | null): AutosaveQueue {
+  const existing = activityId ? queues.get(activityId) : undefined;
+  if (existing) return existing;
+  const created: AutosaveQueue = { pending: new Map(), unsaved: new Map(), inFlight: null };
+  if (activityId) queues.set(activityId, created);
+  return created;
+}
+
+/** Ответы, которых в загруженном с сервера материале может ещё не быть. */
+export function unsavedResponses(activityId: string): Record<string, QuestionResponse> {
+  return Object.fromEntries(queues.get(activityId)?.unsaved ?? []);
+}
+
+/**
  * Автосохранение ответов задания (Э8.7, DoD: «обрыв связи не теряет ответы»).
  *
  * - `queue(questionId, response)` — ставит ответ в очередь; таймер на 5 сек
@@ -36,7 +62,7 @@ const RETRY_MS = 10_000;
  * каждого вопроса, а не история промежуточных.
  */
 export function useActivityAutosave(activityId: string | null) {
-  const pending = useRef<Map<string, QuestionResponse>>(new Map());
+  const store = useMemo(() => queueOf(activityId), [activityId]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [status, setStatus] = useState<AutosaveStatus>("idle");
   /** Текст сервера при `rejected` («Время на задание вышло — сдайте работу»). */
@@ -49,9 +75,6 @@ export function useActivityAutosave(activityId: string | null) {
     }
   };
 
-  /** Идущее сохранение: сдача ждёт его, иначе «очередь пуста» выглядела бы успехом. */
-  const inFlight = useRef<Promise<boolean> | null>(null);
-
   /**
    * Отправляет очередь. `true` — всё, что было в очереди, сохранено на сервере.
    * Не бросает: вызывающие с `void` (таймер, уход со страницы) не должны
@@ -61,18 +84,23 @@ export function useActivityAutosave(activityId: string | null) {
     async (keepalive = false): Promise<boolean> => {
       clearTimer();
       // Неудачная предыдущая отправка вернула свои ответы в очередь — они уйдут сейчас.
-      if (inFlight.current) await inFlight.current;
+      // Идущее сохранение ждёт и сдача: иначе «очередь пуста» выглядела бы успехом.
+      if (store.inFlight) await store.inFlight;
       clearTimer();
-      if (!activityId || pending.current.size === 0) return true;
-      const batch = [...pending.current.entries()];
-      pending.current.clear();
+      if (!activityId || store.pending.size === 0) return true;
+      const batch = [...store.pending.entries()];
+      store.pending.clear();
+      const settle = () => {
+        for (const [q, r] of batch) if (store.unsaved.get(q) === r) store.unsaved.delete(q);
+      };
       setStatus("saving");
       const run = (async () => {
         try {
           await Promise.all(
             batch.map(([questionId, response]) => saveResponse(activityId, { questionId, response }, keepalive)),
           );
-          setStatus((s) => (pending.current.size === 0 && s === "saving" ? "saved" : s));
+          settle();
+          setStatus((s) => (store.pending.size === 0 && s === "saving" ? "saved" : s));
           return true;
         } catch (err) {
           // Время вышло: раньше отказ возвращал ответы в очередь, повтор шёл
@@ -80,11 +108,12 @@ export function useActivityAutosave(activityId: string | null) {
           // просила проверить интернет — сдать работу было нельзя. Сохранять
           // больше нечего: сдача решит сервер (после таймера она разрешена).
           if (isFinalRejection(err)) {
+            settle();
             setRejection(err.message);
             setStatus("rejected");
             return true;
           }
-          for (const [q, r] of batch) if (!pending.current.has(q)) pending.current.set(q, r);
+          for (const [q, r] of batch) if (!store.pending.has(q)) store.pending.set(q, r);
           setStatus("error");
           // Ученик может больше ничего не менять — без повтора ответ жил бы
           // только в памяти вкладки до сдачи или ухода со страницы.
@@ -92,24 +121,25 @@ export function useActivityAutosave(activityId: string | null) {
           return false;
         }
       })();
-      inFlight.current = run;
+      store.inFlight = run;
       try {
         return await run;
       } finally {
-        if (inFlight.current === run) inFlight.current = null;
+        if (store.inFlight === run) store.inFlight = null;
       }
     },
-    [activityId],
+    [activityId, store],
   );
 
   const queue = useCallback(
     (questionId: string, response: QuestionResponse) => {
-      pending.current.set(questionId, response);
+      store.pending.set(questionId, response);
+      store.unsaved.set(questionId, response);
       setStatus("idle");
       clearTimer();
       timer.current = setTimeout(() => void flush(), DEBOUNCE_MS);
     },
-    [flush],
+    [flush, store],
   );
 
   useEffect(() => {

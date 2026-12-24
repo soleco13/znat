@@ -10,6 +10,8 @@ import {
 } from "@livekit/components-react";
 import { AudioPresets, ConnectionState, RoomEvent, Track, VideoPreset, VideoPresets, type LocalParticipant, type RoomOptions } from "livekit-client";
 import {
+  BookOpen,
+  MonitorUp,
   ChevronUp,
   ClipboardList,
   Clock,
@@ -42,6 +44,7 @@ import type {
   DeckProgressEvent,
   JoinLessonResponse,
   LessonMode,
+  LessonStage,
   LessonSummary,
   MediaConnection,
   ParticipantSnapshot,
@@ -78,7 +81,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import { SimpleTooltip, TooltipProvider } from "@/shared/ui/tooltip";
-import { listLessonActivities } from "../materials/activity-api.js";
+import { listLessonActivities, showActivityToClass } from "../materials/activity-api.js";
 import { ActivityStage, Board, LessonSettingsDialog, prefetchLessonStage } from "./lazy-stage.js";
 import { PanelNotice, PanelShell, usePanelNotice } from "./side-panel/PanelShell.js";
 import { LivePeoplePanel, PeoplePanel, type PeoplePanelProps } from "./side-panel/PeoplePanel.js";
@@ -380,6 +383,24 @@ export function RoomPage() {
   // Э12 полировка: авторитетное «людям/доска» с сервера — держим отдельно от
   // `stageView`, чтобы закрытие задания знало, куда вернуться (не всегда «people»).
   const [sharedStage, setSharedStage] = useState<"people" | "board">("people");
+  /** Материал, в который учитель перевёл класс; `null` — класс на доске или камерах. */
+  const [sharedActivityId, setSharedActivityId] = useState<string | null>(null);
+  /** Последнее известное общее состояние: снимок при переподключении меняет экран, только если класс ушёл дальше. */
+  const sharedRef = useRef<{ stage: LessonStage; activityId: string | null } | null>(null);
+  /**
+   * Идёт демонстрация и открыт материал — что сверху. Правило: то, что
+   * включили последним (урок 24.12.2026: показ включили после материала, и
+   * ученики его не увидели). Участник может переключить у себя.
+   */
+  const [materialOverShare, setMaterialOverShare] = useState(false);
+  /** То же для класса: свой выбор «К материалу» / «К демонстрации» сюда не попадает. */
+  const [classMaterialOverShare, setClassMaterialOverShare] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const onShareStarted = useCallback((own: boolean) => {
+    setClassMaterialOverShare(false);
+    // Свой показ собственный материал не закрывает: ученик может показывать как раз его.
+    setMaterialOverShare(own);
+  }, []);
   const toggleDrawer = (mode: DrawerMode) => setDrawer((cur) => (cur === mode ? null : mode));
   // Боковая панель ↔ доска: «показать презентацию» и какие уже на холсте.
   // Очередь: «убрать» могло прийти, пока доска закрыта, и не должно потеряться из-за следующего «показать».
@@ -399,8 +420,6 @@ export function RoomPage() {
   const [deckStatuses, setDeckStatuses] = useState<Record<string, DeckProgressEvent>>({});
   const [decks, setDecks] = useState<Deck[]>([]);
   const [activeActivityId, setActiveActivityId] = useState<string | null>(null);
-  /** Задания, о которых этот экран уже знает (`activity_current` открывает только новые). */
-  const seenActivitiesRef = useRef<Set<string>>(new Set());
   const [reviewSignal, setReviewSignal] = useState(0);
   const [recordingActive, setRecordingActive] = useState(false);
   const [joinFailed, setJoinFailed] = useState(false);
@@ -445,7 +464,6 @@ export function RoomPage() {
   // Гость уже прошёл проверку устройств на экране входа (`device-check-handoff.ts`).
   const [preChecked] = useState(() => readDeviceCheckHandoff(location.state));
   const [rejoin] = useState(() => readRejoinState(lessonId));
-  const rejoinRef = useRef(rejoin);
   // С чем входим: после F5 — как было, после проверки на экране входа — её выбор.
   const initialJoin =
     rejoin ??
@@ -666,28 +684,32 @@ export function RoomPage() {
         });
         setDecks((prev) => prev.filter((d) => d.id !== message.deckId));
         break;
-      case "activity_current":
-        // Текущее задание при (пере)подключении: открыть, только если ещё не
-        // видели (вошёл позже выдачи). После F5 — как было до перезагрузки.
-        if (seenActivitiesRef.current.has(message.activityId)) break;
-        seenActivitiesRef.current.add(message.activityId);
-        setActiveActivityId(message.activityId);
-        if (!rejoinRef.current || rejoinRef.current.act) setStageView("activity");
-        break;
       case "activity_started":
-        seenActivitiesRef.current.add(message.activityId);
+        sharedRef.current = { stage: sharedRef.current?.stage ?? "people", activityId: message.activityId };
+        setSharedActivityId(message.activityId);
         setActiveActivityId(message.activityId);
         // §7.3 ТЗ: выданный материал сразу выходит на стейдж (плитки — в ленту).
         setStageView("activity");
+        setMaterialOverShare(true);
+        setClassMaterialOverShare(true);
         break;
-      case "stage_changed":
-        // Э12 полировка: доска/плитки теперь общие на весь класс. Пока идёт
-        // задание, стейдж «activity» этим сообщением не перебивается —
-        // сервер шлёт его независимо, но участник вернётся к нужному виду
-        // сам, когда закроет задание (см. onClose у ActivityStage/Board).
+      case "stage_changed": {
+        // У учеников открыто то, что учитель включил последним: доска и камеры
+        // выводят и из материала (ответы и страница сохраняются).
+        const snapshot = message.snapshot;
+        const activityId = snapshot?.activityId ?? null;
+        const known = sharedRef.current;
+        sharedRef.current = { stage: message.stage, activityId };
+        // Канал переподключился, а у класса всё то же — личный вид не трогаем.
+        if (snapshot && known && known.stage === message.stage && known.activityId === activityId) break;
         setSharedStage(message.stage);
-        setStageView((v) => (v === "activity" ? v : message.stage));
+        setSharedActivityId(activityId);
+        if (activityId) setActiveActivityId(activityId);
+        setStageView(activityId ? "activity" : message.stage);
+        setMaterialOverShare(snapshot?.overShare ?? false);
+        setClassMaterialOverShare(snapshot?.overShare ?? false);
         break;
+      }
       case "activity_reviewed":
         setReviewSignal((n) => n + 1);
         break;
@@ -781,8 +803,11 @@ export function RoomPage() {
         setLessonMode(data.lessonMode);
         setMedia(data.media);
         setClientMediaSettings(data.clientMediaSettings);
-        setSharedStage(data.stage);
-        setStageView((v) => (v === "activity" ? v : data.stage));
+        // Дальше экран ведёт канал урока; повторный вход вид не сбрасывает.
+        if (!sharedRef.current) {
+          setSharedStage(data.stage);
+          setStageView(data.stage);
+        }
         setEntryLocked(data.entryLocked);
         setChatLocked(data.chatLocked ?? false);
       })
@@ -913,16 +938,9 @@ export function RoomPage() {
         const latest = data.items[0];
         if (!latest) return;
         setActiveActivityId((prev) => prev ?? latest.id);
-        // F5 посреди задания: раньше ученик оказывался на сетке камер и
-        // искал задание в «Материалах». Ответы при этом не терялись.
-        if (rejoin?.act) setStageView("activity");
       })
       .catch(() => undefined);
-  }, [lessonId, joined, rejoin]);
-
-  useEffect(() => {
-    if (joined) writeRejoinState(lessonId, { act: stageView === "activity" });
-  }, [lessonId, joined, stageView]);
+  }, [lessonId, joined]);
 
   const refetchedDecksRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -1167,9 +1185,7 @@ export function RoomPage() {
 
   /**
    * Э12 полировка — учитель переключает доску/плитки для всего класса разом.
-   * Остальные участники получают эхо `stage_changed` по WS. Боковая панель
-   * сама выставляет вид у учителя сразу: из «Материала» эхо вид не
-   * перебивает, и переключатель «зависал» (2026-12-11).
+   * Все, и сам учитель, получают `stage_changed` по WS.
    */
   async function changeLessonStage(stage: "people" | "board") {
     if (!lessonId) return;
@@ -1178,7 +1194,12 @@ export function RoomPage() {
       body: JSON.stringify({ stage }),
     }).catch(() => showRoomError("Не удалось переключить стейдж"));
   }
-  const toggleBoard = () => changeLessonStage(stageView === "board" ? "people" : "board");
+  /** Класс в материале, а учитель закрывает доску у себя — класс из материала не выводим. */
+  const closeBoard = () => {
+    if (sharedActivityId) setStageView("people");
+    else void changeLessonStage("people");
+  };
+  const toggleBoard = () => (stageView === "board" ? closeBoard() : void changeLessonStage("board"));
 
   /** Э3.8. */
   async function toggleDrawForAll(canDraw: boolean) {
@@ -1365,9 +1386,14 @@ export function RoomPage() {
     onDeckRequestDone: () => setDeckRequests((q) => q.slice(1)),
     onImportedDecksChange: (ids) => setDecksOnBoard(new Set(ids)),
   };
+  /** Открыть материал только на своём экране. */
+  const openActivity = () => {
+    setStageView("activity");
+    setMaterialOverShare(true);
+  };
   const showDeck = (deckId: string) => {
     setDeckRequests((q) => [...q, { deckId, nonce: ++deckNonce.current, action: "show" }]);
-    if (stageView !== "board") {
+    if (stageView !== "board" || sharedActivityId) {
       setStageView("board");
       void changeLessonStage("board");
     }
@@ -1437,6 +1463,10 @@ export function RoomPage() {
     />
   );
 
+  const openActivityFromPanel = (sheet: boolean) => {
+    openActivity();
+    if (sheet || phoneLandscape) setDrawer(null);
+  };
   const drawerBody = (sheet: boolean) => (
     <PanelShell
       tabs={[
@@ -1490,7 +1520,10 @@ export function RoomPage() {
           lessonId={lessonId}
           isTeacher={isTeacher}
           participants={participants}
-          stageView={stageView}
+          classView={sharedActivityId ? "activity" : sharedStage}
+          classSeesShare={sharing && !(sharedActivityId && classMaterialOverShare)}
+          activityOpen={stageView === "activity" && (!sharing || materialOverShare)}
+          onOpenActivity={() => openActivityFromPanel(sheet)}
           decks={decks}
           deckStatuses={deckStatuses}
           decksOnBoard={decksOnBoard}
@@ -1498,12 +1531,16 @@ export function RoomPage() {
           recordingActive={recordingActive}
           onRecordingActiveChange={setRecordingActive}
           onStage={(stage) => {
-            // Вид меняем сразу: из «Материала» эхо `stage_changed` вид не
-            // перебивает (см. обработчик), и переключатель «зависал» (2026-12-11).
-            setStageView(stage);
             if (stage === "activity") {
-              if (sheet || phoneLandscape) setDrawer(null);
-            } else if (isTeacher) void changeLessonStage(stage);
+              openActivityFromPanel(sheet);
+              if (activeActivityId) {
+                showActivityToClass(activeActivityId).catch(() => showRoomError("Не удалось открыть материал ученикам"));
+              }
+              return;
+            }
+            // У себя — сразу, у всех — эхом `stage_changed`.
+            setStageView(stage);
+            void changeLessonStage(stage);
           }}
           onShowDeck={showDeck}
           onRemoveDeckFromBoard={removeDeckFromBoard}
@@ -1582,14 +1619,14 @@ export function RoomPage() {
           onShowAll={() => setDrawer("people")}
           solo={soloCard}
           onScreenShareStopped={() => pipRef.current?.close()}
-          onActivityClose={() => {
-            setStageView(sharedStage);
-            // Учитель закрыл задание — оно больше не «текущее»: вошедшим позже
-            // его не открывать. Ученики, которые в задании, остаются в нём
-            // (`stage_changed` их вид «задание» не перебивает).
-            if (isTeacher) void changeLessonStage(sharedStage);
-          }}
-          onBoardClose={isTeacher ? () => changeLessonStage("people") : undefined}
+          materialOverShare={materialOverShare}
+          onMaterialOverShare={setMaterialOverShare}
+          onSharingChange={setSharing}
+          onShareStarted={onShareStarted}
+          // Только у себя: класс остаётся в материале, пока учитель не
+          // переключит экран («На экране у учеников», кнопка «Доска»).
+          onActivityClose={() => setStageView(sharedStage)}
+          onBoardClose={isTeacher ? closeBoard : undefined}
           boardLink={boardLink}
           linkBadges={linkBadges}
         />
@@ -1603,7 +1640,7 @@ export function RoomPage() {
             keepAlive
             invisible={selfHidden}
             leadIds={boardLeadIds(participants)}
-            onClose={isTeacher ? () => changeLessonStage("people") : undefined}
+            onClose={isTeacher ? closeBoard : undefined}
             {...boardLink}
           />
         </div>
@@ -2601,33 +2638,73 @@ const STUDENT_RAIL_MIN_WIDTH = 1360;
 /**
  * Э12.7 §6.2 — контент стейджа при активном LiveKit (использует `useTracks`).
  *  - активная демонстрация экрана показывается поверх плиток И доски;
- *  - явно выданное задание (`view === "activity"`) демонстрацией НЕ перебиваем;
+ *  - материал и демонстрация: сверху то, что включили последним, участник
+ *    переключает у себя кнопками «К материалу» и «К демонстрации»;
  *  - плитки: рядом с демонстрацией/доской/заданием — лентой, иначе сеткой.
  */
 function StageContent({
-  view,
-  activityId,
-  participants,
-  reconnectingIds,
-  selfId,
-  mode,
-  lessonId,
-  canDraw,
-  invisible = false,
-  decks,
-  isTeacher,
-  reviewSignal,
-  gradedSignal,
-  videoLayout = "grid",
-  onLayoutChange,
-  onShowAll,
-  solo,
-  onScreenShareStopped,
-  onActivityClose,
-  onBoardClose,
-  boardLink,
-  linkBadges,
-}: {
+  materialOverShare,
+  onSharingChange,
+  onShareStarted,
+  ...props
+}: Omit<StageLayoutProps, "screenSharing" | "showActivity" | "ownScreen"> & {
+  materialOverShare: boolean;
+  onSharingChange: (sharing: boolean) => void;
+  onShareStarted: (own: boolean) => void;
+}) {
+  // Опубликованная, а не только подписанная: сцена сразу переключается на
+  // демонстрацию, и пока она грузится, `ScreenShareTile` показывает лоадер.
+  const shares = useTracks([Track.Source.ScreenShare], { onlySubscribed: false });
+  const screenSharing = shares.length > 0;
+  const ownScreen = useOwnFullScreenShare();
+  const showActivity = props.view === "activity" && props.activityId !== null && (!screenSharing || materialOverShare);
+
+  useEffect(() => onSharingChange(screenSharing), [screenSharing, onSharingChange]);
+  useEffect(() => () => onSharingChange(false), [onSharingChange]);
+
+  // Началась новая демонстрация — она сверху. Уже шедшую при входе LiveKit
+  // событием не присылает: что сверху, тогда говорит снимок урока. После
+  // полного переподключения та же демонстрация приходит «новой» — узнаём по id.
+  const room = useRoomContext();
+  const shareSid = useRef<string | undefined>(undefined);
+  const currentSid = shares[0]?.publication?.trackSid;
+  if (currentSid) shareSid.current ??= currentSid;
+  useEffect(() => {
+    const onRemote = (pub: { source: Track.Source; trackSid: string }) => {
+      if (pub.source !== Track.Source.ScreenShare || pub.trackSid === shareSid.current) return;
+      shareSid.current = pub.trackSid;
+      onShareStarted(false);
+    };
+    const onLocal = (pub: { source: Track.Source; trackSid: string }) => {
+      if (pub.source !== Track.Source.ScreenShare) return;
+      shareSid.current = pub.trackSid;
+      onShareStarted(true);
+    };
+    room.on(RoomEvent.TrackPublished, onRemote);
+    room.on(RoomEvent.LocalTrackPublished, onLocal);
+    return () => {
+      room.off(RoomEvent.TrackPublished, onRemote);
+      room.off(RoomEvent.LocalTrackPublished, onLocal);
+    };
+  }, [room, onShareStarted]);
+
+  return (
+    <>
+      {/* Вне раскладки: переключение «материал ↔ демонстрация» не повторяет уведомление. */}
+      {screenSharing ? (
+        <ScreenShareNotice
+          lessonId={props.lessonId}
+          participants={props.participants}
+          onStopped={props.onScreenShareStopped}
+          quiet={ownScreen.hidden && !showActivity}
+        />
+      ) : null}
+      <StageLayout {...props} screenSharing={screenSharing} showActivity={showActivity} ownScreen={ownScreen} />
+    </>
+  );
+}
+
+interface StageLayoutProps {
   view: "people" | "board" | "activity";
   activityId: string | null;
   participants: ParticipantSnapshot[];
@@ -2653,36 +2730,65 @@ function StageContent({
   boardLink?: BoardPanelLink;
   /** Метки связи и записи — телефон горизонтально, под окнами камер. */
   linkBadges: ReactNode;
-}) {
+  screenSharing: boolean;
+  /** Материал на экране прямо сейчас (не закрыт демонстрацией). */
+  showActivity: boolean;
+  onMaterialOverShare: (over: boolean) => void;
+  ownScreen: ReturnType<typeof useOwnFullScreenShare>;
+}
+
+function StageLayout({
+  view,
+  activityId,
+  participants,
+  reconnectingIds,
+  selfId,
+  mode,
+  lessonId,
+  canDraw,
+  invisible = false,
+  decks,
+  isTeacher,
+  reviewSignal,
+  gradedSignal,
+  videoLayout = "grid",
+  onLayoutChange,
+  onShowAll,
+  solo,
+  onScreenShareStopped,
+  onActivityClose,
+  onBoardClose,
+  boardLink,
+  linkBadges,
+  screenSharing,
+  showActivity,
+  onMaterialOverShare,
+  ownScreen,
+}: StageLayoutProps) {
   // До любых return — правило хуков React.
   const liveParticipants = useParticipants();
   const tileCount = withExtraSessions(participants, liveParticipants).filter((p) => p.connected).length;
-  // Опубликованная, а не только подписанная: сцена сразу переключается на
-  // демонстрацию, и пока она грузится, `ScreenShareTile` показывает лоадер.
-  const screenSharing =
-    useTracks([Track.Source.ScreenShare], { onlySubscribed: false }).length > 0;
-  const ownScreen = useOwnFullScreenShare();
   const stopOwnShare = useStopOwnShare(lessonId, onScreenShareStopped);
   const studentRail = useMinViewportWidth(STUDENT_RAIL_MIN_WIDTH);
   const phoneLandscape = useIsPhoneLandscape();
   const viewportH = useViewportHeight();
   const camsCollapsed = useSecondCameraStore((s) => s.collapsed);
   const selfView = useLessonPrefs((s) => s.selfView);
-  const hasWork = Boolean((view === "activity" && activityId) || screenSharing || (view === "board" && lessonId));
+  const hasWork = Boolean(showActivity || screenSharing || (view === "board" && lessonId));
   const cams = phoneLandscape && hasWork ? floatingCams(viewportH, Math.min(2, selfView ? tileCount : Math.max(1, tileCount - 1)), camsCollapsed) : undefined;
 
-  const main =
-    view === "activity" && activityId ? (
+  const content =
+    showActivity && activityId ? (
       <ActivityStage
         activityId={activityId}
         isTeacher={isTeacher}
         reviewSignal={reviewSignal}
         gradedSignal={gradedSignal}
-        onClose={onActivityClose}
+        roomBelow={phoneLandscape && screenSharing}
+        onClose={screenSharing ? () => onMaterialOverShare(false) : onActivityClose}
       />
     ) : screenSharing ? (
       <div className="h-full min-h-0">
-        <ScreenShareNotice lessonId={lessonId} participants={participants} onStopped={onScreenShareStopped} quiet={ownScreen.hidden} />
         {/* Телефон горизонтально — кадр к правому краю: слева сверху камеры. */}
         {ownScreen.hidden ? (
           <OwnScreenStub onStop={() => void stopOwnShare()} onReveal={ownScreen.reveal} />
@@ -2702,6 +2808,28 @@ function StageContent({
         onLayoutChange={onLayoutChange}
         onShowAll={onShowAll}
       />
+    );
+
+  // Учитель показывает — ученик отвечает у себя: и демонстрация, и материал в
+  // одном нажатии. Кнопка на одном месте; слева — справа ложатся уведомления.
+  const main =
+    view === "activity" && activityId && screenSharing ? (
+      <div className="relative flex h-full min-h-0 flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => onMaterialOverShare(!showActivity)}
+          className={cn(
+            "inline-flex h-11 shrink-0 items-center gap-2 self-start rounded-full bg-primary px-5 text-[14.5px] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+            phoneLandscape && "absolute bottom-2 right-2 z-20",
+          )}
+        >
+          {showActivity ? <MonitorUp className="size-[18px]" aria-hidden /> : <BookOpen className="size-[18px]" aria-hidden />}
+          {showActivity ? "К демонстрации" : "К материалу"}
+        </button>
+        <div className="min-h-0 flex-1">{content}</div>
+      </div>
+    ) : (
+      content
     );
 
   // Телефон горизонтально: одна раскладка для доски, задания и демонстрации —
@@ -2724,7 +2852,7 @@ function StageContent({
   // «Учебник ученика». Камера учителя — в рейле справа, если окно не уже
   // 1360px; иначе — плавающим окном поверх угла учебника (и на телефоне
   // вместо ленты плиток под ним, которая съедала высоту страницы).
-  if (view === "activity" && activityId && !isTeacher) {
+  if (showActivity && !isTeacher) {
     return (
       <div className="flex min-h-0 flex-1 gap-3">
         <div className="relative min-h-0 min-w-0 flex-1">

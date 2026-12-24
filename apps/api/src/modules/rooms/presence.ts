@@ -436,8 +436,27 @@ export async function getCurrentActivity(lessonId: string): Promise<string | nul
 }
 
 export async function setCurrentActivity(lessonId: string, activityId: string | null): Promise<void> {
-  if (activityId) await redis.set(currentActivityKey(lessonId), activityId, "EX", CURRENT_ACTIVITY_TTL_SECONDS);
-  else await redis.del(currentActivityKey(lessonId));
+  if (activityId) {
+    await redis
+      .multi()
+      .set(currentActivityKey(lessonId), activityId, "EX", CURRENT_ACTIVITY_TTL_SECONDS)
+      .set(activityOverShareKey(lessonId), "1", "EX", CURRENT_ACTIVITY_TTL_SECONDS)
+      .exec();
+  } else await redis.del(currentActivityKey(lessonId), activityOverShareKey(lessonId));
+}
+
+function activityOverShareKey(lessonId: string): string {
+  return `room:${lessonId}:activityOverShare`;
+}
+
+/** Материал открыт классу позже, чем началась последняя демонстрация, — значит, он поверх неё. */
+export async function isActivityOverShare(lessonId: string): Promise<boolean> {
+  return (await redis.get(activityOverShareKey(lessonId))) !== null;
+}
+
+/** Началась демонстрация — теперь она поверх материала. */
+export async function clearActivityOverShare(lessonId: string): Promise<void> {
+  await redis.del(activityOverShareKey(lessonId));
 }
 
 /** Отдельная функция без Redis-эффектов — детерминированное правило зачистки, легко тестируется. */

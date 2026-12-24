@@ -117,6 +117,11 @@ export function startActivityReview(activityId: string): Promise<StartReviewResu
   return apiFetch<StartReviewResult>(`/activities/${activityId}/review`, { method: "POST" });
 }
 
+/** Учитель: открыть выданный материал всему классу ещё раз. */
+export function showActivityToClass(activityId: string): Promise<void> {
+  return apiFetch<void>(`/activities/${activityId}/show`, { method: "POST" });
+}
+
 /** Ученик/учитель: полный материал с правильными ответами — только после начала разбора (иначе 409). */
 export function getActivityReview(activityId: string): Promise<ActivityReview> {
   return apiFetch<ActivityReview>(`/activities/${activityId}/review`);

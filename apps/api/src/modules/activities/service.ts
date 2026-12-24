@@ -783,6 +783,18 @@ export async function startReview(
 }
 
 /**
+ * Учитель снова открывает выданный материал всему классу («На экране у
+ * учеников» → «Материал»). Тот же сигнал, что при выдаче: и урок, и запись
+ * уже умеют переходить по нему в материал.
+ */
+export async function showActivity(user: AccessTokenPayload, activityId: string): Promise<void> {
+  const activity = await loadActivityForSchool(activityId, user.schoolId);
+  await assertActivityOwner(user, activity);
+  await roomsService.setCurrentActivity(activity.lessonId, activityId);
+  roomsService.broadcastToLesson(activity.lessonId, { type: "activity_started", activityId });
+}
+
+/**
  * Полный материал (с ключами ответов) — и ученику, и учителю, но только
  * когда разбор уже начат (`reviewedAt` не `null`). До этого — 409: та же
  * граница «ключи ответов не текут раньше времени», что и `stripMaterialAnswerKeys`

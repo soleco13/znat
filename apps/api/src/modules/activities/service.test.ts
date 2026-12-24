@@ -59,6 +59,7 @@ const {
   getStudentAttempt,
   getAnalytics,
   startReview,
+  showActivity,
   getReview,
   getReviewResponses,
   pushAnswerToBoard,
@@ -755,6 +756,14 @@ describe("startReview / getReview (Э8.10) — разбор", () => {
   it("чужой учитель не может начать разбор — 403", async () => {
     await expect(startReview(otherTeacher, ACTIVITY)).rejects.toMatchObject({ statusCode: 403 });
     expect(repoMock.markReviewed).not.toHaveBeenCalled();
+  });
+
+  it("showActivity: учитель возвращает класс в материал, чужой учитель — 403", async () => {
+    await expect(showActivity(otherTeacher, ACTIVITY)).rejects.toMatchObject({ statusCode: 403 });
+    expect(roomsServiceMock.setCurrentActivity).not.toHaveBeenCalled();
+    await showActivity(teacher, ACTIVITY);
+    expect(roomsServiceMock.setCurrentActivity).toHaveBeenCalledWith(LESSON, ACTIVITY);
+    expect(roomsServiceMock.broadcastToLesson).toHaveBeenCalledWith(LESSON, { type: "activity_started", activityId: ACTIVITY });
   });
 
   it("до начала разбора — 409, ключи ответов не отдаются", async () => {

@@ -19,7 +19,14 @@ export type MaterialsPanelProps = {
   lessonId: string;
   isTeacher: boolean;
   participants: ParticipantSnapshot[];
-  stageView: Stage;
+  /** Что открыто у класса (переключатель учителя); у себя учитель мог материал свернуть. */
+  classView: Stage;
+  /** Идёт демонстрация, и у класса сверху она. */
+  classSeesShare: boolean;
+  /** Материал сейчас на своём экране. */
+  activityOpen: boolean;
+  /** Открыть материал только у себя. */
+  onOpenActivity: () => void;
   decks: Deck[];
   deckStatuses: Record<string, DeckProgressEvent>;
   decksOnBoard: ReadonlySet<string>;
@@ -41,7 +48,7 @@ export type MaterialsPanelProps = {
  * только открыть материал урока.
  */
 export function MaterialsPanel(props: MaterialsPanelProps) {
-  const { lessonId, isTeacher, activeActivityId, stageView, onStage } = props;
+  const { lessonId, isTeacher, activeActivityId, activityOpen, onOpenActivity } = props;
 
   if (!isTeacher) {
     return (
@@ -49,12 +56,12 @@ export function MaterialsPanel(props: MaterialsPanelProps) {
         {activeActivityId ? (
           <button
             type="button"
-            onClick={() => onStage("activity")}
+            onClick={onOpenActivity}
             className="flex min-h-[64px] items-center gap-3 rounded-[20px] bg-primary-light px-4 text-left transition-colors hover:bg-primary-muted/50"
           >
             <BookOpen className="size-5 shrink-0 text-primary" aria-hidden />
             <span className="min-w-0 flex-1 text-[15px] font-semibold text-foreground">
-              {stageView === "activity" ? "Материал урока открыт" : "Открыть материал урока"}
+              {activityOpen ? "Материал урока открыт" : "Открыть материал урока"}
             </span>
             <ChevronRight className="size-[18px] shrink-0 text-text-3" aria-hidden />
           </button>
@@ -71,7 +78,9 @@ export function MaterialsPanel(props: MaterialsPanelProps) {
 function TeacherMaterials({
   lessonId,
   participants,
-  stageView,
+  classView,
+  classSeesShare,
+  onOpenActivity,
   decks,
   deckStatuses,
   decksOnBoard,
@@ -109,7 +118,7 @@ function TeacherMaterials({
     try {
       await startActivityReview(activeActivityId);
       activity.markReviewed();
-      onStage("activity");
+      onOpenActivity();
     } catch {
       onError("Не удалось начать разбор");
     } finally {
@@ -129,11 +138,11 @@ function TeacherMaterials({
               key={s.key}
               type="button"
               role="radio"
-              aria-checked={stageView === s.key}
+              aria-checked={!classSeesShare && classView === s.key}
               onClick={() => onStage(s.key)}
               className={cn(
                 "h-9 min-w-0 flex-1 truncate rounded-full px-2 text-[13.5px] font-semibold transition-colors",
-                stageView === s.key
+                !classSeesShare && classView === s.key
                   ? "bg-card text-foreground shadow-[0_1px_3px_rgba(16,24,40,.12)]"
                   : "text-text-2 hover:text-foreground",
               )}
@@ -142,6 +151,7 @@ function TeacherMaterials({
             </button>
           ))}
         </div>
+        {classSeesShare ? <p className="px-1 text-[13px] text-text-2">Сейчас ученики видят демонстрацию</p> : null}
       </section>
 
       <DeckPanel
@@ -175,7 +185,7 @@ function TeacherMaterials({
               {activity.reviewed ? (
                 <button
                   type="button"
-                  onClick={() => onStage("activity")}
+                  onClick={onOpenActivity}
                   className="h-10 rounded-full bg-primary-light px-4 text-[13.5px] font-semibold text-primary transition-colors hover:bg-primary-muted/50"
                 >
                   Идёт разбор

@@ -153,6 +153,7 @@ vi.mock("./presence.js", async () => {
   const entryLocks = new Set<string>();
   const cohosts = new Set<string>();
   const currentActivities = new Map<string, string>();
+  const activitiesOverShare = new Set<string>();
   const chatLocks = new Set<string>();
   const chatIdem = new Map<string, string>();
   const chatRate = new Map<string, number>();
@@ -245,8 +246,17 @@ vi.mock("./presence.js", async () => {
     ),
     getCurrentActivity: vi.fn(async (lessonId: string) => currentActivities.get(lessonId) ?? null),
     setCurrentActivity: vi.fn(async (lessonId: string, id: string | null) => {
-      if (id) currentActivities.set(lessonId, id);
-      else currentActivities.delete(lessonId);
+      if (id) {
+        currentActivities.set(lessonId, id);
+        activitiesOverShare.add(lessonId);
+      } else {
+        currentActivities.delete(lessonId);
+        activitiesOverShare.delete(lessonId);
+      }
+    }),
+    isActivityOverShare: vi.fn(async (lessonId: string) => activitiesOverShare.has(lessonId)),
+    clearActivityOverShare: vi.fn(async (lessonId: string) => {
+      activitiesOverShare.delete(lessonId);
     }),
     isCohost: vi.fn(async (lessonId: string, userId: string) => cohosts.has(`${lessonId}:${userId}`)),
     setCohost: vi.fn(async (lessonId: string, userId: string, on: boolean) => {
@@ -351,6 +361,7 @@ vi.mock("./presence.js", async () => {
       entryLocks.clear();
       cohosts.clear();
       currentActivities.clear();
+      activitiesOverShare.clear();
       chatLocks.clear();
       newGuests.clear();
     },
@@ -1906,6 +1917,16 @@ describe("текущее задание урока (вошедшие позже)
 
     await roomsService.setLessonStage(SCHOOL_ID, LESSON_ID, teacherToken(), "people");
     expect((await roomsService.getLessonStateSnapshot(LESSON_ID)).currentActivityId).toBeNull();
+  });
+
+  it("поверх то, что включили последним: демонстрация после материала или материал после демонстрации", async () => {
+    await roomsService.join(staffActor(), LESSON_ID);
+    await roomsService.setCurrentActivity(LESSON_ID, ACT);
+    await roomsService.claimScreenShare(staffActor(), LESSON_ID);
+    expect(await roomsService.getLessonStateSnapshot(LESSON_ID)).toMatchObject({ currentActivityId: ACT, activityOverShare: false });
+
+    await roomsService.setCurrentActivity(LESSON_ID, ACT);
+    expect((await roomsService.getLessonStateSnapshot(LESSON_ID)).activityOverShare).toBe(true);
   });
 });
 

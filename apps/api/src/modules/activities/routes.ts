@@ -204,6 +204,14 @@ export default async function activitiesRoutes(app: FastifyInstance) {
     },
   );
 
+  // Открыть уже выданный материал всему классу ещё раз.
+  app.post<{ Params: { id: string } }>("/activities/:id/show", staffOnly, async (request, reply) => {
+    const parsed = uuidParam.safeParse(request.params.id);
+    if (!parsed.success) throw new AppError(400, "bad_activity_id", "Некорректный идентификатор задания");
+    await activitiesService.showActivity(request.user, parsed.data);
+    return reply.status(204).send();
+  });
+
   // Э8.10: полный материал с правильными ответами — ученику и учителю, только после начала разбора.
   app.get<{ Params: { id: string } }>(
     "/activities/:id/review",
