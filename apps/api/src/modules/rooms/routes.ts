@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
   handRaiseRequestSchema,
+  liveLessonsResponseSchema,
   lowerHandsRequestSchema,
   listChatQuerySchema,
   pinParticipantRequestSchema,
@@ -158,6 +159,11 @@ export default async function roomsRoutes(app: FastifyInstance) {
       return reply.send({ counts });
     },
   );
+
+  // «Сейчас идёт»: один запрос на всю школу, без списка id в адресе.
+  app.get("/lessons/live", { preHandler: [app.authenticate, app.requireRole("admin", "teacher")] }, async (request, reply) => {
+    return reply.send(liveLessonsResponseSchema.parse({ counts: await roomsService.getLiveLessons(request.user) }));
+  });
 
   app.patch<{ Params: { id: string; userId: string } }>(
     "/lessons/:id/participants/:userId/permissions",

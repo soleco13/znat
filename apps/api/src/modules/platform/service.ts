@@ -6,6 +6,7 @@ import type {
   PlatformSchool,
   PlatformSchoolDetail,
   PlatformUser,
+  PlatformUsersQuery,
 } from "@school/shared";
 import { env } from "../../plugins/env.js";
 import { AppError } from "../../plugins/errors.js";
@@ -71,7 +72,7 @@ export async function library(): Promise<{ schoolId: string }> {
   return { schoolId: (await schoolSettingsService.ensurePlatformSchool()).id };
 }
 
-export async function listUsers(input: { q?: string; schoolId?: string; limit: number }): Promise<PlatformUser[]> {
+export async function listUsers(input: PlatformUsersQuery & { schoolId?: string }): Promise<PlatformUser[]> {
   const [rows, schools] = await Promise.all([usersService.listAllUsers(input), billingService.listSchoolsWithBilling()]);
   const names = new Map(schools.map((s) => [s.id, s.name]));
   return rows.map((u) => ({

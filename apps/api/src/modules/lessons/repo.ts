@@ -1,5 +1,6 @@
-import { and, desc, eq, getTableColumns, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../../db/client.js";
+import { escapeLike } from "../../db/like.js";
 import { lessonMaterials, lessonParticipants, lessons, lessonTeachers } from "../../db/schema.js";
 
 // ─── Урок (Э12: постоянный, без группы/расписания/статуса) ────────────────────
@@ -160,6 +161,14 @@ export async function listLessons(input: { schoolId: string; ownerTeacherId?: st
     .from(lessons)
     .where(and(...conditions))
     .orderBy(desc(lessons.startsAt));
+}
+
+export async function findLessonIdsByTitle(schoolId: string, q: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: lessons.id })
+    .from(lessons)
+    .where(and(eq(lessons.schoolId, schoolId), ilike(lessons.title, `%${escapeLike(q)}%`)));
+  return rows.map((r) => r.id);
 }
 
 /** Заголовок пачкой по id — для админ-списка записей (Э10, recordings/service.ts): без N+1 на каждую запись. */

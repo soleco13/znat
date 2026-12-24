@@ -34,8 +34,9 @@ const { repoMock, egressMock, lessonsMock, usersMock, roomsMock, storageMock, sc
     getLesson: vi.fn(),
     ensureLivekitRoom: vi.fn(),
     getLessonTitles: vi.fn(),
+    findLessonIdsByTitle: vi.fn(),
   },
-  usersMock: { getUserNames: vi.fn() },
+  usersMock: { getUserNames: vi.fn(), findMemberIdsByName: vi.fn() },
   storageMock: {
     getSignedFileUrl: vi.fn(),
     deleteFile: vi.fn(),
@@ -610,6 +611,21 @@ describe("чьи записи видны в общей аудитории (ре�
   it("кабинет закрыт ученику и внешнему участнику", async () => {
     await expect(service.listMyRecordings(studentUser)).rejects.toMatchObject({ statusCode: 403 });
     await expect(service.listMyRecordings({ ...teacherUser, lessonScope: LESSON })).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it("архив: поиск идёт по урокам и по людям, статус уходит в запрос", async () => {
+    lessonsMock.findLessonIdsByTitle.mockResolvedValue([LESSON]);
+    usersMock.findMemberIdsByName.mockResolvedValue([COLLEAGUE]);
+    repoMock.listRecordingsForSchool.mockResolvedValue({ rows: [theirs], total: 1 });
+    const res = await service.listAllRecordings(adminUser, { page: 2, pageSize: 20, q: "8Б", status: "ready" });
+    expect(lessonsMock.findLessonIdsByTitle).toHaveBeenCalledWith(SCHOOL, "8Б");
+    expect(repoMock.listRecordingsForSchool).toHaveBeenCalledWith(SCHOOL, {
+      limit: 20,
+      offset: 20,
+      statuses: ["ready"],
+      match: { lessonIds: [LESSON], userIds: [COLLEAGUE] },
+    });
+    expect(res.total).toBe(1);
   });
 
   it("у администратора запись подписана тем, кто её начал", async () => {

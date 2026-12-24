@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   adminRecordingDetailResponseSchema,
   adminRecordingsListResponseSchema,
+  adminRecordingsQuerySchema,
   lessonRecordingsResponseSchema,
   myRecordingsResponseSchema,
   recordingExternalLinkResponseSchema,
@@ -12,11 +13,6 @@ import {
 } from "@school/shared";
 import { AppError } from "../../plugins/errors.js";
 import * as recordingsService from "./service.js";
-
-const adminListQuerySchema = z.object({
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().positive().max(100).default(20),
-});
 
 const externalLinkQuerySchema = z.object({
   ttlSeconds: z.coerce.number().int().positive().optional(),
@@ -82,7 +78,7 @@ export default async function recordingsRoutes(app: FastifyInstance) {
     adminApp.addHook("preHandler", adminApp.requireRole("admin"));
 
     adminApp.get("/admin/recordings", async (request, reply) => {
-      const query = adminListQuerySchema.parse(request.query);
+      const query = adminRecordingsQuerySchema.parse(request.query);
       const result = await recordingsService.listAllRecordings(request.user, query);
       return reply.send(adminRecordingsListResponseSchema.parse(result));
     });

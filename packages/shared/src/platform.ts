@@ -102,6 +102,13 @@ export const platformListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 
+/** `GET /platform/users`: последние заходившие — первыми. */
+export const platformUsersQuerySchema = platformListQuerySchema.extend({
+  role: roleSchema.optional(),
+  state: z.enum(["unverified", "blocked"]).optional(),
+});
+export type PlatformUsersQuery = z.infer<typeof platformUsersQuerySchema>;
+
 /** Э15.4: блокировка пространства или аккаунта супер-админом. */
 export const platformBlockRequestSchema = z.object({ blocked: z.boolean() });
 

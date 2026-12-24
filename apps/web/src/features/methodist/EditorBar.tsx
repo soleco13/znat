@@ -81,6 +81,7 @@ export function EditorBar({
   onPublished,
   onLayoutChange,
   onSelectBlock,
+  readers = "Репетиторы",
 }: {
   material: Material;
   materialId: string;
@@ -95,6 +96,8 @@ export function EditorBar({
   onPublished: () => void;
   onLayoutChange: (layout: MaterialLayout) => void;
   onSelectBlock: (blockId: string) => void;
+  /** Кто видит опубликованное: у методиста «Матиса» — репетиторы, у школы — её учителя. */
+  readers?: "Репетиторы" | "Учителя";
 }) {
   const navigate = useNavigate();
   const published = status === "published";
@@ -179,7 +182,7 @@ export function EditorBar({
       await onFlushPending();
       await archiveMaterial(materialId);
       notify.success("Убрано в архив", {
-        text: "Репетиторы его больше не видят",
+        text: `${readers} его больше не видят`,
         actions: [
           {
             label: "Вернуть",
@@ -214,7 +217,7 @@ export function EditorBar({
                   !published ? "bg-secondary text-muted-foreground" : isCurrent ? "bg-success/10 text-success" : "bg-accent text-primary",
                 )}
               >
-                {!published ? "Черновик" : isCurrent ? "В библиотеке" : "Есть неопубликованные правки"}
+                {status === "review" ? "На проверке" : !published ? "Черновик" : isCurrent ? "В библиотеке" : "Есть неопубликованные правки"}
               </span>
               <span className="hidden truncate sm:inline">
                 <SaveState status={autosaveStatus} />
@@ -327,8 +330,10 @@ export function EditorBar({
       >
         <p className="text-[16px] leading-relaxed text-text-2">
           {published
-            ? "Репетиторы сразу увидят новую версию. Ответы учеников на уроках, которые уже прошли, сохранятся."
-            : "Материал появится в библиотеке у всех репетиторов, которым она доступна по тарифу."}
+            ? `${readers} сразу увидят новую версию. Ответы учеников на уроках, которые уже прошли, сохранятся.`
+            : readers === "Учителя"
+              ? "Учителя сразу увидят материал в библиотеке."
+              : "Материал появится в библиотеке у всех репетиторов, которым она доступна по тарифу."}
         </p>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
           <Pill variant="ghost" onClick={() => setConfirm(false)} disabled={publishing}>
@@ -341,13 +346,13 @@ export function EditorBar({
         </div>
       </MDialog>
 
-      <PublishedDialog open={done} onOpenChange={setDone} title={material.title} />
+      <PublishedDialog open={done} onOpenChange={setDone} title={material.title} whose={readers === "Учителя" ? "учителей" : "репетиторов"} />
       <VersionsDialog open={versions} onOpenChange={setVersions} materialId={materialId} />
     </>
   );
 }
 
-function PublishedDialog({ open, onOpenChange, title }: { open: boolean; onOpenChange: (o: boolean) => void; title: string }) {
+function PublishedDialog({ open, onOpenChange, title, whose }: { open: boolean; onOpenChange: (o: boolean) => void; title: string; whose: string }) {
   const navigate = useNavigate();
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -369,7 +374,7 @@ function PublishedDialog({ open, onOpenChange, title }: { open: boolean; onOpenC
               </span>
             </DialogPrimitive.Title>
             <p className="pf-ease relative mt-4 max-w-[400px] text-[15.5px] leading-relaxed text-white/75" style={anim("pf-fade", 0.5, 0.7)}>
-              «{title}» уже в библиотеке у репетиторов.
+              «{title}» уже в библиотеке у {whose}.
             </p>
             <div className="pf-ease relative mt-8 flex flex-wrap justify-center gap-2.5" style={anim("pf-rise", 0.7, 0.85)}>
               <Pill variant="white" onClick={() => navigate("/materials")}>
@@ -421,6 +426,34 @@ function VersionsDialog({ open, onOpenChange, materialId }: { open: boolean; onO
         </ul>
       )}
     </MDialog>
+  );
+}
+
+/** Шапка чужого материала (библиотека «Матиса»): только смотреть и взять копию себе. */
+export function ReadBar({ title, onCopy }: { title: string; onCopy: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="sticky top-0 z-20 -mx-4 bg-background/90 px-4 backdrop-blur-md sm:-mx-6 sm:px-6">
+      <div className="flex min-h-20 items-center gap-3 py-3">
+        <Link to="/materials" aria-label="Назад" title="Назад" className="flex size-11 shrink-0 items-center justify-center rounded-full bg-card text-foreground transition-[background-color,transform] hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95">
+          <ArrowLeft className="size-5" aria-hidden />
+        </Link>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-display text-[17px] font-extrabold tracking-[-0.03em] text-foreground sm:text-[18px]">{title}</span>
+          <span className="text-[13px] text-muted-foreground">Материал Матиса</span>
+        </div>
+        <Pill
+          busy={busy}
+          busyLabel="Копируем…"
+          onClick={() => {
+            setBusy(true);
+            void onCopy().finally(() => setBusy(false));
+          }}
+        >
+          Взять себе
+        </Pill>
+      </div>
+    </div>
   );
 }
 

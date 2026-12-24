@@ -18,7 +18,7 @@ import type {
   RecordingSummary,
   RecordingWithDownload,
 } from "@school/shared";
-import { ACTIVE_RAW_RECORDING_STATUSES } from "@school/shared";
+import { ACTIVE_RAW_RECORDING_STATUSES, rawRecordingStatusSchema } from "@school/shared";
 import { AppError } from "../../plugins/errors.js";
 import { env } from "../../plugins/env.js";
 import { logEvent, logTaskFailure, logger } from "../../plugins/logger.js";
@@ -32,6 +32,7 @@ import { enqueuePoster, posterExists, posterKeyFor, removePoster } from "./poste
 import * as journal from "./journal.js";
 import * as rawRepo from "./raw-repo.js";
 import type { RawRecordingRow } from "./raw-repo.js";
+import type { SchoolRecordingsFilter } from "./repo.js";
 
 /**
  * Экспериментальная запись (docs/experimental-recording.md) — второй,
@@ -293,10 +294,15 @@ export async function toRawWithDownloadAndPoster(row: RawRecordingRow): Promise<
 export async function listRawRecordingsForSchool(
   schoolId: string,
   limit: number,
+  input: { status?: RecordingStatus; match?: SchoolRecordingsFilter<RawRecordingStatus>["match"] } = {},
 ): Promise<{ rows: RawRecordingRow[]; total: number }> {
+  const filter: SchoolRecordingsFilter<RawRecordingStatus> = {
+    match: input.match,
+    statuses: input.status ? rawRecordingStatusSchema.options.filter((s) => projectRawStatus(s) === input.status) : undefined,
+  };
   const [rows, total] = await Promise.all([
-    rawRepo.listRawRecordingsForSchool(schoolId, limit),
-    rawRepo.countRawRecordingsForSchool(schoolId),
+    rawRepo.listRawRecordingsForSchool(schoolId, limit, filter),
+    rawRepo.countRawRecordingsForSchool(schoolId, filter),
   ]);
   return { rows, total };
 }

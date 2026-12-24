@@ -1,10 +1,16 @@
-import { and, count, desc, eq, inArray, lt, notInArray, sql, sum } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lt, notInArray, or, sql, sum } from "drizzle-orm";
 import type { RecordingStatus } from "@school/shared";
 import { ACTIVE_RECORDING_STATUSES } from "@school/shared";
 import { db } from "../../db/client.js";
 import { recordings } from "../../db/schema.js";
 
 export type RecordingRow = typeof recordings.$inferSelect;
+
+/** Отбор архива: статус и совпадение по уроку или по тому, кто начал запись. */
+export interface SchoolRecordingsFilter<S> {
+  statuses?: S[];
+  match?: { lessonIds: string[]; userIds: string[] };
+}
 
 export async function insertRecording(input: {
   id: string;
@@ -45,20 +51,18 @@ export async function findRecordingByEgressId(egressId: string): Promise<Recordi
  */
 export async function listRecordingsForSchool(
   schoolId: string,
-  input: { limit: number; offset: number },
+  input: { limit: number; offset: number } & SchoolRecordingsFilter<RecordingStatus>,
 ): Promise<{ rows: RecordingRow[]; total: number }> {
+  const where = and(
+    eq(recordings.schoolId, schoolId),
+    input.statuses ? inArray(recordings.status, input.statuses) : undefined,
+    input.match
+      ? or(inArray(recordings.lessonId, input.match.lessonIds), inArray(recordings.startedBy, input.match.userIds))
+      : undefined,
+  );
   const [rows, totalRows] = await Promise.all([
-    db
-      .select()
-      .from(recordings)
-      .where(eq(recordings.schoolId, schoolId))
-      .orderBy(desc(recordings.startedAt))
-      .limit(input.limit)
-      .offset(input.offset),
-    db
-      .select({ value: count() })
-      .from(recordings)
-      .where(eq(recordings.schoolId, schoolId)),
+    db.select().from(recordings).where(where).orderBy(desc(recordings.startedAt)).limit(input.limit).offset(input.offset),
+    db.select({ value: count() }).from(recordings).where(where),
   ]);
   return { rows, total: Number(totalRows[0]?.value ?? 0) };
 }

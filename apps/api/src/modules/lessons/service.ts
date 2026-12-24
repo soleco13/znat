@@ -264,6 +264,18 @@ export async function listLessons(
   return rows.map((r) => toSummary(r, names));
 }
 
+/** Id уроков, которые видит пользователь (учитель — свои, администратор — все). */
+export async function listLessonIds(schoolId: string, requester: { sub: string; role: string }): Promise<string[]> {
+  const rows = await repo.listLessons({
+    schoolId,
+    ownerTeacherId: requester.role === "teacher" ? requester.sub : undefined,
+  });
+  return rows.map((r) => r.id);
+}
+
+/** Поиск уроков школы по названию — для архива записей (recordings/service.ts). */
+export const findLessonIdsByTitle = (schoolId: string, q: string) => repo.findLessonIdsByTitle(schoolId, q);
+
 export async function getLessonSummary(schoolId: string, id: string): Promise<LessonSummary> {
   const row = await getLesson(schoolId, id);
   return toSummary(row, await teacherNamesOf(schoolId, [row]));

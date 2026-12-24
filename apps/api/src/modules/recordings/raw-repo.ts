@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import type { LessonRecordingMode, RawRecordingStatus } from "@school/shared";
 import { ACTIVE_RAW_RECORDING_STATUSES } from "@school/shared";
 import { db } from "../../db/client.js";
 import { lessonRecordingModes, rawRecordingJournal, rawRecordings } from "../../db/schema.js";
+import type { SchoolRecordingsFilter } from "./repo.js";
 
 /**
  * Хранилище экспериментальной записи (docs/experimental-recording.md).
@@ -521,11 +522,25 @@ export async function queueSnapshot(): Promise<{
 
 // ─── Страница администратора «Записи» ──────────────────────────────────────
 
-export async function listRawRecordingsForSchool(schoolId: string, limit: number): Promise<RawRecordingRow[]> {
+function schoolWhere(schoolId: string, filter: SchoolRecordingsFilter<RawRecordingStatus>) {
+  return and(
+    eq(rawRecordings.schoolId, schoolId),
+    filter.statuses ? inArray(rawRecordings.status, filter.statuses) : undefined,
+    filter.match
+      ? or(inArray(rawRecordings.lessonId, filter.match.lessonIds), inArray(rawRecordings.startedBy, filter.match.userIds))
+      : undefined,
+  );
+}
+
+export async function listRawRecordingsForSchool(
+  schoolId: string,
+  limit: number,
+  filter: SchoolRecordingsFilter<RawRecordingStatus> = {},
+): Promise<RawRecordingRow[]> {
   return db
     .select()
     .from(rawRecordings)
-    .where(eq(rawRecordings.schoolId, schoolId))
+    .where(schoolWhere(schoolId, filter))
     .orderBy(desc(rawRecordings.startedAt))
     .limit(limit);
 }
@@ -545,8 +560,11 @@ export async function listRawRecordingsStartedBy(userId: string, schoolId: strin
     .orderBy(desc(rawRecordings.startedAt));
 }
 
-export async function countRawRecordingsForSchool(schoolId: string): Promise<number> {
-  const [row] = await db.select({ value: count() }).from(rawRecordings).where(eq(rawRecordings.schoolId, schoolId));
+export async function countRawRecordingsForSchool(
+  schoolId: string,
+  filter: SchoolRecordingsFilter<RawRecordingStatus> = {},
+): Promise<number> {
+  const [row] = await db.select({ value: count() }).from(rawRecordings).where(schoolWhere(schoolId, filter));
   return Number(row?.value ?? 0);
 }
 
