@@ -243,6 +243,24 @@ function chatLockKey(lessonId: string): string {
   return `room:${lessonId}:chatLocked`;
 }
 
+function gameChatLockKey(lessonId: string): string {
+  return `room:${lessonId}:gameChatLocked`;
+}
+
+/**
+ * Чат на время хода в игре — отдельно от замка учителя: игра не должна ни
+ * открыть закрытый им чат, ни оставить закрытым после себя. Короткий срок —
+ * замок подтверждается, пока идёт ход.
+ */
+export async function setGameChatLocked(lessonId: string, locked: boolean): Promise<void> {
+  if (locked) await redis.set(gameChatLockKey(lessonId), "1", "EX", 600);
+  else await redis.del(gameChatLockKey(lessonId));
+}
+
+export async function isGameChatLocked(lessonId: string): Promise<boolean> {
+  return (await redis.exists(gameChatLockKey(lessonId))) === 1;
+}
+
 /** Учитель закрыл чат ученикам. Урок постоянный — забытый замок истекает сам. */
 export async function isChatLocked(lessonId: string): Promise<boolean> {
   return (await redis.exists(chatLockKey(lessonId))) === 1;

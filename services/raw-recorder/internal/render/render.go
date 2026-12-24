@@ -531,12 +531,13 @@ func (w *Worker) captureFrames(ctx context.Context, job *apiclient.RenderJob, g 
 func ScenesFromJournal(events []apiclient.JournalEvent, t0Ms, durMs int64) ([]SceneChange, []int64) {
 	stage := "people"
 	activity := ""
+	game := false // идёт игра «Угадай!» — раскладка как у задания
 	var scenes []SceneChange
 	var changes []int64
 	push := func(ts int64) {
 		at := clamp(ts-t0Ms, 0, durMs)
 		kind := "people"
-		if activity != "" {
+		if game || activity != "" {
 			kind = "activity"
 		} else if stage == "board" {
 			kind = "board"
@@ -573,6 +574,16 @@ func ScenesFromJournal(events []apiclient.JournalEvent, t0Ms, durMs int64) ([]Sc
 				continue
 			}
 			switch msg.Type {
+			case "game_public":
+				var gm struct {
+					Game *struct{} `json:"game"`
+				}
+				if json.Unmarshal(ev.Payload, &gm) != nil {
+					continue
+				}
+				game = gm.Game != nil
+				push(ev.TsMs)
+				changes = append(changes, clamp(ev.TsMs-t0Ms, 0, durMs))
 			case "stage_changed":
 				stage, activity = msg.Stage, ""
 				push(ev.TsMs)

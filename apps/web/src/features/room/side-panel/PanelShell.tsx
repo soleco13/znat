@@ -68,6 +68,7 @@ export function PanelShell<K extends string>({
               onClick={() => onPick(t.key)}
               className={cn(
                 "relative flex h-9 min-w-0 items-center justify-center gap-1 rounded-full px-0.5 text-[13px] font-semibold tracking-[-0.01em] transition-colors",
+                tabs.length > 3 && "px-0 text-[12px] tracking-[-0.025em]",
                 t.key === active ? "text-foreground" : "text-text-2 hover:text-foreground",
               )}
             >

@@ -146,6 +146,27 @@ func TestJournalReducers(t *testing.T) {
 	}
 }
 
+// Игра «Угадай!» занимает область доски и уходит, когда её закрыли.
+func TestGameScenes(t *testing.T) {
+	t0 := int64(1_000_000)
+	events := []apiclient.JournalEvent{
+		ev(t0+1000, "room_event", map[string]any{"type": "game_public", "game": map[string]any{"phase": "turn"}}),
+		ev(t0+2000, "room_event", map[string]any{"type": "game_public", "game": map[string]any{"phase": "results"}}),
+		ev(t0+3000, "room_event", map[string]any{"type": "game_public", "game": nil}),
+	}
+	scenes, changes := ScenesFromJournal(events, t0, 60_000)
+	kinds := ""
+	for _, s := range scenes {
+		kinds += s.Kind + ","
+	}
+	if kinds != "people,activity,people," {
+		t.Errorf("scenes %s", kinds)
+	}
+	if len(changes) != 3 {
+		t.Errorf("changes %v", changes)
+	}
+}
+
 func TestConcatListHoldsFramesUntilNext(t *testing.T) {
 	dir := t.TempDir()
 	frames := []Frame{{AtMs: 0, Path: "a.png"}, {AtMs: 1500, Path: "b.png"}, {AtMs: 9000, Path: "c.png"}}

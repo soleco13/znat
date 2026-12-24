@@ -34,6 +34,8 @@ import canvasWsRoutes from "./modules/canvas/ws.js";
 import canvasRoutes from "./modules/canvas/routes.js";
 import decksRoutes from "./modules/decks/routes.js";
 import activitiesRoutes from "./modules/activities/routes.js";
+import gamesRoutes from "./modules/games/routes.js";
+import { startGameSweep, stopGameSweep } from "./modules/games/service.js";
 import materialsRoutes, { materialAssetUrlRoutes } from "./modules/materials/routes.js";
 import recordingsRoutes from "./modules/recordings/routes.js";
 import schoolSettingsRoutes from "./modules/school-settings/routes.js";
@@ -174,6 +176,7 @@ export function buildServer() {
       api.register(canvasRoutes);
       api.register(decksRoutes);
       api.register(activitiesRoutes);
+      api.register(gamesRoutes);
       api.register(materialsRoutes);
       api.register(materialAssetUrlRoutes);
       api.register(recordingsRoutes);
@@ -263,6 +266,7 @@ export function buildServer() {
 async function main() {
   const app = buildServer();
   startPresenceSweep();
+  startGameSweep();
   startChatRetentionSweep();
   startCanvasUnloadSweep();
   startConvertEvents(buildConvertJobHandlers());
@@ -280,6 +284,7 @@ async function main() {
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "Shutting down");
     stopPresenceSweep();
+    stopGameSweep();
     stopChatRetentionSweep();
     stopCanvasUnloadSweep();
     stopDeckReconcileSweep();

@@ -7,9 +7,11 @@ import {
   type RawReplayData,
   type RecorderActivityView,
   type ServerRoomMessage,
+  GuessView,
 } from "@school/shared";
 import { Board } from "@/features/canvas/Board.js";
 import { RecorderActivitySheet } from "./RecorderActivityStage.js";
+import { GameRecordSheet } from "../games/GameRecordSheet.js";
 import { ReplayCollabServer, installReplayCollab, type ViewportState } from "./replay-collab.js";
 
 /**
@@ -73,8 +75,10 @@ function buildScenes(data: RawReplayData): SceneInterval[] {
   const scenes: SceneInterval[] = [];
   let stage: LessonStage = "people";
   let activityId: string | null = null;
+  // Идёт игра: раскладка та же, что у задания, — область слева и камеры.
+  let game = false;
   const push = (fromMs: number) => {
-    const kind: SceneKind = activityId ? "activity" : stage === "board" ? "board" : "people";
+    const kind: SceneKind = game || activityId ? "activity" : stage === "board" ? "board" : "people";
     const last = scenes[scenes.length - 1];
     if (last && last.kind === kind && last.activityId === activityId) return;
     if (last && last.fromMs === fromMs) scenes.pop();
@@ -92,6 +96,8 @@ function buildScenes(data: RawReplayData): SceneInterval[] {
         activityId = null;
       } else if (msg.type === "activity_started") {
         activityId = msg.activityId;
+      } else if (msg.type === "game_public") {
+        game = msg.game !== null;
       } else {
         continue;
       }
@@ -138,7 +144,11 @@ function useReplayParams() {
 export function RecordingReplayPage() {
   const { rid, token } = useReplayParams();
   const [data, setData] = useState<RawReplayData | null>(null);
-  const [scene, setScene] = useState<{ kind: SceneKind; view: RecorderActivityView | null }>({ kind: "board", view: null });
+  const [scene, setScene] = useState<{ kind: SceneKind; view: RecorderActivityView | null; game: GuessView | null }>({
+    kind: "board",
+    view: null,
+    game: null,
+  });
 
   useEffect(() => {
     const api: ReplayApi = {
@@ -199,6 +209,11 @@ export function RecordingReplayPage() {
           leadIds={[data.followUserId]}
         />
       </div>
+      {scene.game && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 11 }}>
+          <GameRecordSheet game={scene.game} />
+        </div>
+      )}
       {scene.kind === "activity" && scene.view && (
         <div style={{ position: "absolute", inset: 0, zIndex: 10, background: "#fff" }}>
           <RecorderActivitySheet view={scene.view} />
@@ -237,13 +252,18 @@ async function waitForBoard(): Promise<void> {
  */
 function createPlayer(
   data: RawReplayData,
-  showScene: (scene: { kind: SceneKind; view: RecorderActivityView | null }) => void,
+  showScene: (scene: { kind: SceneKind; view: RecorderActivityView | null; game: GuessView | null }) => void,
 ) {
   const server = new ReplayCollabServer(data.followUserId);
   const yjsEvents = data.events.filter((e) => (e.kind === "yjs_snapshot" || e.kind === "yjs_update") && e.data);
   const viewportEvents = data.events.filter((e) => e.kind === "viewport");
   const activityViews = data.events.filter((e) => e.kind === "activity_view");
   const scenes = buildScenes(data);
+  const games = data.events.flatMap((e) => {
+    const msg = e.kind === "room_event" ? (e.payload as ServerRoomMessage) : null;
+    return msg?.type === "game_public" ? [{ tsMs: e.tsMs, game: msg.game }] : [];
+  });
+  const gameAt = (tMs: number): GuessView | null => games.filter((g) => g.tsMs <= tMs).at(-1)?.game ?? null;
   let yjsCursor = 0;
   let viewportCursor = 0;
   let lastViewport: JournalEvent | null = null;
@@ -283,6 +303,7 @@ function createPlayer(
     ...yjsEvents.map((e) => e.tsMs),
     ...viewportEvents.map((e) => e.tsMs),
     ...activityViews.map((e) => e.tsMs),
+    ...games.map((g) => g.tsMs),
   ]
     .filter((t) => t >= data.t0Ms && t <= data.t1Ms)
     .sort((a, b) => a - b)
@@ -301,7 +322,7 @@ function createPlayer(
       const { pageChanged } = applyUntil(tMs);
       const s = sceneAt(scenes, tMs);
       const view = s.kind === "activity" && s.activityId ? viewAt(s.activityId, tMs) : null;
-      showScene({ kind: s.kind, view });
+      showScene({ kind: s.kind, view, game: gameAt(tMs) });
       // Смена страницы — новый фон (слайд PDF рендерится pdf.js) — ждём дольше.
       await settle(pageChanged ? 800 : 0);
       return { kind: s.kind };

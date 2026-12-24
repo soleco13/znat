@@ -269,6 +269,8 @@ vi.mock("./presence.js", async () => {
       else cohosts.delete(`${lessonId}:${userId}`);
     }),
     isChatLocked: vi.fn(async (lessonId: string) => chatLocks.has(lessonId)),
+    isGameChatLocked: vi.fn(async () => false),
+    setGameChatLocked: vi.fn(async () => undefined),
     setChatLocked: vi.fn(async (lessonId: string, locked: boolean) => {
       if (locked) chatLocks.add(lessonId);
       else chatLocks.delete(lessonId);

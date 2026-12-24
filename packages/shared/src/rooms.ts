@@ -3,6 +3,7 @@ import { roleSchema, participantKindSchema } from "./roles.js";
 import { mediaConnectionSchema } from "./media.js";
 import { chatFileSchema } from "./chat-files.js";
 import { deckProgressEventSchema } from "./decks.js";
+import { guessViewSchema } from "./games.js";
 import { clientMediaSettingsSchema } from "./school-settings.js";
 
 export const participantPermissionsSchema = z.object({
@@ -306,6 +307,11 @@ export const serverRoomMessageSchema = z.discriminatedUnion("type", [
   // Учитель изменил пометки ученику `userId` (presence-id) по заданию — тот
   // перечитывает их сразу, вместо опроса каждые 3 с всем классом.
   z.object({ type: z.literal("annotations_updated"), userId: z.string().uuid(), activityId: z.string().uuid() }),
+  // Игра «Угадай!»: личная картина — только адресату, мимо журнала записи.
+  z.object({ type: z.literal("game_state"), game: guessViewSchema.nullable() }),
+  // То же глазами зрителя (слова только после открытия) — для записи урока.
+  // Участники это сообщение пропускают.
+  z.object({ type: z.literal("game_public"), game: guessViewSchema.nullable() }),
   z.object({ type: z.literal("error"), message: z.string() }),
   /**
    * Пульс канала урока (раз в 20 с). Ping-кадры протокола JavaScript не видит,

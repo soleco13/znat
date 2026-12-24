@@ -31,7 +31,7 @@ import * as chatFiles from "./chat-files.js";
 import * as presence from "./presence.js";
 import type { PresenceEntry } from "./presence.js";
 import * as repo from "./repo.js";
-import { emitRoomEvent, onAnyRoomEvent } from "./events.js";
+import { emitRoomEvent, onAnyRoomEvent, statsRelay } from "./events.js";
 import { logTaskFailure, logger } from "../../plugins/logger.js";
 
 const RECONNECT_GRACE_MS = 30_000;
@@ -1510,6 +1510,9 @@ async function assertCanChat(actor: LessonActor, lessonId: string, withFile: boo
   }
   if (actor.kind === "guest" && !entry.cohost) {
     if (await presence.isChatLocked(lessonId)) throw new AppError(403, "chat_locked", "Учитель закрыл чат");
+    if (await presence.isGameChatLocked(lessonId)) {
+      throw new AppError(403, "chat_locked", "Идёт игра — чат откроется после хода");
+    }
     if (withFile && (await presence.isChatFilesLocked(lessonId))) {
       throw new AppError(403, "chat_files_locked", "Учитель запретил отправлять файлы");
     }
@@ -1855,4 +1858,59 @@ export async function decideKnock(
   }
   if (knockId && !changed) throw new AppError(404, "not_found", "Запрос на вход не найден");
   if (changed) emitRoomEvent(lessonId, { type: "knocks_changed" });
+}
+
+// ─── Для игр внутри урока (модуль games) ───────────────────────────────────
+
+export interface LessonMember {
+  id: string;
+  name: string;
+  /** Ведёт урок: персонал или гость с правами учителя. */
+  teacher: boolean;
+  connected: boolean;
+  joinedAt: string;
+}
+
+/** Кто сейчас в уроке — без невидимок. */
+export async function listLessonMembers(lessonId: string): Promise<LessonMember[]> {
+  const participants = await presence.listParticipants(lessonId);
+  return [...participants.entries()]
+    .filter(([, entry]) => !entry.hidden)
+    .map(([id, entry]) => ({
+      id,
+      name: entry.fullName,
+      teacher: entry.kind === "staff" || entry.cohost === true,
+      connected: entry.connected,
+      joinedAt: entry.joinedAt,
+    }));
+}
+
+/**
+ * Участник урока по id или `null`. Персонал в presence попал через `join`, где
+ * проверено, что это учитель этого урока или администратор.
+ */
+export async function getLessonMember(lessonId: string, userId: string): Promise<LessonMember | null> {
+  const entry = await presence.getParticipant(lessonId, userId);
+  if (!entry) return null;
+  return {
+    id: userId,
+    name: entry.fullName,
+    teacher: entry.kind === "staff" || entry.cohost === true,
+    connected: entry.connected,
+    joinedAt: entry.joinedAt,
+  };
+}
+
+/** Сообщение одному участнику: мимо общей рассылки урока и журнала записи. */
+export function sendToParticipant(lessonId: string, userId: string, message: ServerRoomMessage): void {
+  statsRelay.emit(`${lessonId}:${userId}`, message);
+}
+
+/** Сообщение всему уроку (и журналу записи). */
+export function publishToLesson(lessonId: string, message: ServerRoomMessage): void {
+  emitRoomEvent(lessonId, message);
+}
+
+export async function setGameChatLocked(lessonId: string, locked: boolean): Promise<void> {
+  await presence.setGameChatLocked(lessonId, locked);
 }

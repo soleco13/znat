@@ -1,0 +1,35 @@
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#f6f7f9;overflow:hidden;font-family:"Manrope Variable",sans-serif;color:#101828;-webkit-font-smoothing:antialiased}
+#stage{position:absolute;left:50%;top:50%;overflow:hidden;background:#f6f7f9;transform-origin:0 0}
+.a{position:absolute;left:0;top:0;opacity:0}
+.center{display:flex;align-items:center;justify-content:center}
+svg.i{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+svg.i *{stroke-dasharray:1 1;stroke-dashoffset:var(--d,0)}
+h1{font-weight:800;letter-spacing:-.048em;word-spacing:.08em;white-space:nowrap;line-height:1.14}
+.mask{overflow:hidden}
+/* плитка участника — размеры и цвета из урока (RoomVideoGrid.tsx) */
+.tile{overflow:hidden;border-radius:12px;box-shadow:inset 0 0 0 1px rgba(16,24,40,.06)}
+.tile .mk{position:absolute;left:50%;top:50%;width:auto;transform:translate(-50%,-50%);color:#fff}
+.tile .nm{position:absolute;left:8px;bottom:8px;height:22px;padding:0 8px;border-radius:99px;background:rgba(16,24,40,.72);color:#fff;font:500 11.5px/22px -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif;white-space:nowrap}
+.tile.lg .nm{left:10px;bottom:10px;height:24px;padding:0 9px;font-size:12px;line-height:24px}
+.tile .more{position:absolute;right:8px;bottom:8px;width:24px;height:24px;border-radius:50%;background:rgba(16,24,40,.6);color:#fff;display:flex;align-items:center;justify-content:center}
+.tile .talk{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px #1d4ed8,inset 0 0 0 5px #fff;opacity:0}
+.word{border-radius:99px;overflow:hidden;font-weight:800;letter-spacing:-.035em;white-space:nowrap}
+.word span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:.3em}
+.ico{color:#101828}
+.block{background:#fff;border-radius:28px}
+.row{border-radius:20px;display:flex;align-items:center;gap:26px;padding:0 24px;font-size:44px;font-weight:800;letter-spacing:-.04em}
+.row .dot{width:68px;height:68px;border-radius:50%;background:#f0f2f5;flex:none}
+.opt{border-radius:99px;display:flex;align-items:center;padding:0 30px;font-size:30px;font-weight:800;letter-spacing:-.035em}
+.send{background:#101828;color:#fff;border-radius:99px}
+.num{font-weight:800;letter-spacing:-.06em;line-height:1;display:flex;align-items:baseline;justify-content:flex-end}
+.num .roll{display:inline-block;height:1em;overflow:hidden}.num .roll span{display:block;height:1em}
+.skip{background:#fff;border-radius:99px;font-size:19px;font-weight:700;gap:12px;color:#101828;cursor:pointer}
+.skip b{color:#8792a5;font-weight:700}
+.line{background:#e4e8ee}.line i{display:block;height:100%;background:#1d4ed8;transform-origin:0 50%}
+#play{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(246,247,249,.8);z-index:9;border:0;cursor:pointer}
+#play[hidden]{display:none}
+#play span{background:#101828;color:#fff;border-radius:99px;padding:20px 34px;font:800 22px "Manrope Variable",sans-serif}
+/* телефон: вся сцена уменьшается, подпись и «⋯» увеличиваем пропорционально */
+#stage.v .nm{transform:scale(1.6);transform-origin:0 100%}
+#stage.v .more{transform:scale(1.5);transform-origin:100% 100%}

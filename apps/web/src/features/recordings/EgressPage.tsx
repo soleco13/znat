@@ -8,10 +8,11 @@ import {
   useTracks,
 } from "@livekit/components-react";
 import { ConnectionState, Track } from "livekit-client";
-import type { LessonStage, ParticipantSnapshot, ServerRoomMessage } from "@school/shared";
+import type { LessonStage, ParticipantSnapshot, ServerRoomMessage , GuessView } from "@school/shared";
 import { Board } from "@/features/canvas/Board.js";
 import { boardLeadIds } from "@/features/room/board-lead-ids.js";
 import { RoomVideoGrid } from "@/features/room/RoomVideoGrid.js";
+import { GameRecordSheet } from "../games/GameRecordSheet.js";
 import { useRoomSocket } from "@/features/room/useRoomSocket.js";
 import { RecorderActivityStage } from "./RecorderActivityStage.js";
 
@@ -172,6 +173,7 @@ function EgressStage({
 }) {
   const [stage, setStage] = useState<LessonStage>("people");
   const [activeActivityId, setActiveActivityId] = useState<string | null>(null);
+  const [game, setGame] = useState<GuessView | null>(null);
   const [participants, setParticipants] = useState<ParticipantSnapshot[]>([]);
   // Сетка в записи не знает урока из адреса — ключи цвета у неё без него.
   assignTints(undefined, participants);
@@ -190,6 +192,9 @@ function EgressStage({
       // Запись началась, когда задание уже шло — показать его и в записи.
       case "activity_current":
         setActiveActivityId(message.activityId);
+        break;
+      case "game_public":
+        setGame(message.game);
         break;
       case "presence":
         setParticipants(message.participants);
@@ -243,7 +248,10 @@ function EgressStage({
   const hasScreen = screenTracks.length > 0;
 
   let main: React.ReactNode;
-  if (hasScreen) {
+  if (game) {
+    // Игра занимает ту же область, что доска: слова — только открытые.
+    main = <GameRecordSheet game={game} />;
+  } else if (hasScreen) {
     // Демонстрация экрана — самый явный сигнал «сюда смотреть», в приоритете
     // над стейджем доски/задания (тот же принцип, что был в Э10.2).
     //

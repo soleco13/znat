@@ -14,6 +14,7 @@ import {
   MonitorUp,
   ChevronUp,
   ClipboardList,
+  Gamepad2,
   Clock,
   Disc,
   Hand,
@@ -82,6 +83,9 @@ import {
 import { SimpleTooltip, TooltipProvider } from "@/shared/ui/tooltip";
 import { listLessonActivities, showActivityToClass } from "../materials/activity-api.js";
 import { ActivityStage, Board, LessonSettingsDialog, prefetchLessonStage } from "./lazy-stage.js";
+import { GameBar, GameStage, GameTab } from "../games/lazy.js";
+import { inGameWindow, useGameStore } from "../games/game-store.js";
+import { useGuessGame } from "../games/useGuessGame.js";
 import { PanelNotice, PanelShell, usePanelNotice } from "./side-panel/PanelShell.js";
 import { LivePeoplePanel, PeoplePanel, type PeoplePanelProps } from "./side-panel/PeoplePanel.js";
 import { assignTints } from "@/shared/ui/role-mark";
@@ -288,7 +292,7 @@ async function loadWithRetry<T>(load: () => Promise<T>, what: string, attempts =
 const RECONNECT_OVERLAY_DELAY_MS = 20_000;
 
 type SocketStatusLike = "connecting" | "connected" | "reconnecting" | "closed";
-type DrawerMode = "tools" | "people" | "chat";
+type DrawerMode = "tools" | "people" | "chat" | "games";
 
 const STATUS_LABEL: Record<SocketStatusLike, string> = {
   connecting: "Подключение…",
@@ -743,6 +747,9 @@ export function RoomPage() {
       case "activity_graded":
         setGradedSignal((n) => n + 1);
         break;
+      case "game_state":
+        useGameStore.getState().apply(message.game);
+        break;
       case "recording_status": {
         const prev = recordingActivePrevRef.current;
         if (prev !== null && prev !== message.active) playRecordingSound(message.active);
@@ -792,6 +799,11 @@ export function RoomPage() {
     undefined,
     rejoinAfterEviction,
   );
+
+  useGuessGame(lessonId, status === "connected", isTeacher);
+  const gamePlaying = useGameStore((s) => s.game !== null && !inGameWindow(s.game));
+  // Полоска хода помещается в середину шапки только на широком экране.
+  const gameBarInHeader = useMinViewportWidth(1100);
 
   // Оверлей переподключения — только если WS уже был `connected` хотя бы
   // раз: на самом первом подключении место занимает экран загрузки.
@@ -1539,6 +1551,7 @@ export function RoomPage() {
         { key: "people", label: "Участники", badge: isTeacher && studentsWithHands.length > 0 ? studentsWithHands.length : undefined },
         { key: "chat", label: "Чат", badge: unreadChat },
         { key: "tools", label: "Материалы" },
+        ...(isTeacher ? [{ key: "games" as const, label: "Игры" }] : []),
       ]}
       active={drawer ?? "people"}
       onPick={(tab) => {
@@ -1556,7 +1569,7 @@ export function RoomPage() {
               <span className="h-1 w-[38px] rounded-full bg-border" />
             </div>
             <SheetTitle className="sr-only">
-              {drawer === "chat" ? "Чат" : drawer === "tools" ? "Материалы" : "Участники"}
+              {drawer === "chat" ? "Чат" : drawer === "tools" ? "Материалы" : drawer === "games" ? "Игры" : "Участники"}
             </SheetTitle>
           </>
         ) : null
@@ -1581,6 +1594,12 @@ export function RoomPage() {
           onDeleteMessage={isTeacher ? (m) => void deleteChatMessage(m) : undefined}
           onProblem={panelNotice.show}
           notice={panelNotice.notice ? noticeNode : null}
+        />
+      ) : null}
+      {drawer === "games" && isTeacher && lessonId ? (
+        <GameTab
+          lessonId={lessonId}
+          onStarted={() => setDrawer(null)}
         />
       ) : null}
       {drawer === "tools" && lessonId ? (
@@ -1977,10 +1996,13 @@ export function RoomPage() {
   ) : null;
 
   const content = (
-    <div className="room-icons flex h-dvh flex-col overflow-hidden bg-[var(--c-room)] text-foreground">
-      {/* Шапка — десктоп */}
+    <div className="room-icons relative flex h-dvh flex-col overflow-hidden bg-[var(--c-room)] text-foreground">
+      {/* Ход игры: на широком экране — в свободной середине шапки, на телефоне — под ней. */}
       {phoneLandscape ? null : (
-      <header className="hidden h-16 shrink-0 items-center gap-3 px-3.5 pt-2 md:flex">
+      <header className="relative hidden h-16 shrink-0 items-center gap-3 px-3.5 pt-2 md:flex">
+        {gamePlaying && gameBarInHeader && lessonId ? (
+          <GameBar lessonId={lessonId} selfId={selfId} className="pointer-events-none absolute inset-x-[270px] bottom-[5px] z-10" />
+        ) : null}
         <div className={cn("flex min-w-0 items-center gap-3 rounded-2xl py-1.5 pl-2 pr-3", FLOATING)}>
           <BrandMark className="size-[30px] shrink-0 text-primary" />
           <span className="flex min-w-0 flex-col">
@@ -2056,6 +2078,14 @@ export function RoomPage() {
       </header>
       )}
 
+      {gamePlaying && lessonId && (!gameBarInHeader || phoneLandscape) ? (
+        <GameBar
+          lessonId={lessonId}
+          selfId={selfId}
+          className={phoneLandscape ? "pointer-events-none absolute inset-x-16 top-1.5 z-20" : "shrink-0 px-2 pb-2"}
+        />
+      ) : null}
+
       <div className="relative flex min-h-0 flex-1">
         {drawer && !phoneLandscape ? (
           <aside className="my-2 ml-2 hidden w-[330px] shrink-0 flex-col overflow-hidden rounded-[24px] bg-card shadow-[0_1px_3px_rgba(16,24,40,.08)] md:flex">
@@ -2129,6 +2159,7 @@ export function RoomPage() {
             ) : null,
           )}
           {drawerIconButton("tools", "Материалы урока", ClipboardList)}
+          {isTeacher ? drawerIconButton("games", "Мини-игры", Gamepad2) : null}
           <DropdownMenu modal={false}>
             <SimpleTooltip content="Ещё" side="top">
               <DropdownMenuTrigger asChild>
@@ -2837,11 +2868,24 @@ function StageLayout({
   const viewportH = useViewportHeight();
   const camsCollapsed = useSecondCameraStore((s) => s.collapsed);
   const selfView = useLessonPrefs((s) => s.selfView);
-  const hasWork = Boolean(showActivity || screenSharing || (view === "board" && lessonId));
+  // Игра занимает окно доски (камеры сбоку), а на ходах — обычная сетка камер.
+  const gameStage = useGameStore((s) => (s.game === null ? null : inGameWindow(s.game) ? "window" : "grid"));
+  const hasWork = gameStage !== null ? gameStage === "window" : Boolean(showActivity || screenSharing || (view === "board" && lessonId));
   const cams = phoneLandscape && hasWork ? floatingCams(viewportH, Math.min(2, selfView ? tileCount : Math.max(1, tileCount - 1)), camsCollapsed) : undefined;
 
   const content =
-    showActivity && activityId ? (
+    gameStage === "window" && lessonId ? (
+      <GameStage lessonId={lessonId} />
+    ) : gameStage === "grid" ? (
+      <RoomVideoGrid
+        participants={participants}
+        reconnectingIds={reconnectingIds}
+        selfId={selfId}
+        mode="discussion"
+        layout="grid"
+        onShowAll={onShowAll}
+      />
+    ) : showActivity && activityId ? (
       <ActivityStage
         activityId={activityId}
         isTeacher={isTeacher}
@@ -2876,7 +2920,7 @@ function StageLayout({
   // Учитель показывает — ученик отвечает у себя: и демонстрация, и материал в
   // одном нажатии. Кнопка на одном месте; слева — справа ложатся уведомления.
   const main =
-    view === "activity" && activityId && screenSharing ? (
+    gameStage === null && view === "activity" && activityId && screenSharing ? (
       <div className="relative flex h-full min-h-0 flex-col gap-2">
         <button
           type="button"
@@ -2915,7 +2959,7 @@ function StageLayout({
   // «Учебник ученика». Камера учителя — в рейле справа, если окно не уже
   // 1360px; иначе — плавающим окном поверх угла учебника (и на телефоне
   // вместо ленты плиток под ним, которая съедала высоту страницы).
-  if (showActivity && !isTeacher) {
+  if (gameStage === null && showActivity && !isTeacher) {
     return (
       <div className="flex min-h-0 flex-1 gap-3">
         <div className="relative min-h-0 min-w-0 flex-1">
@@ -2936,7 +2980,7 @@ function StageLayout({
     // сотрудника (`<id>~2`) или ещё не отвалившаяся прежняя вкладка — это
     // вторая плитка, и нужна обычная сетка, а не карточка рядом с двумя
     // плитками, зажатыми в половину стейджа.
-    if (solo && tileCount <= 1) {
+    if (solo && tileCount <= 1 && gameStage === null) {
       // Как у Толка: карточка со ссылкой — вторая плитка того же размера и формы.
       return <SoloStage main={main} card={solo} />;
     }

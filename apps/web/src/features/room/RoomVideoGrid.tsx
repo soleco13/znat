@@ -39,6 +39,8 @@ import { deviceProfileNow } from "./device-profile.js";
 import { useTileMenu } from "./tile-menu-context.js";
 import { ParticipantStatsPopover } from "./ParticipantStatsPopover.js";
 import { useIsNarrowViewport, useIsPhoneLandscape } from "./use-narrow-viewport.js";
+import { TileWord } from "../games/TileWord.js";
+import { inGameWindow, useGameStore } from "../games/game-store.js";
 import { FLOATING_SHADOW } from "./RoomControlButton.js";
 import { selfTileId, withExtraSessions } from "./media-sessions.js";
 import { CAM_TOGGLE, type FloatingCams } from "./phone-landscape.js";
@@ -215,6 +217,8 @@ export function RoomVideoGrid({
   // Вместимость страницы приходит из `useAdaptiveGrid` ниже (зависит только от
   // размера контейнера) — держим последнюю измеренную.
   const [capacity, setCapacity] = useState(12);
+  // Идёт ход игры: на телефоне тоже нужна обычная сетка — слово на каждой камере.
+  const gameGrid = useGameStore((s) => s.game !== null && !inGameWindow(s.game));
   const desktopGrid = variant === "grid" && !narrow && !(layout === "speaker" && tiles.length > 1);
   const paged = desktopGrid && tiles.length > capacity;
   const perPage = capacity - 1;
@@ -381,7 +385,9 @@ export function RoomVideoGrid({
           />
         ) : null}
 
-        {speaking && (size === "lg" || size === "md") ? (
+        <TileWord userId={p.userId} size={size} />
+
+        {speaking && !gameGrid && (size === "lg" || size === "md") ? (
           <span className="pointer-events-none absolute left-2.5 top-2.5 inline-flex h-6 items-center rounded-full bg-primary px-2.5 text-xs font-semibold text-primary-foreground">
             говорит
           </span>
@@ -648,6 +654,18 @@ export function RoomVideoGrid({
             {railExpanded ? <ChevronUp className="size-3.5" aria-hidden /> : <ChevronDown className="size-3.5" aria-hidden />}
           </button>
         ) : null}
+      </div>
+    );
+  }
+
+  // Ход игры на телефоне: все камеры сеткой в две колонки, слова читаются.
+  if (narrow && gameGrid) {
+    return (
+      <div
+        className={cn("grid h-full min-h-0 gap-2", phoneLandscape ? "grid-cols-4" : "grid-cols-2")}
+        style={{ gridAutoRows: "minmax(0, 1fr)" }}
+      >
+        {tiles.map((p) => renderTile(p, "sm", "size-full"))}
       </div>
     );
   }
