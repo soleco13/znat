@@ -50,7 +50,7 @@ export function MethodistCreatePage() {
         </span>
       </h1>
 
-      <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr]">
         <section
           className="pf-ease-in-out relative flex min-h-[300px] flex-col justify-between gap-10 overflow-hidden rounded-[28px] bg-primary p-6 text-white sm:min-h-[340px] sm:p-10"
           style={anim("pf-bloom", 1)}

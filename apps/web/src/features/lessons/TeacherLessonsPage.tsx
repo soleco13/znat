@@ -127,13 +127,13 @@ function LessonTile({
         <Button
           size="sm"
           variant="ghost"
-          className="relative z-10 -ml-2.5"
+          className="relative z-10 -ml-2.5 min-w-0 shrink"
           onClick={() => void copyJoinLink(lesson.joinPath)}
         >
           <Link2 aria-hidden />
-          Ссылка для учеников
+          <span className="truncate">Ссылка для учеников</span>
         </Button>
-        <span className="ml-auto inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-primary" aria-hidden>
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[13.5px] font-semibold text-primary" aria-hidden>
           Войти
           <ArrowRight className="size-4 transition-transform duration-150 ease-ds group-hover:translate-x-0.5" />
         </span>

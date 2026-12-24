@@ -213,7 +213,7 @@ export function EditorBar({
             <span className="flex min-w-0 items-center gap-2 text-[13px]">
               <span
                 className={cn(
-                  "shrink-0 rounded-full px-2 py-0.5 text-[12px] font-bold",
+                  "min-w-0 truncate rounded-full px-2 py-0.5 text-[12px] font-bold sm:shrink-0",
                   !published ? "bg-secondary text-muted-foreground" : isCurrent ? "bg-success/10 text-success" : "bg-accent text-primary",
                 )}
               >
@@ -243,7 +243,8 @@ export function EditorBar({
             className="h-11 px-4 text-[14px] sm:h-12 sm:px-6 sm:text-[15px]"
           >
             {upToDate ? <Check className="size-[18px]" aria-hidden /> : null}
-            {upToDate ? "Опубликовано" : published ? "Опубликовать правки" : "Опубликовать"}
+            {/* На телефоне «В библиотеке» уже написано рядом с названием — в кнопке хватает галочки. */}
+            {upToDate ? <span className="sr-only sm:not-sr-only">Опубликовано</span> : <span>Опубликовать{published ? <span className="hidden sm:inline"> правки</span> : null}</span>}
             {upToDate ? null : <ArrowUpRight className="hidden size-[18px] sm:block" aria-hidden />}
           </Pill>
           <div ref={box} className="relative">
