@@ -1,7 +1,7 @@
 import { Readable } from "node:stream";
-import sharp from "sharp";
 import { canvasImageMimeTypeSchema, type CanvasImageUploadResponse } from "@school/shared";
 import { AppError } from "../../plugins/errors.js";
+import { processUploadedImage, sharp } from "../../plugins/image.js";
 import * as storageService from "../storage/service.js";
 
 const MAX_DIMENSION = 2000;
@@ -47,11 +47,13 @@ export async function uploadCanvasImage(input: {
   // Всегда WebP q90: визуально как исходник, но в 3–13 раз легче PNG
   // (замер на картинках доски: 2,7 МБ → 213 КБ, 364 КБ → 130 КБ). Полный PNG
   // на мобильной сети с потерями грузился у ученика десятки секунд.
-  const resized = await sharp(input.buffer)
-    .rotate()
-    .resize({ width: MAX_DIMENSION, height: MAX_DIMENSION, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 90, smartSubsample: true })
-    .toBuffer({ resolveWithObject: true });
+  const resized = await processUploadedImage(() =>
+    sharp(input.buffer)
+      .rotate()
+      .resize({ width: MAX_DIMENSION, height: MAX_DIMENSION, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 90, smartSubsample: true })
+      .toBuffer({ resolveWithObject: true }),
+  );
 
   const { storageKey } = await storageService.uploadFile({
     stream: Readable.from(resized.data),

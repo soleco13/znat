@@ -1,5 +1,4 @@
 import { Readable } from "node:stream";
-import sharp from "sharp";
 import {
   mediaAudioMimeTypeSchema,
   mediaVideoMimeTypeSchema,
@@ -8,6 +7,7 @@ import {
   type MediaAssetKind,
 } from "@school/shared";
 import { AppError } from "../../plugins/errors.js";
+import { processUploadedImage, sharp } from "../../plugins/image.js";
 import * as schoolSettingsService from "../school-settings/service.js";
 import * as storageService from "../storage/service.js";
 import * as mediaRepo from "./media-repo.js";
@@ -53,10 +53,12 @@ export async function uploadMediaAsset(input: {
 
   let buffer = input.buffer;
   if (kind === "image") {
-    buffer = await sharp(input.buffer)
-      .rotate()
-      .resize({ width: MAX_IMAGE_DIMENSION, height: MAX_IMAGE_DIMENSION, fit: "inside", withoutEnlargement: true })
-      .toBuffer();
+    buffer = await processUploadedImage(() =>
+      sharp(input.buffer)
+        .rotate()
+        .resize({ width: MAX_IMAGE_DIMENSION, height: MAX_IMAGE_DIMENSION, fit: "inside", withoutEnlargement: true })
+        .toBuffer(),
+    );
   }
 
   const { storageKey, sizeBytes } = await storageService.uploadFile({

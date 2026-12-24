@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { sharp } from "../../plugins/image.js";
 
 /**
  * Облегчённые варианты картинок доски — по параметру `v` подписанной ссылки
