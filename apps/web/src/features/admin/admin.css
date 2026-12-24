@@ -514,3 +514,8 @@
 .adm .hd .hw ~ .find.op { order: 7; }
 }
 .adm .more > button, .adm .txt, .adm .go { border-radius: 12px; }
+/* Узкие телефоны (360–389 px): заголовок и кнопки рядом с ним помещаются в строку. */
+@media (max-width: 389px) {
+.adm h1,
+.adm .lk .open h1 { font-size: 36px; }
+}
