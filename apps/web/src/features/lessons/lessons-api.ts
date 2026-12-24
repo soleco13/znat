@@ -3,6 +3,7 @@ import type {
   LessonAttendance,
   LessonMaterial,
   LessonSummary,
+  LiveLessonsResponse,
   RotateLessonLinkResponse,
   UpdateLessonRequest,
   UserResponse,
@@ -63,6 +64,11 @@ export function assignLessonMaterial(id: string, materialId: string): Promise<{ 
 
 export function unassignLessonMaterial(id: string, materialId: string): Promise<void> {
   return apiFetch<void>(`/lessons/${id}/materials/${materialId}`, { method: "DELETE" });
+}
+
+/** Где сейчас есть люди: id урока → сколько человек в комнате («Сейчас идёт»). */
+export function getLiveLessons(): Promise<Record<string, number>> {
+  return apiFetch<LiveLessonsResponse>("/lessons/live").then((r) => r.counts);
 }
 
 /** Сколько человек сейчас в каждом из перечисленных уроков (Э12 полировка). */

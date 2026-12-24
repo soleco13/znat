@@ -5,6 +5,7 @@ import type { AccessTokenPayload } from "@school/shared";
 import {
   ACTIVE_RECORDING_STATUSES,
   type AdminRecordingsListResponse,
+  type AdminRecordingsQuery,
   type LessonRecordingsResponse,
   type MyRecordingsResponse,
   type RecordingExternalLinkResponse,
@@ -430,7 +431,7 @@ const EXTERNAL_LINK_MAX_TTL_SEC = 7 * 24 * 60 * 60;
  */
 export async function listAllRecordings(
   user: AccessTokenPayload,
-  input: { page: number; pageSize: number },
+  input: AdminRecordingsQuery,
 ): Promise<AdminRecordingsListResponse> {
   if (user.role !== "admin") {
     throw new AppError(403, "forbidden", "Страница записей доступна только администратору");
@@ -438,15 +439,17 @@ export async function listAllRecordings(
   const pageSize = Math.min(Math.max(1, input.pageSize || DEFAULT_ADMIN_PAGE_SIZE), MAX_ADMIN_PAGE_SIZE);
   const page = Math.max(1, input.page || 1);
   const offset = (page - 1) * pageSize;
+  const match = input.q ? await matchByText(user.schoolId, input.q) : undefined;
+  const filter = { match, statuses: input.status ? [input.status] : undefined };
   if (!rawService.experimentalRecordingEnabled()) {
-    const { rows, total } = await repo.listRecordingsForSchool(user.schoolId, { limit: pageSize, offset });
+    const { rows, total } = await repo.listRecordingsForSchool(user.schoolId, { limit: pageSize, offset, ...filter });
     return { items: await denormalizeItems(user.schoolId, await Promise.all(rows.map(toOwned))), total };
   }
   // Экспериментальные записи — в том же архиве (пометка `method`). Две таблицы
   // сливаются по времени начала: берём из каждой первые offset+pageSize.
   const [egressPart, rawPart] = await Promise.all([
-    repo.listRecordingsForSchool(user.schoolId, { limit: offset + pageSize, offset: 0 }),
-    rawService.listRawRecordingsForSchool(user.schoolId, offset + pageSize),
+    repo.listRecordingsForSchool(user.schoolId, { limit: offset + pageSize, offset: 0, ...filter }),
+    rawService.listRawRecordingsForSchool(user.schoolId, offset + pageSize, { status: input.status, match }),
   ]);
   const merged = [
     ...(await Promise.all(egressPart.rows.map(toOwned))),
@@ -455,6 +458,15 @@ export async function listAllRecordings(
     .sort((a, b) => b.item.startedAt.localeCompare(a.item.startedAt))
     .slice(offset, offset + pageSize);
   return { items: await denormalizeItems(user.schoolId, merged), total: egressPart.total + rawPart.total };
+}
+
+/** Поиск по архиву: название урока или имя того, кто начал запись. */
+async function matchByText(schoolId: string, q: string): Promise<{ lessonIds: string[]; userIds: string[] }> {
+  const [lessonIds, userIds] = await Promise.all([
+    lessonsService.findLessonIdsByTitle(schoolId, q),
+    usersService.findMemberIdsByName(schoolId, q),
+  ]);
+  return { lessonIds, userIds };
 }
 
 /** Запись и тот, кто её начал. */

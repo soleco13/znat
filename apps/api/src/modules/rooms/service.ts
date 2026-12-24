@@ -344,6 +344,13 @@ export async function getPresenceCounts(
   return result;
 }
 
+/** «Сейчас идёт» в кабинете администратора: уроки, в комнатах которых есть люди. Невидимка-администратор не в счёт. */
+export async function getLiveLessons(user: AccessTokenPayload): Promise<Record<string, number>> {
+  const ids = await lessonsService.listLessonIds(user.schoolId, user);
+  const counts = await Promise.all(ids.map(async (id) => [id, await presence.countConnected(id)] as const));
+  return Object.fromEntries(counts.filter(([, n]) => n > 0));
+}
+
 export async function getActiveLessonTrafficSnapshot(): Promise<
   { lessonId: string; mode: LessonMode; participantCount: number; estimatedMbit: number }[]
 > {

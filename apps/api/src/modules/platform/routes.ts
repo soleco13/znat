@@ -10,6 +10,7 @@ import {
   platformSchoolDetailSchema,
   platformSchoolSchema,
   platformUserSchema,
+  platformUsersQuerySchema,
 } from "@school/shared";
 import * as service from "./service.js";
 
@@ -52,7 +53,7 @@ export default async function platformRoutes(app: FastifyInstance) {
   });
 
   app.get("/platform/users", async (request) => {
-    const q = platformListQuerySchema.parse(request.query);
+    const q = platformUsersQuerySchema.parse(request.query);
     return z.array(platformUserSchema).parse(await service.listUsers(q));
   });
 

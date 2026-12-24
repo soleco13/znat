@@ -1,8 +1,7 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Suspense, type ReactNode } from "react";
 
 import { GuestJoinPage, ShortJoinPage } from "./features/guest/GuestJoinPage.js";
-import { AppShell } from "./shared/AppShell.js";
 import { TeacherShell } from "./shared/TeacherShell.js";
 import { MethodistShell } from "./features/methodist/MethodistShell.js";
 import { AppUpdateWatcher } from "./shared/app-update.js";
@@ -32,8 +31,6 @@ const LessonConsentPage = lazyNamed(() => import("./features/legal/LegalPages.js
 const RequisitesPage = lazyNamed(() => import("./features/legal/LegalPages.js"), "RequisitesPage");
 const BillingPage = lazyNamed(() => import("./features/billing/BillingPage.js"), "BillingPage");
 const TestPayPage = lazyNamed(() => import("./features/billing/TestPayPage.js"), "TestPayPage");
-const MembersPage = lazyNamed(() => import("./features/members/MembersPage.js"), "MembersPage");
-const PlatformPage = lazyNamed(() => import("./features/platform/PlatformPage.js"), "PlatformPage");
 const RegisterChoicePage = lazyNamed(() => import("./features/registration/RegisterChoicePage.js"), "RegisterChoicePage");
 const IndividualRegisterPage = lazyNamed(() => import("./features/registration/IndividualRegisterPage.js"), "IndividualRegisterPage");
 const OrganizationRegisterPage = lazyNamed(() => import("./features/registration/OrganizationRegisterPage.js"), "OrganizationRegisterPage");
@@ -41,13 +38,8 @@ const EmailSentPage = lazyNamed(() => import("./features/registration/EmailSentP
 const VerifyEmailPage = lazyNamed(() => import("./features/registration/VerifyEmailPage.js"), "VerifyEmailPage");
 const SpacePage = lazyNamed(() => import("./features/spaces/SpacePage.js"), "SpacePage");
 const AcceptInvitePage = lazyNamed(() => import("./features/spaces/AcceptInvitePage.js"), "AcceptInvitePage");
-const InvitesPage = lazyNamed(() => import("./features/invites/InvitesPage.js"), "InvitesPage");
-const LessonsListPage = lazyNamed(() => import("./features/lessons/LessonsListPage.js"), "LessonsListPage");
 const TeacherLessonsPage = lazyNamed(() => import("./features/lessons/TeacherLessonsPage.js"), "TeacherLessonsPage");
-const AdminRecordingsPage = lazyNamed(() => import("./features/recordings/AdminRecordingsPage.js"), "AdminRecordingsPage");
 const MaterialEditorPage = lazyNamed(() => import("./features/materials/MaterialEditorPage.js"), "MaterialEditorPage");
-const MaterialsEditorLandingPage = lazyNamed(() => import("./features/materials/MaterialsEditorLandingPage.js"), "MaterialsEditorLandingPage");
-const MaterialsLibraryPage = lazyNamed(() => import("./features/materials/MaterialsLibraryPage.js"), "MaterialsLibraryPage");
 const TeacherLibraryPage = lazyNamed(() => import("./features/materials/TeacherLibraryPage.js"), "TeacherLibraryPage");
 const MethodistLibraryPage = lazyNamed(() => import("./features/methodist/MethodistLibraryPage.js"), "MethodistLibraryPage");
 const MethodistCreatePage = lazyNamed(() => import("./features/methodist/MethodistCreatePage.js"), "MethodistCreatePage");
@@ -58,8 +50,17 @@ const RecordingReplayPage = lazyNamed(
 );
 const TeacherRecordingsPage = lazyNamed(() => import("./features/recordings/TeacherRecordingsPage.js"), "TeacherRecordingsPage");
 const LessonRecordingPage = lazyNamed(() => import("./features/recordings/LessonRecordingPage.js"), "LessonRecordingPage");
-const RecordingViewerPage = lazyNamed(() => import("./features/recordings/RecordingViewerPage.js"), "RecordingViewerPage");
-const SettingsPage = lazyNamed(() => import("./features/settings/SettingsPage.js"), "SettingsPage");
+// Кабинет администратора и «Платформа» (макет 2026-12-24).
+const AdminLessonsPage = lazyNamed(() => import("./features/admin/LessonsPage.js"), "LessonsPage");
+const AdminRecordingsPage = lazyNamed(() => import("./features/admin/RecordingsPage.js"), "RecordingsPage");
+const AdminRecordingPage = lazyNamed(() => import("./features/admin/RecordingPage.js"), "RecordingPage");
+const TeamPage = lazyNamed(() => import("./features/admin/TeamPage.js"), "TeamPage");
+const AdminMaterialsPage = lazyNamed(() => import("./features/admin/MaterialsPage.js"), "AdminMaterialsPage");
+const ClientsPage = lazyNamed(() => import("./features/admin/ClientsPage.js"), "ClientsPage");
+const ClientPage = lazyNamed(() => import("./features/admin/ClientPage.js"), "ClientPage");
+const PaymentsPage = lazyNamed(() => import("./features/admin/PaymentsPage.js"), "PaymentsPage");
+const PeoplePage = lazyNamed(() => import("./features/admin/PeoplePage.js"), "PeoplePage");
+const AdminShell = lazyNamed(() => import("./features/admin/AdminShell.js"), "AdminShell");
 // Файлы урока — сначала докачкой с повторами (см. `shared/chunk-warmup.ts`).
 const RoomPage = lazyNamed(
   async () => {
@@ -69,12 +70,14 @@ const RoomPage = lazyNamed(
   "RoomPage",
 );
 
+/** Весь персонал: одинаковое дерево на всех страницах — каркас не пересоздаётся при переходе. */
+const STAFF: Role[] = ["admin", "methodist", "teacher"];
+
 /** Защищённая страница внутри общего каркаса приложения. `roles` — если задан, ограничивает доступ. */
 function Shell({ children, roles }: { children: ReactNode; roles?: Role[] }) {
-  // Кабинет учителя — свой каркас (макет «ЛК учителя»); админ и методист — прежний.
+  // У каждой роли свой каркас: учитель (макет «ЛК учителя»), методист, администратор.
   const role = useAuthStore((s) => s.user?.role);
-  // Методист — свой каркас (макет 2026-12-12), не учительский и не админский.
-  const Frame = role === "teacher" ? TeacherShell : role === "methodist" ? MethodistShell : AppShell;
+  const Frame = role === "teacher" ? TeacherShell : role === "methodist" ? MethodistShell : AdminShell;
   const page = (
     <Frame>
       <ErrorBoundary>{children}</ErrorBoundary>
@@ -83,23 +86,23 @@ function Shell({ children, roles }: { children: ReactNode; roles?: Role[] }) {
   return <RequireAuth>{roles ? <RequireRole roles={roles}>{page}</RequireRole> : page}</RequireAuth>;
 }
 
-/** `/lessons`: учитель — новый кабинет, админ — прежний список с управлением уроками. */
+/** `/lessons`: учитель — новый кабинет, админ — список с «Сейчас идёт» и управлением. */
 function LessonsRoute() {
   const isTeacher = useAuthStore((s) => s.user?.role) === "teacher";
-  return isTeacher ? <TeacherLessonsPage /> : <LessonsListPage />;
+  return isTeacher ? <TeacherLessonsPage /> : <AdminLessonsPage />;
 }
 
-/** `/materials`: учитель — библиотека кабинета учителя, админ и методист — прежняя. */
+/** `/materials`: учитель — библиотека кабинета учителя, методист и админ — свои. */
 function LibraryRoute() {
   const role = useAuthStore((s) => s.user?.role);
   if (role === "methodist") return <MethodistLibraryPage />;
-  return role === "teacher" ? <TeacherLibraryPage /> : <MaterialsLibraryPage />;
+  return role === "teacher" ? <TeacherLibraryPage /> : <AdminMaterialsPage />;
 }
 
-/** `/materials/edit`: методисту — «Создание», админу — прежний список по статусам. */
+/** `/materials/edit`: методисту — «Создание», админу — «В работе» в его «Материалах». */
 function CreateRoute() {
   const role = useAuthStore((s) => s.user?.role);
-  return role === "methodist" ? <MethodistCreatePage /> : <MaterialsEditorLandingPage />;
+  return role === "methodist" ? <MethodistCreatePage /> : <Navigate to="/materials?tab=draft" replace />;
 }
 
 export function App() {
@@ -122,15 +125,15 @@ export function App() {
         <Route path="/consent/lesson" element={<LessonConsentPage />} />
         <Route path="/requisites" element={<RequisitesPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/account" element={<Shell><AccountPage /></Shell>} />
-        <Route path="/account/password" element={<Shell><ChangePasswordPage /></Shell>} />
+        <Route path="/account" element={<Shell roles={STAFF}><AccountPage /></Shell>} />
+        <Route path="/account/password" element={<Shell roles={STAFF}><ChangePasswordPage /></Shell>} />
         {/* Э14.1/Э14.2 — публичная визитка пространства и приём приглашения, вне AppShell/RequireAuth. */}
         <Route path="/s/:slug" element={<SpacePage />} />
         <Route path="/s/:slug/invite/:code" element={<AcceptInvitePage />} />
         {/* Э14.2 — приглашения в пространство, только admin. */}
         <Route
           path="/admin/invites"
-          element={<Shell roles={["admin"]}><InvitesPage /></Shell>}
+          element={<Navigate to="/admin/team" replace />}
         />
         {/* Э12.6 — вход ученика по прямой ссылке, вне AppShell и RequireAuth. */}
         <Route path="/j/:token" element={<GuestJoinPage />} />
@@ -166,14 +169,18 @@ export function App() {
             открывают все — учитель попадает в него в режиме «Просмотр». */}
         <Route path="/billing" element={<Shell roles={["admin", "teacher"]}><BillingPage /></Shell>} />
         <Route path="/billing/test-pay" element={<Shell roles={["admin", "teacher"]}><TestPayPage /></Shell>} />
-        <Route path="/platform" element={<Shell roles={["admin"]}><PlatformPage /></Shell>} />
-        <Route path="/admin/members" element={<Shell roles={["admin"]}><MembersPage /></Shell>} />
-        <Route path="/materials" element={<Shell><LibraryRoute /></Shell>} />
+        <Route path="/platform" element={<Shell roles={["admin"]}><ClientsPage /></Shell>} />
+        <Route path="/platform/clients/:id" element={<Shell roles={["admin"]}><ClientPage /></Shell>} />
+        <Route path="/platform/payments" element={<Shell roles={["admin"]}><PaymentsPage /></Shell>} />
+        <Route path="/platform/people" element={<Shell roles={["admin"]}><PeoplePage /></Shell>} />
+        <Route path="/admin/team" element={<Shell roles={["admin"]}><TeamPage /></Shell>} />
+        <Route path="/admin/members" element={<Navigate to="/admin/team" replace />} />
+        <Route path="/materials" element={<Shell roles={STAFF}><LibraryRoute /></Shell>} />
         <Route
           path="/materials/edit"
           element={<Shell roles={["admin", "methodist"]}><CreateRoute /></Shell>}
         />
-        <Route path="/materials/edit/:id" element={<Shell><MaterialEditorPage /></Shell>} />
+        <Route path="/materials/edit/:id" element={<Shell roles={STAFF}><MaterialEditorPage /></Shell>} />
         {/* §10.10 ТЗ — место на диске + архив записей всей школы, только admin. */}
         <Route
           path="/admin/recordings"
@@ -181,11 +188,11 @@ export function App() {
         />
         <Route
           path="/admin/recordings/:id"
-          element={<Shell roles={["admin"]}><RecordingViewerPage /></Shell>}
+          element={<Shell roles={["admin"]}><AdminRecordingPage /></Shell>}
         />
         <Route
           path="/admin/settings"
-          element={<Shell roles={["admin"]}><SettingsPage /></Shell>}
+          element={<Navigate to="/lessons?params=1" replace />}
         />
         {/* Э10.2 — layout-шаблон записи. Открывается headless-Chrome внутри
             LiveKit Egress на второй машине; без нашей сессии, вне каркаса. */}

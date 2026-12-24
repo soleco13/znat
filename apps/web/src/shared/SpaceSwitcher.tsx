@@ -43,7 +43,7 @@ export function useSpaces(): Space[] {
   return spaces;
 }
 
-export async function switchSpace(schoolId: string, to = "/"): Promise<void> {
+export async function switchSpace(schoolId: string, to = "/"): Promise<boolean> {
   try {
     const r = await apiFetch<{ accessToken: string; user: MeResponse }>("/auth/switch", {
       method: "POST",
@@ -51,8 +51,10 @@ export async function switchSpace(schoolId: string, to = "/"): Promise<void> {
     });
     useAuthStore.getState().setAuth(r.accessToken, r.user);
     window.location.assign(to);
+    return true;
   } catch (e) {
     notify.error(e instanceof Error ? e.message : "Не удалось переключить пространство");
+    return false;
   }
 }
 

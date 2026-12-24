@@ -112,9 +112,11 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /** Раздел «Платформа»: все пользователи сервиса (без хэшей паролей). */
-export async function listAllUsers(input: { q?: string; schoolId?: string; limit: number }) {
+export async function listAllUsers(input: repo.AllUsersFilter) {
   return repo.listAllUsers(input);
 }
+
+export const findMemberIdsByName = (schoolId: string, q: string) => repo.findMemberIdsByName(schoolId, q);
 
 export async function countUsersBySchool(): Promise<Map<string, number>> {
   const rows = await repo.countUsersBySchool();

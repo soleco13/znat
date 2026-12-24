@@ -1,5 +1,6 @@
 import { eq, and, ilike, or, count, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "../../db/client.js";
+import { escapeLike } from "../../db/like.js";
 import { memberships, users } from "../../db/schema.js";
 import { primaryRole } from "../../plugins/roles.js";
 import type { Role } from "@school/shared";
@@ -163,10 +164,21 @@ export async function listUsers(input: {
 }
 
 /** Все пользователи сервиса — раздел «Платформа» супер-админа. Без хэшей паролей. */
-export async function listAllUsers(input: { q?: string; schoolId?: string; limit: number }) {
+export interface AllUsersFilter {
+  q?: string;
+  schoolId?: string;
+  role?: Role;
+  state?: "unverified" | "blocked";
+  limit: number;
+}
+
+export async function listAllUsers(input: AllUsersFilter) {
   const conds = [];
   if (input.schoolId) conds.push(eq(users.schoolId, input.schoolId));
-  if (input.q) conds.push(or(ilike(users.email, `%${input.q}%`), ilike(users.fullName, `%${input.q}%`)));
+  if (input.q) conds.push(or(ilike(users.email, `%${escapeLike(input.q)}%`), ilike(users.fullName, `%${escapeLike(input.q)}%`)));
+  if (input.role) conds.push(eq(users.role, input.role));
+  if (input.state === "unverified") conds.push(isNull(users.emailVerifiedAt));
+  if (input.state === "blocked") conds.push(eq(users.isActive, false));
   return db
     .select({
       id: users.id,
@@ -182,8 +194,18 @@ export async function listAllUsers(input: { q?: string; schoolId?: string; limit
     })
     .from(users)
     .where(conds.length ? and(...conds) : undefined)
-    .orderBy(sql`${users.createdAt} desc`)
+    .orderBy(sql`coalesce(${users.lastSeenAt}, ${users.lastLoginAt}) desc nulls last`, sql`${users.createdAt} desc`)
     .limit(input.limit);
+}
+
+/** Участники школы по имени — для поиска в архиве записей (в том числе исключённые: их записи остались). */
+export async function findMemberIdsByName(schoolId: string, q: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: users.id })
+    .from(users)
+    .innerJoin(memberships, eq(memberships.userId, users.id))
+    .where(and(eq(memberships.schoolId, schoolId), ilike(users.fullName, `%${escapeLike(q)}%`)));
+  return rows.map((r) => r.id);
 }
 
 export async function countUsersBySchool() {

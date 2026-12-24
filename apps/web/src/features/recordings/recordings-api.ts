@@ -48,10 +48,12 @@ export function stopLessonRecording(
 export function listAllRecordings(
   page: number,
   pageSize: number,
+  filter: { q?: string; status?: string } = {},
 ): Promise<AdminRecordingsListResponse> {
-  return apiFetch<AdminRecordingsListResponse>(
-    `/admin/recordings?page=${page}&pageSize=${pageSize}`,
-  );
+  const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (filter.q) qs.set("q", filter.q);
+  if (filter.status) qs.set("status", filter.status);
+  return apiFetch<AdminRecordingsListResponse>(`/admin/recordings?${qs}`);
 }
 
 /** Одна запись по `id` — для страницы просмотра, со свежим presigned `url`. */

@@ -176,6 +176,19 @@ export const adminRecordingSummarySchema = recordingWithDownloadSchema.extend({
 });
 export type AdminRecordingSummary = z.infer<typeof adminRecordingSummarySchema>;
 
+/**
+ * `GET /admin/recordings` — архив школы. Поиск и отбор делает сервер: в
+ * архиве тысячи записей, и поиск по загруженной странице молча терял бы старые.
+ */
+export const adminRecordingsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: z.coerce.number().int().positive().max(100).default(20),
+  /** Название урока или имя того, кто начал запись. */
+  q: z.string().trim().max(100).optional(),
+  status: recordingStatusSchema.optional(),
+});
+export type AdminRecordingsQuery = z.infer<typeof adminRecordingsQuerySchema>;
+
 export const adminRecordingsListResponseSchema = z.object({
   items: z.array(adminRecordingSummarySchema),
   total: z.number().int().nonnegative(),

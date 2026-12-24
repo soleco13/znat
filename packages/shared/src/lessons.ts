@@ -107,6 +107,16 @@ export const lessonSummarySchema = z.object({
 });
 export type LessonSummary = z.infer<typeof lessonSummarySchema>;
 
+/**
+ * `GET /lessons/live` — где сейчас есть люди: `lessonId` → сколько человек на
+ * связи. Урок — постоянная комната без расписания, поэтому «идёт» значит
+ * ровно одно: в комнате кто-то есть. Пустых комнат в ответе нет.
+ */
+export const liveLessonsResponseSchema = z.object({
+  counts: z.record(z.string().uuid(), z.number().int().positive()),
+});
+export type LiveLessonsResponse = z.infer<typeof liveLessonsResponseSchema>;
+
 /** Ответ `POST /lessons/:id/link/rotate` — новый токен, старый мгновенно недействителен (§1.6 план-ТЗ). */
 export const rotateLessonLinkResponseSchema = z.object({
   joinToken: z.string(),

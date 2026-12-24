@@ -37,6 +37,7 @@ const {
   lessonsServiceMock: {
     assertRoomWithinPlan: vi.fn().mockResolvedValue(undefined),
     getLesson: vi.fn(),
+    listLessonIds: vi.fn(),
     ensureLivekitRoom: vi.fn(),
     getLessonByLivekitRoom: vi.fn(),
     getLessonForGuestSession: vi.fn(),
@@ -1999,5 +2000,17 @@ describe("несколько вкладок с аккаунта персонал
     await expect(
       roomsService.join(staffActor({ role: "admin" }), LESSON_ID, { tabId: TAB[1], invisible: true }),
     ).rejects.toMatchObject({ statusCode: 409, code: "invisible_needs_single_session" });
+  });
+});
+
+describe("getLiveLessons («Сейчас идёт»)", () => {
+  it("только свои уроки, где в комнате есть люди", async () => {
+    await roomsService.join(guestActor(), LESSON_ID);
+    lessonsServiceMock.listLessonIds.mockResolvedValue([LESSON_ID, "99999999-9999-4999-8999-999999999999"]);
+    const user = { sub: "admin-1", role: "admin", schoolId: "school-1" } as unknown as AccessTokenPayload;
+    expect(await roomsService.getLiveLessons(user)).toEqual({ [LESSON_ID]: 1 });
+    expect(lessonsServiceMock.listLessonIds).toHaveBeenCalledWith("school-1", user);
+    lessonsServiceMock.listLessonIds.mockResolvedValue([]);
+    expect(await roomsService.getLiveLessons(user)).toEqual({});
   });
 });

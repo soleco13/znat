@@ -60,7 +60,7 @@ import {
   validateMaterial,
 } from "./materials-api.js";
 import { type AutosaveStatus, useMaterialAutosave } from "./useMaterialAutosave.js";
-import { EditorBar, SheetHead } from "../methodist/EditorBar.js";
+import { EditorBar, ReadBar, SheetHead } from "../methodist/EditorBar.js";
 
 const STATUS_META: Record<MaterialStatus, { label: string; variant: "gray" | "yellow" | "green" }> = {
   draft: { label: "Черновик", variant: "gray" },
@@ -97,8 +97,10 @@ export function MaterialEditorPage() {
   const justLoaded = useRef(false);
 
   const autosave = useMaterialAutosave(id ?? null, canEdit);
-  // Кабинет методиста (макет 2026-12-12) — своя шапка, лист-плитка и «Добавить блок».
-  const methodistUi = canEdit && currentUser?.role === "methodist";
+  // Кабинет методиста (макет 2026-12-12) — своя шапка, лист-плитка и «Добавить блок»;
+  // у администратора — тот же лист (макет 2026-12-24).
+  const isAdmin = currentUser?.role === "admin";
+  const methodistUi = canEdit && (currentUser?.role === "methodist" || isAdmin);
 
   async function runValidation(): Promise<MaterialValidationIssue[]> {
     if (!id) return [];
@@ -189,6 +191,28 @@ export function MaterialEditorPage() {
 
   const readOnly = !canEdit;
 
+  async function copyToSchool() {
+    if (!id) return;
+    try {
+      const { materialId } = await copyPlatformMaterial(id);
+      notify.success("Копия в библиотеке школы — черновиком, оригинал Матиса не изменится");
+      navigate(`/materials/edit/${materialId}`);
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Не удалось скопировать материал");
+    }
+  }
+
+  if (isAdmin && fromPlatform) {
+    return (
+      <div className="mx-auto flex min-h-dvh max-w-[1440px] flex-col">
+        <ReadBar title={material.title} onCopy={copyToSchool} />
+        <div className="mth-preview">
+          <PreviewSheet material={material} readOnly notice={null} quiet />
+        </div>
+      </div>
+    );
+  }
+
   if (methodistUi && id && status) {
     return (
       <div className={cn("mx-auto flex min-h-dvh flex-col", mode === "preview" ? "max-w-[1440px]" : "max-w-[1240px]")}>
@@ -209,6 +233,7 @@ export function MaterialEditorPage() {
             setMode("edit");
             setFocusBlockId(blockId);
           }}
+          readers={isAdmin ? "Учителя" : undefined}
         />
         {mode === "preview" ? (
           <div className="mth-preview">
@@ -249,15 +274,7 @@ export function MaterialEditorPage() {
         canEdit={canEdit}
         onCopyToSchool={
           fromPlatform && isAuthor && id
-            ? async () => {
-                try {
-                  const { materialId } = await copyPlatformMaterial(id);
-                  notify.success("Копия в библиотеке школы — черновиком, оригинал Матиса не изменится");
-                  navigate(`/materials/edit/${materialId}`);
-                } catch (e) {
-                  notify.error(e instanceof Error ? e.message : "Не удалось скопировать материал");
-                }
-              }
+            ? copyToSchool
             : undefined
         }
         role={canEdit && currentUser?.role === "teacher" ? "methodist" : (currentUser?.role ?? null)}
