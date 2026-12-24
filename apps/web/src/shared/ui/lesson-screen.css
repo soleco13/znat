@@ -69,6 +69,7 @@
 /* Кнопка доступа, которую рисует сам браузер (`device-help/AccessButton.tsx`). */
 .le-say .dh-native { margin-top: 14px; }
 .lesson-entry .dh-native usermedia { width: auto; height: 48px; border: 0; border-radius: 99px; padding: 8px 24px; background-color: var(--c-primary); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+@media (max-width: 640px) { .lesson-entry .dh-native usermedia { padding: 8px 12px; font-size: 13.5px; } }
 .lesson-entry .le-hear .dh-native usermedia { height: 36px; margin-right: -12px; padding: 4px 14px; font-size: 14px; }
 .le-mark { position: absolute; right: -2px; top: -4px; width: 22px; height: 22px; border-radius: 50%; background: hsl(var(--destructive)); color: #fff; font-size: 14px; font-weight: 700; line-height: 22px; text-align: center; }
 .le-arrow { position: fixed; left: 372px; top: 26px; z-index: 5; display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 650; color: hsl(var(--primary-ink)); animation: le-nudge 1.2s ease-in-out infinite alternate; }
