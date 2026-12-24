@@ -1,3 +1,4 @@
+import { LESSON_JOIN_CODE_PATTERN } from "./lesson-code.js";
 import { z } from "zod";
 import { participantKindSchema } from "./roles.js";
 import { lessonModeSchema } from "./rooms.js";
@@ -86,7 +87,7 @@ export type UpdateLessonRequest = z.infer<typeof updateLessonRequestSchema>;
  * Старые длинные токены продолжают работать по `/j/<token>`.
  */
 export const LESSON_JOIN_CODE_LENGTH = 12;
-export const lessonJoinCodeSchema = z.string().regex(/^(?=[a-z0-9]*\d)[a-z0-9]{12}$/);
+export const lessonJoinCodeSchema = z.string().regex(LESSON_JOIN_CODE_PATTERN);
 
 /**
  * Урок в списке/карточке для персонала (`GET /lessons`, `GET /lessons/:id`).

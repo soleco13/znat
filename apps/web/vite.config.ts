@@ -8,6 +8,7 @@ import react from "@vitejs/plugin-react";
 /** Куски, без которых урок не работает, — их service worker держит на устройстве. */
 const LESSON_ENTRY_MODULES = [
   "src/features/room/RoomPage.tsx",
+  "src/features/room/DevicesDialog.tsx",
   "src/features/canvas/Board.tsx",
   "src/features/room/ActivityStage.tsx",
   "src/features/materials/LessonActivityPanel.tsx",
@@ -77,6 +78,74 @@ function lessonAssetsManifest(): Plugin {
       });
     },
   };
+}
+
+/**
+ * Схемы из packages/shared, которые страница не использует, — вон из сборки.
+ * Сборщик не знает, что `z.object(…)` ничего не меняет вокруг, и оставлял в
+ * приложении все схемы сервера вместе с zod (~30 КБ brotli) — их качал и
+ * ученик на входе. Оборачиваем вызов на верхнем уровне файла в «чистую»
+ * функцию: не нужна константа — исчезает целиком. Поэтому на верхнем уровне
+ * файлов packages/shared не должно быть вызовов с побочными действиями.
+ */
+function pureSharedSchemas(): Plugin {
+  const shared = fileURLToPath(new URL("../../packages/shared/src/", import.meta.url));
+  return {
+    name: "pure-shared-schemas",
+    apply: "build",
+    enforce: "post",
+    transform(code, id) {
+      if (!id.startsWith(shared)) return null;
+      type Range = { start: number; end: number };
+      const usesZod = (node: object) => /\bz\./.test(code.slice((node as Range).start, (node as Range).end));
+      const calls = this.parse(code).body.flatMap((node) => {
+        const declaration = node.type === "ExportNamedDeclaration" ? node.declaration : node;
+        if (declaration?.type !== "VariableDeclaration") return [];
+        return declaration.declarations.flatMap(({ init }) =>
+          // Вызовы и заготовки полей (`const slots = { a: z.number() }`).
+          init && (/^(Call|New)Expression$/.test(init.type) || (init.type === "ObjectExpression" && usesZod(init)))
+            ? [init as unknown as Range]
+            : [],
+        );
+      });
+      let next = code;
+      for (const { start, end } of calls.reverse()) {
+        next = `${next.slice(0, start)}/* @__PURE__ */ (() => (${next.slice(start, end)}))()${next.slice(end)}`;
+      }
+      return { code: next, map: null };
+    },
+  };
+}
+
+/**
+ * Библиотеки — тремя отдельными файлами. Они не меняются от выкладки к
+ * выкладке, поэтому после обновления сайта заново качается только наш код, а
+ * кабинет открывается несколькими запросами вместо полусотни мелких.
+ * `vendor` нужен всем, в том числе ученику на входе; `style` (сборка классов) —
+ * каждой странице, кроме входа ученика; `ui` (окна, списки, подсказки) —
+ * кабинетам и уроку.
+ */
+const VENDOR = /node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|zustand|clsx|cookie|set-cookie-parser|use-sync-external-store)\//;
+const STYLE = /node_modules\/(tailwind-merge|class-variance-authority|@radix-ui\/react-(slot|compose-refs))\//;
+const UI = /node_modules\/(@radix-ui\/(primitive|number|react-(dialog|alert-dialog|dropdown-menu|menu|select|tooltip|popper|arrow|portal|presence|primitive|collection|direction|dismissable-layer|focus-guards|focus-scope|id|roving-focus|visually-hidden|context|use-[a-z-]+))|@floating-ui|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|get-nonce|tslib)\//;
+type ImportersOf = (id: string) => readonly string[];
+
+/**
+ * Нужен ли модуль нашему коду напрямую, а не только через Excalidraw: тот
+ * тянет свои старые копии Radix, и им место рядом с доской, не в кабинете.
+ */
+function usedByApp(id: string, importersOf: ImportersOf, seen = new Set<string>()): boolean {
+  if (seen.has(id) || id.includes("/@excalidraw/")) return false;
+  seen.add(id);
+  if (!id.includes("node_modules")) return true;
+  return importersOf(id).some((importer) => usedByApp(importer, importersOf, seen));
+}
+
+function libraryChunk(id: string, { getModuleInfo }: { getModuleInfo: (id: string) => { importers: readonly string[] } | null }) {
+  const path = id.slice(id.lastIndexOf("node_modules/"));
+  if (VENDOR.test(path)) return "vendor";
+  const name = STYLE.test(path) ? "style" : UI.test(path) ? "ui" : undefined;
+  return name && usedByApp(id, (m) => getModuleInfo(m)?.importers ?? []) ? name : undefined;
 }
 
 /** Кусок модуля шумоподавления: ~80 КБ в brotli. */
@@ -174,7 +243,7 @@ function excalidrawNoCdnFallback(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), lessonAssetsManifest(), rnnoiseParts(), brotliAssets(), excalidrawNoCdnFallback()],
+  plugins: [react(), pureSharedSchemas(), lessonAssetsManifest(), rnnoiseParts(), brotliAssets(), excalidrawNoCdnFallback()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -190,6 +259,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    rollupOptions: { output: { manualChunks: libraryChunk } },
     // Карты собираются (для разбора ошибок), но без ссылки в коде: браузер о
     // них не знает, а в образ они кладутся вне раздаваемой папки (Dockerfile).
     // В картах — весь исходник фронтенда с комментариями, наружу им нельзя.

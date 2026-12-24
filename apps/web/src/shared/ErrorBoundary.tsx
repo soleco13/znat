@@ -1,8 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { errorFields, safePath, track } from "./telemetry.js";
-import { Button } from "./ui/button.js";
-import { ErrorState } from "./ui/error-state.js";
+
+// Кнопки и блок ошибки — своими классами, а не `Button`/`ErrorState`: этот файл
+// в первом куске, который качает ученик, а с ними приходит tailwind-merge.
+const BUTTON = "inline-flex h-9 items-center justify-center rounded-full px-4 text-sm font-semibold transition-colors";
 
 interface Props {
   children: ReactNode;
@@ -51,30 +53,28 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override render() {
     if (this.state.error) {
+      const chunk = isChunkLoadError(this.state.error);
       return (
         <div className="mx-auto max-w-content px-4 py-16">
-          {isChunkLoadError(this.state.error) ? (
-            <ErrorState
-              title="Не удалось загрузить"
-              description="Проверьте интернет и перезагрузите страницу."
-            />
-          ) : (
-            // Текст ошибки — в лог (componentDidCatch), не на экран: ученику
-            // «Cannot read properties of undefined» ничего не говорит.
-            <ErrorState
-              title={this.props.title ?? "Что-то пошло не так"}
-              description="Попробуйте ещё раз. Если не поможет — перезагрузите страницу."
-            />
-          )}
-          <div className="mt-4 flex justify-center gap-2">
-            {isChunkLoadError(this.state.error) ? null : (
-              <Button size="sm" onClick={this.retry}>
+          {/* Текст ошибки — в лог (componentDidCatch), не на экран: ученику
+              «Cannot read properties of undefined» ничего не говорит. */}
+          <div role="alert" className="text-center">
+            <p className="font-display text-2xl font-extrabold tracking-tight text-foreground">
+              {chunk ? "Не удалось загрузить" : (this.props.title ?? "Что-то пошло не так")}
+            </p>
+            <p className="mx-auto mt-2 max-w-sm text-[15px] text-muted-foreground">
+              {chunk ? "Проверьте интернет и перезагрузите страницу." : "Попробуйте ещё раз. Если не поможет, перезагрузите страницу."}
+            </p>
+          </div>
+          <div className="mt-6 flex justify-center gap-2">
+            {chunk ? null : (
+              <button type="button" className={`${BUTTON} bg-primary text-primary-foreground hover:bg-primary/90`} onClick={this.retry}>
                 Повторить
-              </Button>
+              </button>
             )}
-            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+            <button type="button" className={`${BUTTON} bg-secondary text-foreground hover:bg-surface-3`} onClick={() => window.location.reload()}>
               Перезагрузить страницу
-            </Button>
+            </button>
           </div>
         </div>
       );

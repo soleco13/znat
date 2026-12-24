@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { lessonJoinCodeSchema, type MeResponse } from "@school/shared";
+import { LESSON_JOIN_CODE_PATTERN, type MeResponse } from "@school/shared";
 
 import { useLockPageZoom } from "@/shared/hooks/use-lock-page-zoom";
 import { ApiError, apiFetch, hasStaffSession, setGuestMode } from "@/shared/api-client";
@@ -78,7 +78,7 @@ async function resolveStaffLesson(token: string): Promise<string | null> {
  */
 export function ShortJoinPage() {
   const { token = "" } = useParams<{ token: string }>();
-  return lessonJoinCodeSchema.safeParse(token).success ? <GuestJoinPage /> : null;
+  return token && LESSON_JOIN_CODE_PATTERN.test(token) ? <GuestJoinPage /> : null;
 }
 
 /**

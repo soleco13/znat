@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode } from "react";
+import { Suspense, useLayoutEffect, type ReactNode } from "react";
 import { Link, NavLink, useMatch } from "react-router-dom";
 import { CalendarDays, Library, PlayCircle, CreditCard, SquarePen } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -10,7 +10,10 @@ import { UserAvatar } from "@/shared/ui/avatar";
 import { markRoleOf } from "@/shared/ui/role-mark";
 import { SimpleTooltip, TooltipProvider } from "@/shared/ui/tooltip";
 import { BrandMark } from "@/shared/ui/brand-mark";
-import { FeedbackPromptMount } from "@/features/feedback/FeedbackPromptMount";
+import { lazyNamed } from "./lazy-retry.js";
+
+/** Разовое окно отзыва — отдельным куском: оно нужно единицам, а качали его все учителя. */
+const FeedbackPromptMount = lazyNamed(() => import("@/features/feedback/FeedbackPromptMount"), "FeedbackPromptMount");
 
 /**
  * Каркас кабинета учителя (макет «ЛК учителя»). У админа и методиста —
@@ -173,7 +176,9 @@ export function TeacherShell({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
-      <FeedbackPromptMount />
+      <Suspense fallback={null}>
+        <FeedbackPromptMount />
+      </Suspense>
     </TooltipProvider>
   );
 }

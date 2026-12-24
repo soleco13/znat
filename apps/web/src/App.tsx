@@ -1,19 +1,16 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactElement } from "react";
 
 import { GuestJoinPage, ShortJoinPage } from "./features/guest/GuestJoinPage.js";
-import { TeacherShell } from "./shared/TeacherShell.js";
-import { MethodistShell } from "./features/methodist/MethodistShell.js";
 import { AppUpdateWatcher } from "./shared/app-update.js";
 import { useAuthStore } from "./shared/auth-store.js";
 import { ErrorBoundary } from "./shared/ErrorBoundary.js";
 import { RequireAuth } from "./shared/RequireAuth.js";
 import { RequireRoomAccess } from "./shared/RequireRoomAccess.js";
 import { HomeRedirect, RequireRole } from "./shared/RequireRole.js";
-import { Toaster } from "./shared/ui/notice-center.js";
 import type { Role } from "@school/shared";
 import { FullscreenLoader } from "./shared/ui/fullscreen-loader.js";
-import { lazyNamed } from "./shared/lazy-retry.js";
+import { lazyNamed, withRetry } from "./shared/lazy-retry.js";
 import { warmChunk } from "./shared/chunk-warmup.js";
 
 // Каждая страница — отдельный кусок сборки: раньше всё приложение было одним
@@ -61,6 +58,8 @@ const ClientPage = lazyNamed(() => import("./features/admin/ClientPage.js"), "Cl
 const PaymentsPage = lazyNamed(() => import("./features/admin/PaymentsPage.js"), "PaymentsPage");
 const PeoplePage = lazyNamed(() => import("./features/admin/PeoplePage.js"), "PeoplePage");
 const AdminShell = lazyNamed(() => import("./features/admin/AdminShell.js"), "AdminShell");
+const TeacherShell = lazyNamed(() => import("./shared/TeacherShell.js"), "TeacherShell");
+const MethodistShell = lazyNamed(() => import("./features/methodist/MethodistShell.js"), "MethodistShell");
 // Файлы урока — сначала докачкой с повторами (см. `shared/chunk-warmup.ts`).
 const RoomPage = lazyNamed(
   async () => {
@@ -74,16 +73,25 @@ const RoomPage = lazyNamed(
 const STAFF: Role[] = ["admin", "methodist", "teacher"];
 
 /** Защищённая страница внутри общего каркаса приложения. `roles` — если задан, ограничивает доступ. */
-function Shell({ children, roles }: { children: ReactNode; roles?: Role[] }) {
+function Shell({ children, roles }: { children: ReactElement; roles?: Role[] }) {
   // У каждой роли свой каркас: учитель (макет «ЛК учителя»), методист, администратор.
   const role = useAuthStore((s) => s.user?.role);
   const Frame = role === "teacher" ? TeacherShell : role === "methodist" ? MethodistShell : AdminShell;
-  const page = (
+  const adminOnly = roles?.length === 1 && roles[0] === "admin";
+  const page = children.type as { preload?: () => void };
+  // Каркас и страница качаются сразу и вместе с проверкой входа, а не цепочкой
+  // «вход → каркас → страница»: на плохой связи каждое звено — лишняя секунда.
+  useEffect(() => {
+    if (role || adminOnly) Frame.preload();
+    page.preload?.();
+  }, [Frame, page, role, adminOnly]);
+  useEffect(() => (role ? preloadSections(role) : undefined), [role]);
+  const framed = (
     <Frame>
       <ErrorBoundary>{children}</ErrorBoundary>
     </Frame>
   );
-  return <RequireAuth>{roles ? <RequireRole roles={roles}>{page}</RequireRole> : page}</RequireAuth>;
+  return <RequireAuth>{roles ? <RequireRole roles={roles}>{framed}</RequireRole> : framed}</RequireAuth>;
 }
 
 /** `/lessons`: учитель — новый кабинет, админ — список с «Сейчас идёт» и управлением. */
@@ -92,6 +100,11 @@ function LessonsRoute() {
   return isTeacher ? <TeacherLessonsPage /> : <AdminLessonsPage />;
 }
 
+LessonsRoute.preload = () => {
+  const role = useAuthStore.getState().user?.role;
+  if (role) (role === "teacher" ? TeacherLessonsPage : AdminLessonsPage).preload();
+};
+
 /** `/materials`: учитель — библиотека кабинета учителя, методист и админ — свои. */
 function LibraryRoute() {
   const role = useAuthStore((s) => s.user?.role);
@@ -99,10 +112,54 @@ function LibraryRoute() {
   return role === "teacher" ? <TeacherLibraryPage /> : <AdminMaterialsPage />;
 }
 
+LibraryRoute.preload = () => {
+  const role = useAuthStore.getState().user?.role;
+  if (role) (role === "methodist" ? MethodistLibraryPage : role === "teacher" ? TeacherLibraryPage : AdminMaterialsPage).preload();
+};
+
 /** `/materials/edit`: методисту — «Создание», админу — «В работе» в его «Материалах». */
 function CreateRoute() {
   const role = useAuthStore((s) => s.user?.role);
   return role === "methodist" ? <MethodistCreatePage /> : <Navigate to="/materials?tab=draft" replace />;
+}
+
+/** Остальные разделы меню: докачиваем в простое, чтобы переход был мгновенным. */
+const SECTIONS: Partial<Record<Role, { preload: () => void }[]>> = {
+  admin: [AdminLessonsPage, AdminRecordingsPage, AdminMaterialsPage, TeamPage],
+  teacher: [TeacherLessonsPage, TeacherRecordingsPage, TeacherLibraryPage],
+  methodist: [MethodistCreatePage, MethodistLibraryPage],
+};
+const SECTIONS_DELAY_MS = 3000;
+
+/** Не при экономии трафика и не на медленной связи: там докачка мешала бы открытой странице. */
+function preloadSections(role: Role): (() => void) | undefined {
+  const link = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (link?.saveData || (link?.effectiveType && link.effectiveType !== "4g")) return undefined;
+  const timer = setTimeout(() => SECTIONS[role]?.forEach((section) => section.preload()), SECTIONS_DELAY_MS);
+  return () => clearTimeout(timer);
+}
+
+/**
+ * Уведомления: на первом экране их нет, поэтому грузятся после него. Очередь
+ * живёт отдельно (`notify`) — пришедшее раньше покажется, как только докачаются.
+ * Не вышло — страница работает без них.
+ */
+function LateToaster() {
+  const [Toaster, setToaster] = useState<typeof import("./shared/ui/notice-center.js").Toaster | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const timer = setTimeout(() => {
+      withRetry(() => import("./shared/ui/notice-center.js"))().then(
+        (m) => alive && setToaster(() => m.Toaster),
+        () => undefined,
+      );
+    }, 500);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, []);
+  return Toaster ? <Toaster /> : null;
 }
 
 export function App() {
@@ -203,7 +260,7 @@ export function App() {
         <Route path="/" element={<RequireAuth><HomeRedirect /></RequireAuth>} />
       </Routes>
       </Suspense>
-      <Toaster />
+      <LateToaster />
     </BrowserRouter>
   );
 }

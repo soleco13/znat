@@ -17,11 +17,17 @@ export function withRetry<T>(load: () => Promise<T>, attempts = 4, delayMs = 150
   };
 }
 
-/** `lazy` для именованного экспорта, с повторами загрузки. */
+/** Ленивая страница, которую можно начать качать до показа. */
+export type Preloadable<P> = LazyExoticComponent<ComponentType<P>> & { preload: () => void };
+
+/** `lazy` для именованного экспорта, с повторами загрузки. `preload` не бросает: ошибку покажет сам показ страницы. */
 export function lazyNamed<P extends object, K extends string>(
   load: () => Promise<{ [key in K]: ComponentType<P> }>,
   name: K,
-): LazyExoticComponent<ComponentType<P>> {
+): Preloadable<P> {
   const loadWithRetry = withRetry(load);
-  return lazy(async () => ({ default: (await loadWithRetry())[name] }));
+  return Object.assign(
+    lazy(async () => ({ default: (await loadWithRetry())[name] })),
+    { preload: () => void load().catch(() => undefined) },
+  );
 }

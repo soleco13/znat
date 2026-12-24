@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { cn } from "@/lib/utils";
+import { withSize } from "@/lib/size-class";
 
 /**
  * Знак «Матис» (docs/brand/logo/06-favicon.svg): диск с центральным вырезом и
@@ -13,7 +13,7 @@ export function BrandMark({ className, title }: { className?: string; title?: st
   return (
     <svg
       viewBox="0 0 325 325"
-      className={cn("size-8 shrink-0", className)}
+      className={withSize("size-8", className)}
       role={title ? "img" : undefined}
       aria-label={title}
       aria-hidden={title ? undefined : true}

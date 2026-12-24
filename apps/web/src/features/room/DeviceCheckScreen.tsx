@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { errorFields, track } from "@/shared/telemetry";
 import { installCameraFallback, parkCamera, releaseParkedCamera } from "./camera-open.js";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
 // Значки — те же, что на кнопках урока (MicControls, CameraControls, RoomPage).
-import { Mic, MicOff, Settings, Video, VideoOff, X } from "lucide-react";
+import { Mic, MicOff, Settings, Video, VideoOff } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import { cn } from "@/lib/utils";
+import { clsx } from "clsx";
+
+import { warmChunk } from "@/shared/chunk-warmup";
 import { LessonScreen } from "@/shared/ui/lesson-screen";
 import { Loader } from "@/shared/ui/loader";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select";
+
+type DevicesDialogComponent = typeof import("./DevicesDialog.js").DevicesDialog;
+
+/** Сначала докачка с повторами: оборванный `import()` браузер запоминает до перезагрузки. */
+async function loadDevicesDialog(): Promise<DevicesDialogComponent> {
+  await warmChunk("src/features/room/DevicesDialog.tsx");
+  return (await import("./DevicesDialog.js")).DevicesDialog;
+}
 
 type PermissionState = "idle" | "requesting" | "granted" | "denied" | "unavailable";
 type EchoState = "idle" | "recording" | "playing";
@@ -211,6 +219,24 @@ export function DeviceCheckScreen({
   /** Браузер сейчас спрашивает доступ (а не просто открывает разрешённое). */
   const [prompting, setPrompting] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
+  /** Окно «Устройства» — отдельным куском: выпадающие списки весят больше самого экрана входа. */
+  const [DevicesDialog, setDevicesDialog] = useState<DevicesDialogComponent | null>(null);
+  const [devicesLoading, setDevicesLoading] = useState(false);
+
+  async function openDevices() {
+    if (!DevicesDialog) {
+      setDevicesLoading(true);
+      try {
+        const loaded = await loadDevicesDialog();
+        setDevicesDialog(() => loaded);
+      } catch {
+        return; // нет сети — кнопка снова доступна, можно нажать ещё раз
+      } finally {
+        setDevicesLoading(false);
+      }
+    }
+    setDevicesOpen(true);
+  }
   const [beeping, setBeeping] = useState(false);
   const [recordLeft, setRecordLeft] = useState(0);
 
@@ -654,7 +680,7 @@ export function DeviceCheckScreen({
   return (
     <LessonScreen aside={aside}>
       <main className="le-join">
-        <section className={cn("le-cam room-icons", camActive && "on")} aria-label="Камера и микрофон">
+        <section className={clsx("le-cam room-icons", camActive && "on")} aria-label="Камера и микрофон">
           <video ref={camVideoRef} autoPlay playsInline muted />
           <div className="le-say">
             <b role="status">{say.title}</b>
@@ -679,7 +705,7 @@ export function DeviceCheckScreen({
           <footer className="le-bar">
             <button
               type="button"
-              className={cn("le-round", !micActive && "off")}
+              className={clsx("le-round", !micActive && "off")}
               aria-label="Микрофон"
               aria-pressed={micActive}
               title={micActive ? "Выключить микрофон" : "Включить микрофон"}
@@ -691,7 +717,7 @@ export function DeviceCheckScreen({
             </button>
             <button
               type="button"
-              className={cn("le-round", !camActive && "off")}
+              className={clsx("le-round", !camActive && "off")}
               aria-label="Камера"
               aria-pressed={camActive}
               title={camActive ? "Выключить камеру" : "Включить камеру"}
@@ -705,10 +731,10 @@ export function DeviceCheckScreen({
               className="le-round"
               aria-label="Устройства"
               title="Устройства"
-              disabled={busy || prompting}
-              onClick={() => setDevicesOpen(true)}
+              disabled={busy || prompting || devicesLoading}
+              onClick={() => void openDevices()}
             >
-              <Settings aria-hidden />
+              {devicesLoading ? <Loader /> : <Settings aria-hidden />}
             </button>
           </footer>
         </section>
@@ -773,72 +799,28 @@ export function DeviceCheckScreen({
         </section>
       </main>
 
-      <DialogPrimitive.Root open={devicesOpen} onOpenChange={setDevicesOpen}>
-        <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-          <DialogPrimitive.Content className="le le-dlg" aria-describedby={undefined}>
-            <div className="le-dlg-head">
-              <DialogPrimitive.Title>Устройства</DialogPrimitive.Title>
-              <DialogPrimitive.Close className="le-x" aria-label="Закрыть">
-                <X className="size-5" aria-hidden />
-              </DialogPrimitive.Close>
-            </div>
-            <div className="le-fields">
-              <DeviceField id="device-check-cam" label="Камера" devices={camDevices} value={camId} onChange={handleCamDeviceChange} />
-              <DeviceField id="device-check-mic" label="Микрофон" devices={micDevices} value={micId} onChange={handleMicDeviceChange} disabled={echoState !== "idle"} />
-              {/* Safari и Firefox выбирать динамики не дают — поле не показываем. */}
-              {spkDevices.length > 0 ? <DeviceField id="device-check-spk" label="Звук" devices={spkDevices} value={spkId} onChange={setSpkId} /> : null}
-            </div>
-            <div className="le-two">
-              <button type="button" className="le-btn soft" onClick={startEchoTest} disabled={!micActive || echoState !== "idle"} aria-busy={echoState !== "idle"}>
-                {echoState === "recording" ? `Говорите… ${recordLeft}` : echoState === "playing" ? "Слушайте" : "Послушать себя"}
-              </button>
-              <button type="button" className="le-btn soft" onClick={testSpeaker} disabled={beeping} aria-busy={beeping}>
-                {beeping ? "Играет…" : "Проверить звук"}
-              </button>
-            </div>
-          </DialogPrimitive.Content>
-        </DialogPrimitive.Portal>
-      </DialogPrimitive.Root>
+      {DevicesDialog ? (
+        <DevicesDialog
+          open={devicesOpen}
+          onOpenChange={setDevicesOpen}
+          fields={[
+            { id: "device-check-cam", label: "Камера", devices: camDevices, value: camId, onChange: handleCamDeviceChange },
+            { id: "device-check-mic", label: "Микрофон", devices: micDevices, value: micId, onChange: handleMicDeviceChange, disabled: echoState !== "idle" },
+            // Safari и Firefox выбирать динамики не дают — поле не показываем.
+            ...(spkDevices.length > 0 ? [{ id: "device-check-spk", label: "Звук", devices: spkDevices, value: spkId, onChange: setSpkId }] : []),
+          ]}
+        >
+          <button type="button" className="le-btn soft" onClick={startEchoTest} disabled={!micActive || echoState !== "idle"} aria-busy={echoState !== "idle"}>
+            {echoState === "recording" ? `Говорите… ${recordLeft}` : echoState === "playing" ? "Слушайте" : "Послушать себя"}
+          </button>
+          <button type="button" className="le-btn soft" onClick={testSpeaker} disabled={beeping} aria-busy={beeping}>
+            {beeping ? "Играет…" : "Проверить звук"}
+          </button>
+        </DevicesDialog>
+      ) : null}
 
       <audio ref={audioElRef} onEnded={() => setEchoState("idle")} className="hidden" />
       <audio ref={beepElRef} src={BEEP_SRC} onEnded={() => setBeeping(false)} className="hidden" preload="auto" />
     </LessonScreen>
-  );
-}
-
-/** Выбор устройства. До разрешения браузер отдаёт устройства без id — таких в списке не показываем. */
-function DeviceField({
-  id,
-  label,
-  devices,
-  value,
-  onChange,
-  disabled = false,
-}: {
-  id: string;
-  label: string;
-  devices: MediaDeviceInfo[];
-  value: string;
-  onChange: (deviceId: string) => void;
-  disabled?: boolean;
-}) {
-  const known = devices.filter((d) => d.deviceId);
-  return (
-    <div className="le-field">
-      <label htmlFor={id}>{label}</label>
-      <Select value={value} onValueChange={onChange} disabled={disabled || known.length === 0}>
-        <SelectTrigger id={id} className="le-select">
-          <SelectValue placeholder={known.length ? "По умолчанию" : "Не найдено"} />
-        </SelectTrigger>
-        <SelectContent>
-          {known.map((d) => (
-            <SelectItem key={d.deviceId} value={d.deviceId}>
-              {d.label || label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
   );
 }

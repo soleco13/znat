@@ -1,6 +1,6 @@
 import { useId, useSyncExternalStore } from "react";
 
-import { cn } from "@/lib/utils";
+import { withSize } from "@/lib/size-class";
 
 /*
  * Фирменный лоадер: диск с двумя вырезами, которые меняются местами
@@ -54,7 +54,7 @@ export function Loader({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 325 325"
-      className={cn("size-5 shrink-0", !reduced && "loader-rotate", className)}
+      className={`${reduced ? "" : "loader-rotate "}${withSize("size-5", className)}`}
       aria-hidden
       focusable="false"
     >
