@@ -24,9 +24,9 @@ const assigned = new Map<string, number>();
 
 /**
  * Раздать цвета участникам урока так, чтобы они не совпадали, пока людей не
- * больше восьми. Каждый берёт «свой» цвет по ключу, занятый — уступает тому,
- * кто раньше (сначала персонал, потом по времени входа). Выданный цвет до конца
- * урока не меняется. Вызывать до отрисовки плиток и списка.
+ * больше восьми. Сотрудник всегда в своём цвете: он тот же, что в кабинете
+ * (владелец, 2026-12-24: цвета в аккаунте не совпадали). Ученик берёт цвет по
+ * ключу, занятый — уступает. Выданный цвет до конца урока не меняется. Вызывать до отрисовки плиток и списка.
  */
 export function assignTints(
   lessonId: string | undefined,
@@ -38,17 +38,17 @@ export function assignTints(
   }
   const keys = [...participants]
     .sort((a, b) => Number(a.kind === "guest") - Number(b.kind === "guest") || a.joinedAt.localeCompare(b.joinedAt) || a.userId.localeCompare(b.userId))
-    .map((p) => participantColorKey(p, lessonId));
+    .map((p) => ({ key: participantColorKey(p, lessonId), fixed: p.kind === "staff" }));
   const used = new Array<number>(TINT_COUNT).fill(0);
-  for (const key of new Set(keys)) {
+  for (const key of new Set(keys.map((k) => k.key))) {
     const own = assigned.get(key);
     if (own !== undefined) used[own]! += 1;
   }
-  for (const key of keys) {
+  for (const { key, fixed } of keys) {
     if (assigned.has(key)) continue;
     let best = preferredTint(key);
     // Шаг 3 взаимно прост с 8: обходит все цвета и не берёт соседний тон.
-    for (let n = 1, i = best; n < TINT_COUNT; n++) {
+    for (let n = 1, i = best; !fixed && n < TINT_COUNT; n++) {
       i = (i + 3) % TINT_COUNT;
       if (used[i]! < used[best]!) best = i;
     }

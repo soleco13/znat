@@ -12,7 +12,7 @@ import { spaceLabel, switchSpace, useSpaces } from "@/shared/SpaceSwitcher";
 import { SupportDialog } from "@/shared/SupportContacts";
 import { notify } from "@/shared/ui/notify";
 import { BrandMark } from "@/shared/ui/brand-mark";
-import { RoleMark } from "@/shared/ui/role-mark";
+import { UserAvatar } from "@/shared/ui/avatar";
 import { CenteredSpinner } from "@/shared/ui/spinner";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 import { closeAllDlg, DlgHost, errText, FullLoader, Menu, openDlg, Sk, type MenuEntry } from "./kit.js";
@@ -232,7 +232,7 @@ function TopBar({ onOpening }: { onOpening: (name: string | null) => void }) {
             ]}
             trigger={
               <button type="button" className="prof" aria-label={`Профиль: ${user?.fullName ?? ""}`}>
-                <RoleMark role="admin" disc={24} />
+                <UserAvatar colorKey={user?.id ?? ""} role="admin" size={44} />
               </button>
             }
           />

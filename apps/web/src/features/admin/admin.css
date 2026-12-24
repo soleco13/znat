@@ -59,9 +59,8 @@
 .adm .nav [aria-current=page]:hover { color: #fff; }
 .adm .nav .ind { position: absolute; top: 5px; height: 44px; border-radius: 99px; background: var(--a-ink); transition: left .4s var(--a-e),width .4s var(--a-e); }
 .adm .nav [aria-current=page]:not(.ok) { background: var(--a-ink); }
-.adm .prof { justify-self: end; width: 44px; height: 44px; border-radius: 50%; background: var(--a-blue); color: #fff; display: flex; align-items: center; justify-content: center; transition: transform .2s; }
+.adm .prof { justify-self: end; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; transition: transform .2s; }
 .adm .prof:active { transform: scale(.95); }
-.adm .prof svg { width: 44px; height: 44px; }
 .adm .page { max-width: 1168px; margin: 0 auto; padding: 24px 24px 120px; }
 .adm .hd { display: flex; align-items: center; gap: 10px; margin-bottom: 44px; min-height: 66px; flex-wrap: wrap; }
 .adm .hd h1 { margin-right: auto; }

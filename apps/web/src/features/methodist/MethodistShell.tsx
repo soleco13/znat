@@ -6,7 +6,9 @@ import { cn } from "@/lib/utils";
 import { apiFetch } from "@/shared/api-client";
 import { useAuthStore } from "@/shared/auth-store";
 import { ThemePicker } from "@/shared/ui/theme-picker";
+import { UserAvatar } from "@/shared/ui/avatar";
 import { BrandMark } from "@/shared/ui/brand-mark";
+import { markRoleOf } from "@/shared/ui/role-mark";
 import { SupportDialog } from "@/shared/SupportContacts";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 import { Spinner } from "./kit.js";
@@ -103,9 +105,9 @@ function ProfileMenu() {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="Профиль"
-        className="flex size-11 items-center justify-center rounded-full bg-[#0f766e] text-white transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="flex size-11 items-center justify-center rounded-full transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
-        <BrandMark className="size-6 text-white" />
+        <UserAvatar colorKey={user?.id ?? ""} role={markRoleOf("staff", user?.role)} size={44} />
       </button>
       {open ? (
         <div role="menu" className="pf-ease absolute right-0 top-14 z-40 flex w-[260px] flex-col gap-0.5 rounded-[22px] bg-card p-2 shadow-[0_24px_60px_-20px_rgba(16,24,40,0.35)]" style={{ animationName: "pf-pop", animationDuration: "0.25s" }}>
