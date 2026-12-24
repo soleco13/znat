@@ -470,7 +470,7 @@ export function SheetHead({
 }) {
   const [open, setOpen] = useState(false);
   const placeholder = isPlaceholderMeta(material);
-  const chip = "inline-flex h-10 items-center gap-2 rounded-full bg-secondary px-4 text-[14px] font-semibold transition-[background-color,transform] duration-200 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]";
+  const chip = "inline-flex min-h-10 items-center gap-2 rounded-[20px] bg-secondary px-4 py-1.5 text-left text-[14px] font-semibold transition-[background-color,transform] duration-200 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]";
   return (
     <div className="mb-8">
       <label htmlFor="material-title" className="sr-only">

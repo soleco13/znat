@@ -518,4 +518,7 @@
 @media (max-width: 389px) {
 .adm h1,
 .adm .lk .open h1 { font-size: 36px; }
+.adm .nav a { padding: 0 2px; font-size: 12.5px; }
+.adm .p { padding: 18px 14px; }
+.adm .p b { font-size: 19px; }
 }
