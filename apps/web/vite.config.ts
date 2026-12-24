@@ -118,34 +118,87 @@ function pureSharedSchemas(): Plugin {
 }
 
 /**
- * Библиотеки — тремя отдельными файлами. Они не меняются от выкладки к
- * выкладке, поэтому после обновления сайта заново качается только наш код, а
- * кабинет открывается несколькими запросами вместо полусотни мелких.
- * `vendor` нужен всем, в том числе ученику на входе; `style` (сборка классов) —
- * каждой странице, кроме входа ученика; `ui` (окна, списки, подсказки) —
- * кабинетам и уроку.
+ * Раскладка по файлам. Без неё кабинет рассыпался на 60 запросов (каждый
+ * значок — отдельный файл), и на плохой связи это дороже самого веса: замер
+ * 2026-12-24, 150 кбит/с — 17 с против 14.
+ *
+ * - `vendor` — React и маршруты: нужны всем, в том числе ученику на входе, и не
+ *   меняются от выкладки к выкладке — заново их не качают;
+ * - `style` — сборка классов: каждой странице, кроме входа ученика;
+ * - `ui` — окна, списки, подсказки: кабинетам и уроку;
+ * - `icons` — значки, кроме нужных первому экрану (те — в `vendor`).
+ * В `style` и `ui` идут и наши простые элементы (`shared/ui`), если они не
+ * тянут за собой остальной код. Правило важное: Rollup кладёт в названный файл
+ * и все зависимости его модулей, поэтому называть можно только самостоятельное —
+ * иначе туда уедут запросы и вход, и ученик будет качать кабинет.
  */
 const VENDOR = /node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|zustand|clsx|cookie|set-cookie-parser|use-sync-external-store)\//;
 const STYLE = /node_modules\/(tailwind-merge|class-variance-authority|@radix-ui\/react-(slot|compose-refs))\//;
 const UI = /node_modules\/(@radix-ui\/(primitive|number|react-(dialog|alert-dialog|dropdown-menu|menu|select|tooltip|popper|arrow|portal|presence|primitive|collection|direction|dismissable-layer|focus-guards|focus-scope|id|roving-focus|visually-hidden|context|use-[a-z-]+))|@floating-ui|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|get-nonce|tslib)\//;
-type ImportersOf = (id: string) => readonly string[];
+const ICON = /node_modules\/lucide-react\/dist\/esm\/icons\/([a-z0-9-]+)\.m?js$/;
+/** `VideoOff` и `video-off` — один значок. */
+const iconKey = (name: string) => `icon:${name.replaceAll("-", "").toLowerCase()}`;
+const LUCIDE_BASE = /node_modules\/lucide-react\/dist\/esm\/(createLucideIcon|Icon|context|defaultAttributes|shared\/)/;
+const OWN_UI = /\/apps\/web\/src\/(lib|shared\/ui)\//;
+
+type ModuleInfo = { code: string | null; importers: readonly string[]; importedIds: readonly string[]; isEntry: boolean };
+type InfoOf = (id: string) => ModuleInfo | null;
 
 /**
  * Нужен ли модуль нашему коду напрямую, а не только через Excalidraw: тот
  * тянет свои старые копии Radix, и им место рядом с доской, не в кабинете.
  */
-function usedByApp(id: string, importersOf: ImportersOf, seen = new Set<string>()): boolean {
+function usedByApp(id: string, infoOf: InfoOf, seen = new Set<string>()): boolean {
   if (seen.has(id) || id.includes("/@excalidraw/")) return false;
   seen.add(id);
   if (!id.includes("node_modules")) return true;
-  return importersOf(id).some((importer) => usedByApp(importer, importersOf, seen));
+  return (infoOf(id)?.importers ?? []).some((importer) => usedByApp(importer, infoOf, seen));
 }
 
-function libraryChunk(id: string, { getModuleInfo }: { getModuleInfo: (id: string) => { importers: readonly string[] } | null }) {
-  const path = id.slice(id.lastIndexOf("node_modules/"));
+const depth: Record<string, number> = { vendor: 0, icons: 1, style: 2, ui: 3 };
+
+/** Файл для модуля; `undefined` — пусть решает Rollup. */
+function place(id: string, infoOf: InfoOf, firstScreen: Set<string>, seen = new Set<string>()): string | undefined {
+  const path = id.slice(Math.max(0, id.lastIndexOf("node_modules/")));
   if (VENDOR.test(path)) return "vendor";
-  const name = STYLE.test(path) ? "style" : UI.test(path) ? "ui" : undefined;
-  return name && usedByApp(id, (m) => getModuleInfo(m)?.importers ?? []) ? name : undefined;
+  if (LUCIDE_BASE.test(path)) return "vendor";
+  const icon = ICON.exec(path)?.[1];
+  if (icon) return firstScreen.has(iconKey(icon)) ? "vendor" : "icons";
+  if (firstScreen.has(id)) return undefined;
+  if (STYLE.test(path) || UI.test(path)) return usedByApp(id, infoOf) ? (STYLE.test(path) ? "style" : "ui") : undefined;
+  if (!OWN_UI.test(id) || seen.has(id)) return undefined;
+  seen.add(id);
+  // Свой элемент — туда же, где самая тяжёлая из его зависимостей.
+  let target = "style";
+  for (const dep of infoOf(id)?.importedIds ?? []) {
+    const at = place(dep, infoOf, firstScreen, seen);
+    if (!at) return undefined;
+    if (depth[at]! > depth[target]!) target = at;
+  }
+  return target;
+}
+
+function libraryChunks() {
+  let firstScreen: Set<string> | null = null;
+  return (id: string, meta: { getModuleIds: () => Iterable<string>; getModuleInfo: InfoOf }): string | undefined => {
+    if (!firstScreen) {
+      firstScreen = new Set();
+      const queue = [...meta.getModuleIds()].filter((m) => meta.getModuleInfo(m)?.isEntry);
+      for (let m = queue.pop(); m; m = queue.pop()) {
+        if (firstScreen.has(m)) continue;
+        firstScreen.add(m);
+        // Файл lucide перечисляет все значки сразу — нужные первому экрану берём из самих импортов.
+        if (!m.includes("node_modules")) {
+          for (const [, names] of (meta.getModuleInfo(m)?.code ?? "").matchAll(/import \{([^}]*)\} from "lucide-react"/g)) {
+            for (const name of names!.split(",")) firstScreen.add(iconKey(name.trim().split(" ")[0]!));
+          }
+        }
+        queue.push(...(meta.getModuleInfo(m)?.importedIds ?? []));
+      }
+    }
+    if (id.endsWith(".css")) return undefined;
+    return place(id, meta.getModuleInfo, firstScreen);
+  };
 }
 
 /** Кусок модуля шумоподавления: ~80 КБ в brotli. */
@@ -259,7 +312,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    rollupOptions: { output: { manualChunks: libraryChunk } },
+    rollupOptions: { output: { manualChunks: libraryChunks() } },
     // Карты собираются (для разбора ошибок), но без ссылки в коде: браузер о
     // них не знает, а в образ они кладутся вне раздаваемой папки (Dockerfile).
     // В картах — весь исходник фронтенда с комментариями, наружу им нельзя.
