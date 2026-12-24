@@ -1,18 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { DoorClosed, Link2Off, WifiOff } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { lessonJoinCodeSchema, type MeResponse } from "@school/shared";
 
 import { useLockPageZoom } from "@/shared/hooks/use-lock-page-zoom";
 import { ApiError, apiFetch, hasStaffSession, setGuestMode } from "@/shared/api-client";
 import { useAuthStore } from "@/shared/auth-store";
 import { useAsync } from "@/shared/hooks/use-async";
-import { Button } from "@/shared/ui/button";
-import { CenteredSpinner } from "@/shared/ui/spinner";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/shared/ui/empty";
-import { StatusScreen } from "@/shared/ui/status-screen";
-import { Input } from "@/shared/ui/input";
-import { Label } from "@/shared/ui/label";
+import { LessonMessage } from "@/shared/ui/lesson-screen";
 import { warmChunk } from "@/shared/chunk-warmup";
 import { isReloadOf, shouldRejoinViaLink, writeJoinDefaults, readJoinDefaults, writeRejoinState } from "@/features/room/rejoin-state";
 import { useFreshApp } from "@/shared/app-freshness";
@@ -90,12 +84,12 @@ export function ShortJoinPage() {
 /**
  * Э12.6 — экран входа ученика по прямой ссылке (`/<код>` или `/j/:token`). Вне `AppShell`
  * и `RequireAuth`: у ученика аккаунта нет (§0 план-ТЗ). Поток: карточка
- * урока → «Представьтесь» произвольным именем → комната (экран проверки
- * устройств живёт внутри `RoomPage`).
+ * урока → имя и проверка камеры на одном экране (`DeviceCheckScreen`,
+ * 2026-12-24) → комната.
  */
 export function GuestJoinPage() {
   useLockPageZoom();
-  // Экран входа — до имени и проверки устройств: устаревшую страницу можно обновить молча.
+  // Экран только открылся: устаревшую страницу можно обновить молча.
   useFreshApp();
   const { token = "" } = useParams<{ token: string }>();
   // Ссылка, по которой вошли (`/<код>` или `/j/<token>`): комната покажет её
@@ -163,10 +157,8 @@ export function GuestJoinPage() {
   const [waiting, setWaiting] = useState<"pending" | "denied" | null>(null);
   const knockRef = useRef<{ id: string; name: string } | null>(null);
 
-  /** Шаг входа: имя → проверка устройств → (вход закрыт? ждём учителя) → урок. */
-  const [step, setStep] = useState<"name" | "devices">("name");
   const checkedRef = useRef<DeviceCheckResult | null>(null);
-  const [joinDefaults] = useState(readJoinDefaults);
+  const [joinDefaults, setJoinDefaults] = useState(readJoinDefaults);
 
   /** В комнату — сразу в урок: проверка устройств уже пройдена. */
   function goToRoom(lessonId: string, result: DeviceCheckResult) {
@@ -183,14 +175,6 @@ export function GuestJoinPage() {
     });
   }
 
-  // Имя введено — проверка устройств; закрыт ли вход, выясняется после неё.
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!info.data) return;
-    setError(null);
-    setStep("devices");
-  }
-
   async function onDevicesChecked(result: DeviceCheckResult) {
     // Имя необязательно (2026-10-15): пустое — сервер подпишет «Ученик N».
     const trimmed = name.trim();
@@ -205,6 +189,7 @@ export function GuestJoinPage() {
       micGranted: result.micGranted,
       camGranted: result.camGranted,
     });
+    setJoinDefaults(readJoinDefaults());
     setError(null);
     setSubmitting(true);
     try {
@@ -216,20 +201,20 @@ export function GuestJoinPage() {
         await askToEnter(trimmed);
         return;
       }
-      setError(err instanceof ApiError ? err.message : "Не удалось войти в урок");
-      setStep("name");
+      setError(err instanceof ApiError ? err.message : "Не удалось войти. Проверьте интернет и попробуйте ещё раз");
       setSubmitting(false);
     }
   }
 
   async function askToEnter(trimmed: string) {
+    setSubmitting(true);
     try {
       const { knockId } = await knockGuestLesson(token, trimmed);
       knockRef.current = { id: knockId, name: trimmed };
       setWaiting("pending");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Не удалось попросить учителя впустить");
-      setStep("name");
+      setWaiting(null);
     } finally {
       setSubmitting(false);
     }
@@ -273,150 +258,45 @@ export function GuestJoinPage() {
     };
   }, [waiting, info.data, token, navigate, linkPath]);
 
-  // Проверка устройств — до входа: закрыт ли урок, узнаём уже после неё.
-  if (info.data && !checkingStaff && step === "devices" && waiting === null && !submitting) {
+  if (info.loading || checkingStaff) return <LessonMessage loading text="Открываем урок…" />;
+  if (info.error && !deadLink.current) {
     return (
-      <DeviceCheckScreen
-        lessonTitle={info.data.lessonTitle}
-        defaultCameraOn={joinDefaults?.cam ?? false}
-        defaultMicOn={joinDefaults?.mic ?? true}
-        saved={joinDefaults}
-        onContinue={(r) => void onDevicesChecked(r)}
+      <LessonMessage
+        title="Нет связи"
+        text="Проверьте интернет и попробуйте ещё раз."
+        action={{ label: "Повторить", onClick: info.reload }}
       />
     );
   }
-
+  if (info.error) return <LessonMessage title="Ссылка не работает" text="Попросите у учителя новую." />;
+  if (!info.data) return null;
+  if (waiting === "pending") {
+    return (
+      <LessonMessage loading title="Ждём учителя" text="Он видит, что вы пришли. Как только впустит, урок откроется сам." />
+    );
+  }
+  if (waiting === "denied") {
+    return (
+      <LessonMessage
+        title="Учитель не впустил вас"
+        text="Если это ошибка, попросите ещё раз."
+        action={{
+          label: "Попросить ещё раз",
+          busy: submitting,
+          onClick: () => void askToEnter(knockRef.current?.name ?? name.trim()),
+        }}
+      />
+    );
+  }
+  // Закрыт ли урок, узнаём уже после нажатия «Войти в урок».
   return (
-    <StatusScreen>
-        {info.loading || checkingStaff ? (
-          <CenteredSpinner label="Загружаем урок…" />
-        ) : info.error && !deadLink.current ? (
-          <Empty className="p-0 md:p-0">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <WifiOff aria-hidden />
-              </EmptyMedia>
-              <EmptyTitle as="h1">Не удалось открыть урок</EmptyTitle>
-              <EmptyDescription>Проверьте интернет и попробуйте ещё раз.</EmptyDescription>
-            </EmptyHeader>
-            <Button size="lg" className="mt-4 w-full" onClick={info.reload}>
-              Повторить
-            </Button>
-          </Empty>
-        ) : info.error ? (
-          <Empty className="p-0 md:p-0">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Link2Off aria-hidden />
-              </EmptyMedia>
-              <EmptyTitle as="h1">Ссылка недействительна</EmptyTitle>
-              <EmptyDescription>
-                Ссылка на урок устарела или введена с ошибкой. Попросите учителя прислать её заново.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : info.data && waiting === "pending" ? (
-          <Empty className="p-0 md:p-0">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <DoorClosed aria-hidden />
-              </EmptyMedia>
-              <EmptyTitle as="h1">Ждём, когда учитель впустит</EmptyTitle>
-              <EmptyDescription>
-                Вход в урок «{info.data.lessonTitle}» закрыт. Учитель видит, что вы хотите войти. Не закрывайте эту
-                страницу — как только он впустит, вы окажетесь в уроке.
-              </EmptyDescription>
-            </EmptyHeader>
-            <CenteredSpinner label="Ожидаем…" />
-          </Empty>
-        ) : info.data && waiting === "denied" ? (
-          <Empty className="p-0 md:p-0">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <DoorClosed aria-hidden />
-              </EmptyMedia>
-              <EmptyTitle as="h1">Учитель не впустил вас в урок</EmptyTitle>
-              <EmptyDescription>Если это ошибка, попросите ещё раз.</EmptyDescription>
-            </EmptyHeader>
-            <Button
-              size="lg"
-              className="mt-4 w-full"
-              onClick={() => void askToEnter(knockRef.current?.name ?? name.trim())}
-            >
-              Попросить ещё раз
-            </Button>
-          </Empty>
-        ) : info.data && step === "devices" ? (
-          <CenteredSpinner label="Входим…" />
-        ) : info.data ? (
-          <>
-            <div className="mb-7">
-              <p className="text-sm text-muted-foreground">Вход в урок</p>
-              <h1 className="mt-1 text-2xl font-heavy tracking-tight">{info.data.lessonTitle}</h1>
-            </div>
-
-            <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="guest-name">Как вас представить на уроке?</Label>
-                <Input
-                  id="guest-name"
-                  autoComplete="name"
-                  placeholder="Имя и фамилия"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={NAME_MAX}
-                  aria-invalid={error != null}
-                  autoFocus
-                />
-                <p className="text-xs text-muted-foreground">
-                  Учитель увидит это имя в списке участников и в заданиях. Можно не вводить — подпишем «Ученик» с
-                  номером.
-                </p>
-              </div>
-
-              {error ? (
-                <p className="text-sm font-medium text-destructive" role="alert">
-                  {error}
-                </p>
-              ) : null}
-
-              <Button
-                type="submit"
-                size="lg"
-                className="mt-1 w-full"
-                loading={submitting}
-              >
-                {submitting ? "Входим…" : "Продолжить"}
-              </Button>
-
-              {/* Согласие — нажатием «Продолжить» (решение владельца 2026-10-15), без галочки. */}
-              <p className="text-xs text-muted-foreground">
-                Нажимая «Продолжить», вы даёте{" "}
-                <Link to="/consent/lesson" target="_blank" className="font-medium text-primary hover:underline">
-                  согласие на обработку персональных данных
-                </Link>{" "}
-                и знакомитесь с{" "}
-                <Link to="/privacy" target="_blank" className="font-medium text-primary hover:underline">
-                  политикой обработки данных
-                </Link>
-                .
-              </p>
-            </form>
-
-            <p className="mt-5 text-center text-xs text-muted-foreground">
-              Дальше — быстрая проверка камеры и микрофона.
-            </p>
-            {/* Учитель открыл ссылку своего урока, не войдя в кабинет, — и вёл
-                урок «Учеником 1» без прав и с камерой ученика (2026-12-11).
-                После входа эта же ссылка пускает его как учителя. */}
-            <p className="mt-2 text-center text-xs text-muted-foreground">
-              Ведёте этот урок?{" "}
-              <Link to="/login" state={{ from: linkPath }} className="font-medium text-primary hover:underline">
-                Войдите как учитель
-              </Link>
-            </p>
-          </>
-        ) : null}
-    </StatusScreen>
+    <DeviceCheckScreen
+      lessonTitle={info.data.lessonTitle}
+      defaultCameraOn={joinDefaults?.cam ?? false}
+      defaultMicOn={joinDefaults?.mic ?? true}
+      saved={joinDefaults}
+      onContinue={(r) => void onDevicesChecked(r)}
+      guest={{ name, onNameChange: setName, maxLength: NAME_MAX, busy: submitting, error, linkPath }}
+    />
   );
 }

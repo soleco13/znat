@@ -13,6 +13,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Worker } from "bullmq";
 import { CONVERT_QUEUE_NAME, type ConvertJobData } from "./contract.js";
+import { CHAT_FILE_QUEUE_NAME, runChatFileJob, type ChatFileJobData } from "./chat-file.js";
 import { startClamd, stopClamd } from "./clamd.js";
 import { runConversion } from "./convert.js";
 
@@ -104,13 +105,28 @@ async function main(): Promise<void> {
     log("error", "worker error", { err: err.message });
   });
 
+  // Фото и страницы PDF из чата — своим воркером: их ждёт человек.
+  const chatWorker = new Worker<ChatFileJobData>(CHAT_FILE_QUEUE_NAME, (job) => runChatFileJob(job.data), {
+    connection: { url: redisUrl, maxRetriesPerRequest: null },
+    concurrency: 2,
+  });
+  chatWorker.on("failed", (job, err) => {
+    log("error", "chat file failed", { jobId: job?.id, type: job?.data.type, err: err.message });
+  });
+  chatWorker.on("completed", (job) => {
+    log("info", "chat file done", { jobId: job.id, type: job.data.type, ms: (job.finishedOn ?? 0) - job.timestamp });
+  });
+  chatWorker.on("error", (err) => {
+    log("error", "chat worker error", { err: err.message });
+  });
+
   log("info", "converter ready — слушаю очередь", { queue: CONVERT_QUEUE_NAME });
 
   await new Promise<void>((resolve) => {
     const shutdown = (signal: string) => {
       log("info", "shutting down", { signal });
       stopClamd();
-      void worker.close().finally(resolve);
+      void Promise.allSettled([worker.close(), chatWorker.close()]).then(() => resolve());
     };
     process.on("SIGTERM", () => shutdown("SIGTERM"));
     process.on("SIGINT", () => shutdown("SIGINT"));

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { assignTints } from "@/shared/ui/role-mark";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -172,6 +173,8 @@ function EgressStage({
   const [stage, setStage] = useState<LessonStage>("people");
   const [activeActivityId, setActiveActivityId] = useState<string | null>(null);
   const [participants, setParticipants] = useState<ParticipantSnapshot[]>([]);
+  // Сетка в записи не знает урока из адреса — ключи цвета у неё без него.
+  assignTints(undefined, participants);
 
   // Тот же редьюсер presence-сообщений, что в живом уроке (`RoomPage.tsx`)
   // — recorder получает те же broadcast-события (`rooms/ws.ts`: он сидит на

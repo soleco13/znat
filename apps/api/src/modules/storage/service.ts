@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { statfs } from "node:fs/promises";
 import path from "node:path";
 import type { StorageAdapter } from "./adapter.js";
@@ -39,6 +40,11 @@ const SAFE_EXTENSIONS = new Set([
 export function safeStorageName(suggestedName: string): string {
   const ext = path.extname(suggestedName).toLowerCase();
   return `file${SAFE_EXTENSIONS.has(ext) ? ext : ".bin"}`;
+}
+
+/** Ключ для файла, который запишет конвертер, — той же формы, что выдаёт адаптер. */
+export function newFileKey(schoolId: string, suggestedName: string): string {
+  return path.posix.join(schoolId, `${randomUUID()}${path.extname(safeStorageName(suggestedName))}`);
 }
 
 const GB = 1024 * 1024 * 1024;

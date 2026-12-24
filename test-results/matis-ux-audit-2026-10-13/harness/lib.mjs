@@ -86,7 +86,7 @@ const UI_STATE = `(() => {
   return {
     path: location.pathname,
     inRoom: !!document.querySelector('[aria-label="Чат"]'),
-    deviceCheck: [...document.querySelectorAll('button')].some(b => b.innerText.includes('Присоединиться')),
+    deviceCheck: [...document.querySelectorAll('button')].some(b => b.innerText.includes('Войти в урок')),
     overlayReconnect: has('Связь прервалась'),
     pills: ['Переподключение…','Подключение…','Восстанавливаем звук и видео…'].filter(has),
     takenOver: has('Урок открыт в другом окне'),
@@ -149,9 +149,9 @@ export async function login(p, email = "teacher@school.dev", pw = "password123")
   await p.click("document.querySelector('button[type=submit]')");
   return (await waitFor(() => p.eval("location.pathname.startsWith('/lessons')"), 30000)).ok;
 }
-/** Экран проверки устройств: выставить камеру/микрофон и нажать «Присоединиться». */
+/** Экран проверки устройств: выставить камеру/микрофон и нажать «Войти в урок». */
 export async function passDeviceCheck(p, { cam = true, mic = true } = {}, timeoutMs = 45000) {
-  const r = await waitFor(async () => (await inRoom(p)) || p.eval(`!!${byText("button", "Присоединиться")}`), timeoutMs);
+  const r = await waitFor(async () => (await inRoom(p)) || p.eval(`!!${byText("button", "Войти в урок")}`), timeoutMs);
   if (!r.ok) return false;
   if (await inRoom(p)) return true;
   await sleep(1200);
@@ -160,7 +160,7 @@ export async function passDeviceCheck(p, { cam = true, mic = true } = {}, timeou
     if (st !== null && (st === "true") !== want) await p.click(byLabel(label));
   }
   await sleep(400);
-  await p.click(byText("button", "Присоединиться"));
+  await p.click(byText("button", "Войти в урок"));
   return (await waitFor(() => inRoom(p), timeoutMs)).ok;
 }
 export async function teacherJoin(p, opts) {
@@ -170,13 +170,11 @@ export async function teacherJoin(p, opts) {
 }
 export async function guestEnter(p, name, opts) {
   await p.goto(`${ORIGIN}${JOIN}`);
-  const r = await waitFor(() => p.eval(`!!document.querySelector('input[placeholder="Имя и фамилия"]') || !!${byText("button", "Присоединиться")} || !!${byLabel("Чат")}`), 45000);
+  const r = await waitFor(() => p.eval(`!!document.querySelector('input[placeholder="Ваше имя"]') || !!${byText("button", "Войти в урок")} || !!${byLabel("Чат")}`), 45000);
   if (!r.ok) return false;
-  if (await p.eval(`!!document.querySelector('input[placeholder="Имя и фамилия"]')`)) {
-    await p.click(`document.querySelector('input[placeholder="Имя и фамилия"]')`); await p.type(name);
-    await p.click(`document.querySelector('[role=checkbox]')`);
-    await sleep(300);
-    await p.click("document.querySelector('button[type=submit]')");
+  if (await p.eval(`!!document.querySelector('input[placeholder="Ваше имя"]')`)) {
+    await p.click(`document.querySelector('input[placeholder="Ваше имя"]')`);
+    await p.eval("document.querySelector('.le-name').select()"); await p.type(name);
   }
   return passDeviceCheck(p, opts);
 }

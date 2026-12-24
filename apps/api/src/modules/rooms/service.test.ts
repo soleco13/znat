@@ -83,6 +83,9 @@ const {
       if (latest && latest.leftAt !== null) latest.leftAt = null;
     }),
     insertChatMessage: vi.fn(),
+    findUnsentChatFile: vi.fn(),
+    findChatFile: vi.fn(),
+    restoreChatMessage: vi.fn(),
     listChatMessages: vi.fn(),
     softDeleteChatMessage: vi.fn(),
     countOpenSessions: vi.fn(),
@@ -155,6 +158,7 @@ vi.mock("./presence.js", async () => {
   const currentActivities = new Map<string, string>();
   const activitiesOverShare = new Set<string>();
   const chatLocks = new Set<string>();
+  const chatFilesLocks = new Set<string>();
   const chatIdem = new Map<string, string>();
   const chatRate = new Map<string, number>();
   const leftMarks = new Set<string>();
@@ -268,6 +272,11 @@ vi.mock("./presence.js", async () => {
       if (locked) chatLocks.add(lessonId);
       else chatLocks.delete(lessonId);
     }),
+    isChatFilesLocked: vi.fn(async (lessonId: string) => chatFilesLocks.has(lessonId)),
+    setChatFilesLocked: vi.fn(async (lessonId: string, locked: boolean) => {
+      if (locked) chatFilesLocks.add(lessonId);
+      else chatFilesLocks.delete(lessonId);
+    }),
     isEntryLocked: vi.fn(async (lessonId: string) => entryLocks.has(lessonId)),
     isAdmitted: vi.fn(async () => false),
     listSessionSlots: vi.fn(async (lessonId: string, userId: string) => new Map(sessionSlots.get(`${lessonId}:${userId}`) ?? [])),
@@ -363,6 +372,7 @@ vi.mock("./presence.js", async () => {
       currentActivities.clear();
       activitiesOverShare.clear();
       chatLocks.clear();
+      chatFilesLocks.clear();
       newGuests.clear();
     },
   };
@@ -761,6 +771,7 @@ describe("Э12.4: гость на уроке — журнал, presence, чат,
       guestId: "guest-1",
       authorName: "Ученик",
       body: "привет",
+      fileId: null,
     });
     expect(message.userId).toBeNull();
     expect(message.authorName).toBe("Ученик");
@@ -1902,6 +1913,43 @@ describe("закрытие чата учителем", () => {
 
     await roomsService.setChatLocked(SCHOOL_ID, LESSON_ID, teacherToken(), false);
     await roomsService.sendChatMessage(guestActor(), LESSON_ID, "текст");
+  });
+});
+
+describe("файлы в чате", () => {
+  const FILE = "99999999-9999-4999-8999-999999999999";
+  beforeEach(() => {
+    lessonsServiceMock.getLesson.mockResolvedValue(baseLesson());
+    repoMock.insertChatMessage.mockResolvedValue({ id: "m1", lessonId: LESSON_ID, userId: null, body: "", fileId: FILE, createdAt: new Date() });
+  });
+
+  it("запрет файлов: ученик пишет, но файл не загрузит и не отправит; учителя не касается", async () => {
+    await roomsService.join(staffActor(), LESSON_ID);
+    await roomsService.join(guestActor(), LESSON_ID);
+    await expect(roomsService.setChatFilesLocked(SCHOOL_ID, LESSON_ID, studentToken(), true)).rejects.toMatchObject({ statusCode: 403 });
+    await roomsService.setChatFilesLocked(SCHOOL_ID, LESSON_ID, teacherToken(), true);
+
+    await expect(roomsService.assertCanUploadChatFile(guestActor(), LESSON_ID)).rejects.toMatchObject({ code: "chat_files_locked" });
+    await expect(roomsService.sendChatMessage(guestActor(), LESSON_ID, "", undefined, FILE)).rejects.toMatchObject({ code: "chat_files_locked" });
+    await roomsService.sendChatMessage(guestActor(), LESSON_ID, "текст");
+    await roomsService.assertCanUploadChatFile(staffActor(), LESSON_ID);
+    expect((await roomsService.join(guestActor(), LESSON_ID)).chatFilesLocked).toBe(true);
+  });
+
+  it("чужой или уже отправленный файл к сообщению не прикрепить", async () => {
+    await roomsService.join(guestActor(), LESSON_ID);
+    repoMock.findUnsentChatFile.mockResolvedValue(null);
+    await expect(roomsService.sendChatMessage(guestActor(), LESSON_ID, "", undefined, FILE)).rejects.toMatchObject({ code: "chat_file_missing" });
+    expect(repoMock.insertChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("не вошедший в урок и слишком частые загрузки — отказ до приёма файла", async () => {
+    await expect(roomsService.assertCanUploadChatFile(guestActor(), LESSON_ID)).rejects.toMatchObject({ code: "not_in_room" });
+    await roomsService.join(guestActor(), LESSON_ID);
+    vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    for (let i = 0; i < roomsService.CHAT_FILES_PER_PARTICIPANT_WINDOW; i++) await roomsService.assertCanUploadChatFile(guestActor(), LESSON_ID);
+    await expect(roomsService.assertCanUploadChatFile(guestActor(), LESSON_ID)).rejects.toMatchObject({ statusCode: 429 });
+    vi.mocked(Date.now).mockRestore();
   });
 });
 

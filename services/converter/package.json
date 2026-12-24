@@ -10,7 +10,8 @@
     "test": "echo \"no tests yet\""
   },
   "dependencies": {
-    "bullmq": "^6.3.2"
+    "bullmq": "^6.3.2",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",

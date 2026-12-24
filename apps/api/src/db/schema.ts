@@ -296,6 +296,34 @@ export const lessonParticipants = pgTable(
   ],
 );
 
+/**
+ * Файлы чата урока. Строка живёт, пока на неё ссылается сообщение; сами файлы
+ * удаляет `rooms/chat-files.ts` (срок хранения, удалённое сообщение, не
+ * отправленная загрузка). `lessonId` обнуляется с уроком, чтобы файлы на диске
+ * было по чему найти и удалить.
+ */
+export const chatFiles = pgTable(
+  "chat_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id").notNull(),
+    lessonId: uuid("lesson_id").references(() => lessons.id, { onDelete: "set null" }),
+    /** Личность отправителя на уроке: `users.id` персонала или `guest_id` ученика. */
+    uploaderId: uuid("uploader_id").notNull(),
+    kind: text("kind").$type<"photo" | "pdf">().notNull(),
+    name: text("name").notNull(),
+    storageKey: text("storage_key").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    pages: integer("pages"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Истёк срок хранения: файлов на диске нет, сообщение осталось. */
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+  },
+  (t) => [index("chat_files_created_idx").on(t.createdAt)],
+);
+
 export const chatMessages = pgTable(
   "chat_messages",
   {
@@ -314,11 +342,16 @@ export const chatMessages = pgTable(
      */
     authorName: text("author_name"),
     body: text("body").notNull(),
+    /** Один файл — одно сообщение (уникальность ниже). */
+    fileId: uuid("file_id").references(() => chatFiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: uuid("deleted_by").references(() => users.id),
   },
-  (t) => [index("chat_messages_lesson_created_idx").on(t.lessonId, t.createdAt)],
+  (t) => [
+    index("chat_messages_lesson_created_idx").on(t.lessonId, t.createdAt),
+    uniqueIndex("chat_messages_file_idx").on(t.fileId),
+  ],
 );
 
 /**

@@ -10,7 +10,7 @@ set -u
 H=$(cd "$(dirname "$0")" && pwd)
 CTL=$H/ctl
 WHO="teacher s1 s2"
-ORIGIN=http://172.31.0.1:3100
+ORIGIN=${STAND_ORIGIN:-http://172.31.0.1:3100}
 case "$1" in
 up)
   docker network inspect ux-net >/dev/null 2>&1 || docker network create --subnet 172.31.0.0/24 --gateway 172.31.0.1 ux-net >/dev/null

@@ -370,7 +370,13 @@ export function RoomVideoGrid({
 
         {speaking ? (
           <span
-            className="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-inset ring-primary"
+            className={cn(
+              "pointer-events-none absolute inset-0 rounded-[inherit]",
+              // На синей плитке без камеры синяя обводка не видна — отделяем её светлой линией.
+              videoVisible
+                ? "ring-2 ring-inset ring-primary"
+                : "shadow-[inset_0_0_0_3px_hsl(var(--primary-ink)),inset_0_0_0_5px_hsl(var(--card))]",
+            )}
             aria-hidden
           />
         ) : null}

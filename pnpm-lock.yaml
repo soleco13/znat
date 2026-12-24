@@ -337,6 +337,9 @@ importers:
       bullmq:
         specifier: ^6.3.2
         version: 6.3.2(ioredis@6.0.0)(pg@8.23.0)
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@22.20.1)
     devDependencies:
       '@types/node':
         specifier: ^22.10.5

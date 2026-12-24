@@ -68,8 +68,7 @@ import {
 import { useGuestSessionStore } from "@/features/guest/guest-session-store";
 import { Button } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/shared/ui/empty";
-import { StatusScreen } from "@/shared/ui/status-screen";
+import { LessonMessage } from "@/shared/ui/lesson-screen";
 import { NoticeBadges } from "@/shared/ui/notice-center";
 import { notify, useNoticeOffset } from "@/shared/ui/notify";
 import { Sheet, SheetContent, SheetTitle } from "@/shared/ui/sheet";
@@ -85,7 +84,9 @@ import { listLessonActivities, showActivityToClass } from "../materials/activity
 import { ActivityStage, Board, LessonSettingsDialog, prefetchLessonStage } from "./lazy-stage.js";
 import { PanelNotice, PanelShell, usePanelNotice } from "./side-panel/PanelShell.js";
 import { LivePeoplePanel, PeoplePanel, type PeoplePanelProps } from "./side-panel/PeoplePanel.js";
-import { ChatPanel } from "./side-panel/ChatPanel.js";
+import { assignTints } from "@/shared/ui/role-mark";
+import { ChatPanel, type PendingChat } from "./side-panel/ChatPanel.js";
+import { startChatFiles } from "./side-panel/chat-files.js";
 import { MaterialsPanel } from "./side-panel/MaterialsPanel.js";
 import { playRecordingSound } from "./recording-sound.js";
 import { playLessonSignal, setSignalOutput } from "./participant-sound.js";
@@ -131,7 +132,7 @@ import { currentTabId, renewTabId } from "./tab-id.js";
 import { prepareNoise, NoiseSuppressionController, effectiveNoise, schoolNoiseMode } from "./noise-suppression.js";
 import { ScreenShareStopSweep } from "./screen-share-stop.js";
 import { MEDIA_CONNECT_OPTIONS, MEDIA_RECONNECT_POLICY, MediaRecovery } from "./MediaRecovery.js";
-import {
+import { readJoinPath,
   clearRejoinState,
   readJoinDefaults,
   readRejoinState,
@@ -324,25 +325,28 @@ type PermissionKey = "canDraw" | "canSpeak" | "canShareScreen" | "canPublishVide
 
 const REMOVED_SCREEN = {
   title: "Вас удалили из урока",
-  text: "Учитель удалил вас из урока. Если это ошибка — напишите учителю.",
+  text: "Если это ошибка, напишите учителю.",
 };
 
 const UNASSIGNED_SCREEN = {
-  title: "Аудитория больше не закреплена за вами",
-  text: "Администратор изменил список учителей этой аудитории. Если это ошибка — напишите ему.",
+  title: "Аудитория больше не ваша",
+  text: "Администратор изменил список учителей. Если это ошибка, напишите ему.",
 };
 
 const LINK_ROTATED_SCREEN = {
-  title: "Ссылка на урок изменилась",
-  text: "Учитель выдал новую ссылку на урок. Попросите её у учителя и войдите заново.",
+  title: "Ссылка изменилась",
+  text: "Попросите у учителя новую.",
 };
 
+/** `relink` — поможет войти по ссылке ещё раз: под текстом кнопка «Войти». */
+type BlockedScreen = { title: string; text: string; relink?: boolean };
+
 /** Отказ во входе, который повтором не исправить, — экран вместо «Повторить». */
-function blockedScreenFor(err: unknown): { title: string; text: string } | null {
+function blockedScreenFor(err: unknown): BlockedScreen | null {
   if (err instanceof ApiError && err.code === "guest_link_rotated") return LINK_ROTATED_SCREEN;
   // Гостевая сессия истекла — повтором не войти, нужна ссылка заново.
   if (err instanceof ApiError && err.status === 401 && err.code === "invalid_guest_session") {
-    return { title: "Нужно войти заново", text: "Откройте ссылку на урок ещё раз — так вы вернётесь в урок." };
+    return { title: "Нужно войти заново", text: "Прошлый вход уже не действует.", relink: true };
   }
   // Несколько вкладок с аккаунта (2026-10-17): шестой вход и невидимка при открытых других.
   if (err instanceof ApiError && (err.code === "too_many_sessions" || err.code === "invisible_needs_single_session")) {
@@ -355,10 +359,11 @@ function blockedScreenFor(err: unknown): { title: string; text: string } | null 
     case "lesson_entry_locked":
       return {
         title: "Вход в урок закрыт",
-        text: "Откройте ссылку на урок ещё раз — учитель увидит, что вы хотите войти, и сможет вас впустить.",
+        text: "Войдите ещё раз: учитель увидит запрос и сможет вас впустить.",
+        relink: true,
       };
     case "lesson_full":
-      return { title: "В уроке нет мест", text: err.message };
+      return { title: "В уроке нет мест", text: "Напишите об этом учителю." };
     default:
       return null;
   }
@@ -410,12 +415,16 @@ export function RoomPage() {
   const panelNotice = usePanelNotice();
 
   const [participants, setParticipants] = useState<ParticipantSnapshot[]>([]);
+  // До отрисовки: плитки, список и меню берут уже выданный цвет. Повторный вызов ничего не меняет.
+  assignTints(lessonId, participants);
   const [lessonMode, setLessonMode] = useState<LessonMode>("lecture");
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const [chatDraft, setChatDraft] = useState("");
   /** Отправленные, но ещё не подтверждённые сервером сообщения — видны бледными. */
   /** Свои сообщения в пути; `failed` — не ушло, ждёт «Повторить» или «Удалить». */
-  const [chatPending, setChatPending] = useState<{ id: string; body: string; failed?: boolean }[]>([]);
+  const [chatPending, setChatPending] = useState<PendingChat[]>([]);
+  const chatRef = useRef(chat);
+  chatRef.current = chat;
   const [chatSeen, setChatSeen] = useState(0);
   const [deckStatuses, setDeckStatuses] = useState<Record<string, DeckProgressEvent>>({});
   const [decks, setDecks] = useState<Deck[]>([]);
@@ -424,12 +433,14 @@ export function RoomPage() {
   const [recordingActive, setRecordingActive] = useState(false);
   const [joinFailed, setJoinFailed] = useState(false);
   /** Войти нельзя и повтор не поможет: удалили из урока, вход закрыт, урок полон. */
-  const [blocked, setBlocked] = useState<{ title: string; text: string } | null>(null);
+  const [blocked, setBlocked] = useState<BlockedScreen | null>(null);
   const [entryLocked, setEntryLocked] = useState(false);
   /** Растёт на каждый `knocks_changed` — плашка «просит войти» перечитывает список. */
   const [knockSignal, setKnockSignal] = useState(0);
   /** Учитель закрыл чат: ученики читают, но не пишут. */
   const [chatLocked, setChatLocked] = useState(false);
+  /** Учитель запретил ученикам файлы: писать можно, скрепки нет. */
+  const [chatFilesLocked, setChatFilesLocked] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<ParticipantSnapshot | null>(null);
   const [media, setMedia] = useState<MediaConnection | null>(null);
   const [clientMediaSettings, setClientMediaSettings] = useState<ClientMediaSettings | null>(null);
@@ -487,7 +498,6 @@ export function RoomPage() {
   const invisibleRef = useRef(false);
   const [lessonTitle, setLessonTitle] = useState<string | null>(null);
   const [lessonJoinPath, setLessonJoinPath] = useState<string | null>(null);
-  const chatEndRef = useRef<HTMLDivElement>(null);
   // Э10-звук: baseline «прошлое состояние записи» на текущее подключение
   // сокета. `null` — ещё не знаем (только что подключились) — в этом
   // случае `recording_status` может быть просто синхронизацией уже идущей
@@ -516,12 +526,22 @@ export function RoomPage() {
    * Новое сообщение — учителю уведомлением (раньше пузырём на плитке автора):
    * сетка камер остаётся чистой. Пока чат открыт — не нужно, сообщение и так видно.
    */
+  /** Одно сообщение приходит дважды (ответ на отправку и канал урока); возвращённое — на своё место. */
+  const addChatMessage = useCallback((message: ChatMessage) => {
+    setChat((prev) => {
+      if (prev.some((m) => m.id === message.id)) return prev;
+      const last = prev[prev.length - 1];
+      const next = [...prev, message];
+      return last && last.createdAt > message.createdAt ? next.sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : next;
+    });
+  }, []);
+
   const showChatNotice = useCallback((message: ChatMessage) => {
     if (drawerRef.current === "chat") return;
     notify(message.authorName, {
       id: `chat-${message.authorId ?? message.authorName}`,
       icon: MessageSquare,
-      text: message.body,
+      text: message.body || (message.file?.kind === "pdf" ? message.file.name : "Фото"),
       duration: CHAT_NOTICE_MS,
       actions: [{ label: "Ответить", onClick: () => setDrawer("chat") }],
     });
@@ -662,12 +682,18 @@ export function RoomPage() {
         break;
       case "chat_message":
         // После переподключения история уже могла подтянуть это сообщение.
-        setChat((prev) => (prev.some((m) => m.id === message.message.id) ? prev : [...prev, message.message]));
-        if (message.message.authorId && message.message.authorId !== selfIdRef.current) {
+        addChatMessage(message.message);
+        if (!message.restored && message.message.authorId && message.message.authorId !== selfIdRef.current) {
           if (soundsRef.current) showChatNotice(message.message);
           // Чат открыт и страница на виду — сообщение и так перед глазами.
           if (drawerRef.current !== "chat" || document.hidden) playLessonSignal("chat", soundsRef.current);
         }
+        break;
+      case "chat_deleted":
+        setChat((prev) => prev.filter((m) => m.id !== message.messageId));
+        break;
+      case "chat_files_locked":
+        setChatFilesLocked(message.locked);
         break;
       case "lesson_mode":
         setLessonMode(message.mode);
@@ -733,7 +759,7 @@ export function RoomPage() {
         showRoomError(message.message);
         break;
     }
-  }, [showChatNotice]);
+  }, [showChatNotice, addChatMessage]);
 
   // Сервер удаляет участника после ~90 с молчания (телефон заснул, сеть
   // пропала) и закрывает его сокет кодом 4003. Входим заново тем же POST
@@ -810,6 +836,7 @@ export function RoomPage() {
         }
         setEntryLocked(data.entryLocked);
         setChatLocked(data.chatLocked ?? false);
+        setChatFilesLocked(data.chatFilesLocked ?? false);
       })
       .catch((err) => {
         const screen = blockedScreenFor(err);
@@ -847,6 +874,7 @@ export function RoomPage() {
   useEffect(() => {
     if (!lessonId || !joined || !socketConnected) return;
     let cancelled = false;
+    const before = new Set(chatRef.current.map((m) => m.id));
     loadWithRetry(() => apiFetch<{ items: ChatMessage[] }>(`/lessons/${lessonId}/chat`), "chat")
       .then((data) => {
         if (cancelled) return;
@@ -860,8 +888,12 @@ export function RoomPage() {
         setChat((prev) => {
           const known = new Set(prev.map((m) => m.id));
           const missed = fetched.filter((m) => !known.has(m.id));
-          if (missed.length === 0) return prev;
-          return [...prev, ...missed].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          // Удалённое учителем, пока соединения не было: в свежей истории его нет.
+          const alive = new Set(fetched.map((m) => m.id));
+          const oldest = fetched[0]?.createdAt ?? "";
+          const kept = prev.filter((m) => !before.has(m.id) || alive.has(m.id) || m.createdAt < oldest);
+          if (missed.length === 0 && kept.length === prev.length) return prev;
+          return [...kept, ...missed].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         });
       })
       .catch(() => undefined);
@@ -871,12 +903,16 @@ export function RoomPage() {
   }, [lessonId, joined, socketConnected]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chat, chatPending.length, drawer]);
-
-  useEffect(() => {
-    if (drawer === "chat") setChatSeen(chat.length);
+    // Сообщение удалили — счётчик прочитанных не должен «съесть» следующее новое.
+    setChatSeen((seen) => (drawer === "chat" ? chat.length : Math.min(seen, chat.length)));
   }, [drawer, chat.length]);
+
+  // Файлы чата загружаются и при закрытой панели, до выхода из урока.
+  const showPanelNotice = panelNotice.show;
+  useEffect(() => {
+    if (!lessonId || !joined) return;
+    return startChatFiles({ lessonId, onSent: addChatMessage, onProblem: showPanelNotice });
+  }, [lessonId, joined, addChatMessage, showPanelNotice]);
 
   useEffect(() => {
     if (!lessonId) return;
@@ -1163,6 +1199,31 @@ export function RoomPage() {
     }).catch(() => showRoomError(chatLocked ? "Не удалось открыть чат" : "Не удалось закрыть чат"));
   }
 
+  async function setFilesLocked(locked: boolean) {
+    if (!lessonId) return;
+    try {
+      await apiFetch(`/lessons/${lessonId}/chat-files-lock`, { method: "PATCH", body: JSON.stringify({ locked }) });
+      panelNotice.show(locked ? "Ученики больше не могут отправлять файлы" : "Ученики снова могут отправлять файлы", () => void setFilesLocked(!locked));
+    } catch {
+      showRoomError(locked ? "Не удалось запретить файлы" : "Не удалось разрешить файлы");
+    }
+  }
+
+  async function deleteChatMessage(message: ChatMessage) {
+    if (!lessonId) return;
+    try {
+      await apiFetch(`/lessons/${lessonId}/chat/${message.id}`, { method: "DELETE" });
+      setChat((prev) => prev.filter((m) => m.id !== message.id));
+      panelNotice.show("Файл удалён у всех", () => {
+        apiFetch(`/lessons/${lessonId}/chat/${message.id}/restore`, { method: "POST" })
+          .then(() => addChatMessage(message))
+          .catch(() => showRoomError("Не удалось вернуть файл"));
+      });
+    } catch {
+      showRoomError("Не удалось удалить файл");
+    }
+  }
+
   /** Права учителя внешнему участнику — только администратор (сервер проверяет сам). */
   async function setCohost(userId: string, cohost: boolean) {
     if (!lessonId) return;
@@ -1230,7 +1291,7 @@ export function RoomPage() {
     setChatPending((prev) =>
       prev.some((m) => m.id === clientMessageId)
         ? prev.map((m) => (m.id === clientMessageId ? { ...m, failed: false } : m))
-        : [...prev, { id: clientMessageId, body }],
+        : [...prev, { id: clientMessageId, body, at: Date.now() }],
     );
     await apiFetch<ChatMessage>(`/lessons/${lessonId}/chat`, {
       method: "POST",
@@ -1240,7 +1301,7 @@ export function RoomPage() {
         // Своё сообщение — из ответа, не дожидаясь эха по каналу урока: пока
         // тот переподключается, текст пропадал из поля и нигде не появлялся,
         // и его отправляли ещё раз.
-        setChat((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message]));
+        addChatMessage(message);
         setChatPending((prev) => prev.filter((m) => m.id !== clientMessageId));
       })
       .catch((err: unknown) => {
@@ -1450,6 +1511,10 @@ export function RoomPage() {
                   panelNotice.show(chatLocked ? "Ученики снова могут писать" : "Ученики только читают чат");
                 },
               },
+              {
+                label: chatFilesLocked ? "Разрешить файлы ученикам" : "Запретить файлы ученикам",
+                onSelect: () => void setFilesLocked(!chatFilesLocked),
+              },
             ]
           : [];
 
@@ -1511,7 +1576,9 @@ export function RoomPage() {
           onSend={sendChat}
           onRetry={(id, body) => void deliverChat(id, body)}
           onDiscard={(id) => setChatPending((prev) => prev.filter((x) => x.id !== id))}
-          endRef={chatEndRef}
+          filesLocked={chatFilesLocked}
+          onDeleteMessage={isTeacher ? (m) => void deleteChatMessage(m) : undefined}
+          onProblem={panelNotice.show}
           notice={panelNotice.notice ? noticeNode : null}
         />
       ) : null}
@@ -2277,26 +2344,18 @@ export function RoomPage() {
       </AlertDialog>
 
       {mediaTakenOver ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-6">
-          <div
-            role="alertdialog"
-            aria-live="assertive"
-            className="flex w-full max-w-[400px] flex-col items-center gap-3 rounded-xl border border-border bg-card p-6 text-center shadow-lg"
-          >
-            <h2 className="text-lg font-bold tracking-tight">Урок открыт в другом окне</h2>
-            <p className="text-sm text-text-2 [text-wrap:pretty]">
-              Вы вошли в этот урок с другой вкладки, поэтому здесь звук и видео выключены.
-            </p>
-            <Button
-              className="h-9 px-3.5 text-sm"
-              onClick={() => {
+        <div className="fixed inset-0 z-50 overflow-auto" role="alertdialog" aria-label="Урок открыт в другом окне">
+          <LessonMessage
+            title="Урок открыт в другом окне"
+            text="Здесь звук и видео выключены."
+            action={{
+              label: "Продолжить здесь",
+              onClick: () => {
                 setMediaTakenOver(false);
                 setMediaResumeSignal((n) => n + 1);
-              }}
-            >
-              Продолжить здесь
-            </Button>
-          </div>
+              },
+            }}
+          />
         </div>
       ) : null}
 
@@ -2304,36 +2363,22 @@ export function RoomPage() {
   );
 
   if (blocked) {
+    const joinPath = blocked.relink && isGuest ? (enteredViaPath ?? readJoinPath(lessonId)) : null;
     return (
-      <StatusScreen>
-        <Empty className="p-0 md:p-0">
-          <EmptyHeader>
-            <EmptyTitle as="h1">{blocked.title}</EmptyTitle>
-            <EmptyDescription>{blocked.text}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </StatusScreen>
+      <LessonMessage
+        title={blocked.title}
+        text={blocked.relink && !joinPath ? `${blocked.text} Откройте ссылку на урок ещё раз.` : blocked.text}
+        action={joinPath ? { label: "Войти", onClick: () => window.location.assign(joinPath) } : undefined}
+      />
     );
   }
 
   if (leftAsGuest) {
-    return (
-      <StatusScreen>
-        <Empty className="p-0 md:p-0">
-          <EmptyHeader>
-            <EmptyTitle as="h1">Вы вышли из урока</EmptyTitle>
-            <EmptyDescription>Если вышли случайно — вернитесь, урок продолжается.</EmptyDescription>
-          </EmptyHeader>
-          {/* Гостевая сессия этого урока (кука) ещё жива: перезагрузка снова
-              проверит её на сервере (удалён, вход закрыт, ссылка сменилась —
-              покажет причину) и откроет проверку устройств. Чужой урок так не
-              открыть: доступ решает кука, а не id в адресе. */}
-          <Button className="h-11 px-5 text-[15px]" onClick={() => window.location.reload()}>
-            Вернуться в урок
-          </Button>
-        </Empty>
-      </StatusScreen>
-    );
+    // Гостевая сессия этого урока (кука) ещё жива: перезагрузка снова
+    // проверит её на сервере (удалён, вход закрыт, ссылка сменилась —
+    // покажет причину) и откроет проверку устройств. Чужой урок так не
+    // открыть: доступ решает кука, а не id в адресе.
+    return <LessonMessage title="Вы вышли из урока" action={{ label: "Вернуться", onClick: () => window.location.reload() }} />;
   }
 
   if (!deviceCheckDone) {

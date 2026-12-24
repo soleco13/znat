@@ -58,6 +58,8 @@ const envSchema = z.object({
   RATE_LIMIT_GUEST_ENTRY_PER_MINUTE: z.coerce.number().int().min(1).default(300),
   /** Сколько дней хранить сообщения чата урока (152-ФЗ: персональные данные не хранятся бессрочно). */
   CHAT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
+  /** Сколько дней хранить фото и PDF из чата; текст сообщения остаётся. */
+  CHAT_FILE_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   COOKIE_SECRET: z.string().min(32),
   STORAGE_ROOT: z.string().min(1).default("/data/assets"),
   /**

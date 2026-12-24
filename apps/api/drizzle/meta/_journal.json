@@ -351,6 +351,13 @@
       "when": 1798024100883,
       "tag": "0049_lesson_teachers",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798121086725,
+      "tag": "0050_chat_files",
+      "breakpoints": true
     }
   ]
 }

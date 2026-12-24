@@ -9,7 +9,7 @@
  * S3 конвертеру не нужен: он всегда рядом с диском.
  */
 import { createReadStream } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
@@ -43,6 +43,18 @@ export async function putFile(input: {
   await mkdir(path.dirname(dest), { recursive: true });
   await writeFile(dest, input.data);
   return { storageKey, sizeBytes: input.data.byteLength };
+}
+
+/**
+ * Кладёт файл под ключом, который назначило приложение (файлы чата). Через
+ * временное имя: приложение может спросить файл в момент записи.
+ */
+export async function putFileAs(storageKey: string, data: Buffer): Promise<void> {
+  const dest = resolveKey(storageKey);
+  const part = `${dest}.part`;
+  await mkdir(path.dirname(dest), { recursive: true });
+  await writeFile(part, data);
+  await rename(part, dest);
 }
 
 /** Копирует уже существующий на диске файл (из /tmp) под ключ хранилища. */

@@ -64,7 +64,7 @@ function UserAvatar({
       className={cn("inline-flex shrink-0 items-center justify-center rounded-full", className)}
       style={{ width: size, height: size, backgroundColor: tint.bg, color: tint.fg }}
     >
-      <RoleMark role={role} disc={Math.round(size * (role === "student" ? 0.42 : 0.5))} />
+      <RoleMark role={role} disc={Math.round(size * 0.475)} />
     </span>
   );
 }

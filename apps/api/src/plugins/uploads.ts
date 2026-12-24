@@ -1,6 +1,7 @@
 import { Transform, pipeline } from "node:stream";
 import type { FastifyRequest } from "fastify";
 import type { MultipartFile } from "@fastify/multipart";
+import { CHAT_PDF_MAX_MB } from "@school/shared";
 import { AppError } from "./errors.js";
 
 const MB = 1024 * 1024;
@@ -21,6 +22,8 @@ export const UPLOAD_LIMITS = {
   documentImport: 20 * MB,
   /** Презентация урока (§8.1 ТЗ: до 100 МБ) — пишется на диск потоком. */
   deck: 100 * MB,
+  /** Фото или PDF в чат — потоком на диск; фото строже (`rooms/chat-files.ts`). */
+  chatFile: CHAT_PDF_MAX_MB * MB,
   /** Общий `/assets` — потоком на диск. */
   generic: 100 * MB,
 } as const;

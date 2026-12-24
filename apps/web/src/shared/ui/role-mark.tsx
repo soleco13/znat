@@ -1,34 +1,65 @@
 import { useId, type CSSProperties } from "react";
 
 /**
- * Цвет участника — пара «фон / знак» из спокойных оттенков фирменных синего,
- * бирюзового и сланцевого: тёмные (--c-primary-hover, --c-teal и их ступени,
- * --c-text-2) с белым знаком и пастельные (--c-primary-light,
- * --c-primary-muted, --c-teal-light, --c-surface-3) со знаком в тон. Цвет
- * закреплён за ключом участника (`participantColorKey`): у человека он
- * одинаков везде — в плитке урока, списке участников, шапке.
+ * Цвета участников (макет одобрен владельцем 2026-12-24): восемь тонов вокруг
+ * фирменного синего с янтарным и коралловым, посчитаны в OKLCH; знак — белый.
+ * Значения для светлой и тёмной темы — index.css.
  */
-const TINTS: ReadonlyArray<{ bg: string; fg: string }> = [
-  { bg: "var(--tint-0-bg)", fg: "var(--tint-0-fg)" },
-  { bg: "var(--tint-1-bg)", fg: "var(--tint-1-fg)" },
-  { bg: "var(--tint-2-bg)", fg: "var(--tint-2-fg)" },
-  { bg: "var(--tint-3-bg)", fg: "var(--tint-3-fg)" },
-  { bg: "var(--tint-4-bg)", fg: "var(--tint-4-fg)" },
-  { bg: "var(--tint-5-bg)", fg: "var(--tint-5-fg)" },
-  { bg: "var(--tint-6-bg)", fg: "var(--tint-6-fg)" },
-  { bg: "var(--tint-7-bg)", fg: "var(--tint-7-fg)" },
-  { bg: "var(--tint-8-bg)", fg: "var(--tint-8-fg)" },
-  { bg: "var(--tint-9-bg)", fg: "var(--tint-9-fg)" },
-];
+const TINT_COUNT = 8;
+export type Tint = { bg: string; fg: string };
+const TINTS: readonly Tint[] = Array.from({ length: TINT_COUNT }, (_, i) => ({ bg: `var(--tint-${i})`, fg: "var(--tint-fg)" }));
 
-/** Цвет по ключу участника (`participantColorKey`). FNV-1a: ровнее раскладывает короткие ключи с общим префиксом. */
-export function tintOf(key: string) {
+/** FNV-1a: ровнее раскладывает короткие ключи с общим префиксом. */
+function preferredTint(key: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) {
     h ^= key.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return TINTS[(h >>> 0) % TINTS.length]!;
+  return (h >>> 0) % TINT_COUNT;
+}
+
+let assignedLesson: string | undefined;
+const assigned = new Map<string, number>();
+
+/**
+ * Раздать цвета участникам урока так, чтобы они не совпадали, пока людей не
+ * больше восьми. Каждый берёт «свой» цвет по ключу, занятый — уступает тому,
+ * кто раньше (сначала персонал, потом по времени входа). Выданный цвет до конца
+ * урока не меняется. Вызывать до отрисовки плиток и списка.
+ */
+export function assignTints(
+  lessonId: string | undefined,
+  participants: ReadonlyArray<{ kind: "staff" | "guest"; userId: string; fullName: string; joinedAt: string }>,
+): void {
+  if (lessonId !== assignedLesson) {
+    assignedLesson = lessonId;
+    assigned.clear();
+  }
+  const keys = [...participants]
+    .sort((a, b) => Number(a.kind === "guest") - Number(b.kind === "guest") || a.joinedAt.localeCompare(b.joinedAt) || a.userId.localeCompare(b.userId))
+    .map((p) => participantColorKey(p, lessonId));
+  const used = new Array<number>(TINT_COUNT).fill(0);
+  for (const key of new Set(keys)) {
+    const own = assigned.get(key);
+    if (own !== undefined) used[own]! += 1;
+  }
+  for (const key of keys) {
+    if (assigned.has(key)) continue;
+    let best = preferredTint(key);
+    // Шаг 3 взаимно прост с 8: обходит все цвета и не берёт соседний тон.
+    for (let n = 1, i = best; n < TINT_COUNT; n++) {
+      i = (i + 3) % TINT_COUNT;
+      if (used[i]! < used[best]!) best = i;
+    }
+    assigned.set(key, best);
+    used[best]! += 1;
+  }
+}
+
+/** Цвет по ключу участника (`participantColorKey`): на уроке — выданный `assignTints`, вне урока — по ключу. */
+export function tintOf(key: string): Tint {
+  return TINTS[assigned.get(key) ?? preferredTint(key)]!;
 }
 
 function normalizeName(name: string): string {
@@ -56,61 +87,79 @@ export function markRoleOf(kind: "staff" | "guest", role: string | null | undefi
   return role === "admin" ? "admin" : "teacher";
 }
 
-/** Шапочка ученика добавляет холст сверху; диск при этом того же размера. */
-export const MARK_TOP: Record<MarkRole, number> = { student: -86, teacher: 0, admin: 0 };
+/** Диаметр диска логотипа в единицах рисунка; начало координат — его центр. */
+const DISC = 325;
 
 /**
- * Знак «Матис» по роли. Основа — знак из фавикона
- * (docs/brand/logo/06-favicon.svg): диск, центральный вырез, «спутник»,
- * прорезающий верхний край. Ученику над выемкой добавлена академическая
- * шапочка, учителю — галстук в вырезе, у администратора — обычный знак.
- * Цвет — `currentColor`. `disc` — высота диска в px (общая высота с
- * шапочкой больше); `fit` — предел общей высоты, например `80%` от родителя.
+ * Поле рисунка каждой роли: `c` — центр «веса» (среднее по закрашенной площади),
+ * `w`/`h` — размер, симметричный вокруг него. Поэтому обычное выравнивание по
+ * центру ставит в середину плитки центр веса, а не середину рамки: с шапочкой
+ * знак чуть ниже, с книгой чуть выше — на глаз ровно (оптическая центровка).
  */
-export function RoleMark({ role, disc, fit }: { role: MarkRole; disc: number; fit?: string }) {
-  const maskId = `mark-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const top = MARK_TOP[role];
-  const full = Math.round((disc * (325 - top)) / 325);
+const BOX: Record<MarkRole, { c: readonly [number, number]; w: number; h: number }> = {
+  student: { c: [3, -75.2], w: 336, h: 498 },
+  teacher: { c: [-0.5, 67.1], w: 430, h: 452 },
+  admin: { c: [5.3, -4], w: 484, h: 456 },
+};
+const BOX_MAX_H = Math.max(...Object.values(BOX).map((b) => b.h));
+
+const LINE = { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round" } as const;
+const SHAPE = { ...LINE, fill: "currentColor" } as const;
+
+/**
+ * Знак «Матис» по роли (макет одобрен 2026-12-24): логотип — диск, вырез и
+ * выемка, прорезающая верхний край, — и деталь роли вокруг него: шапочка
+ * выпускника, раскрытая книга учителя, наушники администратора. Детали
+ * повторяют окружность диска и отстоят от него на один зазор. Цвет —
+ * `currentColor`. `disc` — диаметр диска в px; `fit` — предел общей высоты в
+ * процентах от родителя, одинаковый для всех ролей (диски остаются равными).
+ */
+export function RoleMark({ role, disc, fit }: { role: MarkRole; disc: number; fit?: number }) {
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const { c, w, h } = BOX[role];
+  const full = Math.round((disc * h) / DISC);
   const style: CSSProperties = {
-    height: fit ? `min(${full}px, ${fit})` : full,
-    aspectRatio: `325 / ${325 - top}`,
+    height: fit ? `min(${full}px, ${((fit * h) / BOX_MAX_H).toFixed(1)}%)` : full,
+    aspectRatio: `${w} / ${h}`,
+    maxWidth: "92%",
   };
   return (
-    <svg
-      viewBox={`0 ${top} 325 ${325 - top}`}
-      className="shrink-0"
-      style={style}
-      aria-hidden
-      focusable="false"
-    >
+    <svg viewBox={`${c[0] - w / 2} ${c[1] - h / 2} ${w} ${h}`} className="shrink-0" style={style} aria-hidden focusable="false">
       <defs>
-        <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="325" height="325">
-          <rect width="325" height="325" fill="#fff" />
-          <circle cx="162.5" cy="162.5" r="72" fill="#000" />
-          <circle cx="162.5" cy="14" r="44" fill="#000" />
+        <mask id={`logo-${id}`} maskUnits="userSpaceOnUse" x="-200" y="-200" width="400" height="400">
+          <rect x="-200" y="-200" width="400" height="400" fill="#fff" />
+          <circle r="72" fill="#000" />
+          <circle cy="-148.5" r="44" fill="#000" />
         </mask>
+        {role === "teacher" ? (
+          <mask id={`gap-${id}`} maskUnits="userSpaceOnUse" x="-300" y="-300" width="600" height="600">
+            <rect x="-300" y="-300" width="600" height="600" fill="#fff" />
+            <circle r="186.5" fill="#000" />
+          </mask>
+        ) : null}
       </defs>
-      <circle cx="162.5" cy="162.5" r="162.5" fill="currentColor" mask={`url(#${maskId})`} />
+      <circle r="162.5" fill="currentColor" mask={`url(#logo-${id})`} />
       {role === "student" ? (
         <>
-          <path d="M162.5 -84 L254 -54 L162.5 -24 L71 -54 Z" fill="currentColor" />
-          <path d="M122 -44 L122 -26 Q162.5 -12 203 -26 L203 -44 L162.5 -30 Z" fill="currentColor" />
-          <path
-            d="M162.5 -54 L242 -50 L242 -18"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <circle cx="242" cy="-12" r="11" fill="currentColor" />
+          <path {...SHAPE} strokeWidth="20" d="M0 -312 150 -264 0 -216 -150 -264Z" />
+          <path {...SHAPE} strokeWidth="14" d="M-88 -250H88V-172.9A194 194 0 0 0 -88 -172.9Z" />
+          <path {...LINE} strokeWidth="14" d="M150 -264V-192" />
+          <path fill="currentColor" d="M150 -208c12 14 19 27 19 38a19 19 0 0 1-38 0c0-11 7-24 19-38Z" />
         </>
       ) : role === "teacher" ? (
+        <g mask={`url(#gap-${id})`}>
+          <path {...SHAPE} strokeWidth="24" d="M-22 60V236C-66 206 -132 198 -200 210V56Z" />
+          <path {...SHAPE} strokeWidth="24" d="M22 60V236C66 206 132 198 200 210V56Z" />
+        </g>
+      ) : (
         <>
-          <path d="M145 86 L180 86 L173 114 L152 114 Z" fill="currentColor" />
-          <path d="M152 119 L173 119 L188 192 L162.5 218 L137 192 Z" fill="currentColor" />
+          <path {...LINE} strokeWidth="22" d="M-206.0 0.0A206 206 0 0 1 206.0 -0.0" />
+          <path {...LINE} strokeWidth="46" d="M-205.6 47.5A211 211 0 0 1 -205.6 -47.5" />
+          <path {...LINE} strokeWidth="46" d="M205.6 -47.5A211 211 0 0 1 205.6 47.5" />
+          <path {...LINE} strokeWidth="15" d="M200.7 46.3A206 206 0 0 1 70.5 193.6" />
+          <path {...LINE} strokeWidth="38" d="M83.8 188.2A206 206 0 0 1 35.8 202.9" />
         </>
-      ) : null}
+      )}
     </svg>
   );
 }

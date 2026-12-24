@@ -6,7 +6,7 @@ import { markRoleOf, RoleMark, tintOf } from "@/shared/ui/role-mark";
 type Size = "lg" | "md" | "sm" | "xs";
 
 /** Высота диска знака в px — не больше; на низких плитках знак ужимается по месту. */
-const DISC_PX: Record<Size, number> = { lg: 134, md: 90, sm: 48, xs: 56 };
+const DISC_PX: Record<Size, number> = { lg: 168, md: 112, sm: 56, xs: 48 };
 /**
  * Поля сверху и снизу под метки плитки («говорит», рука) и подпись с именем —
  * знак центрируется между ними и не налезает (телефон в альбомной ориентации).
@@ -38,7 +38,7 @@ export function ParticipantPlaceholder({
       <RoleMark
         role={markRoleOf(participant.kind, participant.role)}
         disc={DISC_PX[size]}
-        fit="85%"
+        fit={90}
       />
     </span>
   );

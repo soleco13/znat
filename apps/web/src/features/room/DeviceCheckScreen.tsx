@@ -1,41 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { errorFields, track } from "@/shared/telemetry";
 import { installCameraFallback, parkCamera, releaseParkedCamera } from "./camera-open.js";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Camera,
-  CameraOff,
-  EyeOff,
-  Mic,
-  MicOff,
-  Play,
-  RotateCcw,
-  Square,
-  Volume2,
-} from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+// Значки — те же, что на кнопках урока (MicControls, CameraControls, RoomPage).
+import { Mic, MicOff, Settings, Video, VideoOff, X } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { cn } from "@/lib/utils";
-import { Alert, AlertDescription } from "@/shared/ui/alert";
-import { Button } from "@/shared/ui/button";
-import { ButtonGroup } from "@/shared/ui/button-group";
-import { Card } from "@/shared/ui/card";
-import { Label } from "@/shared/ui/label";
-import { Toggle } from "@/shared/ui/toggle";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
-import { BrandMark } from "@/shared/ui/brand-mark";
+import { LessonScreen } from "@/shared/ui/lesson-screen";
+import { Loader } from "@/shared/ui/loader";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select";
 
 type PermissionState = "idle" | "requesting" | "granted" | "denied" | "unavailable";
-type EchoState = "idle" | "recording" | "ready" | "playing";
+type EchoState = "idle" | "recording" | "playing";
 
-const RECORD_MS = 3000;
-const METER_BARS = 40;
+const RECORD_SECONDS = 3;
 
 export type DeviceCheckResult = {
   micDeviceId: string | null;
@@ -164,10 +143,22 @@ function makeBeep(): string {
   return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
 }
 
+/** Вход по ссылке: имя вводят на том же экране (макет docs/mockups/lesson-entry, 2026-12-24). */
+export type GuestEntry = {
+  name: string;
+  onNameChange: (name: string) => void;
+  maxLength: number;
+  /** Идёт вход — экран остаётся на месте, крутится кнопка. */
+  busy: boolean;
+  error: string | null;
+  /** Ссылка урока: после «Я учитель» она же пускает его учителем. */
+  linkPath: string;
+};
+
 /**
- * Экран проверки устройств перед входом в урок (Э2.4 — микрофон, Э5.4 —
- * камера, Э11 — динамики + новый layout): две колонки — крупное превью
- * камеры слева, микрофон и динамики справа, заметная кнопка входа снизу.
+ * Экран входа в урок (Э2.4, Э5.4, Э11; новый вид 2026-12-24): превью камеры,
+ * три круглые кнопки — микрофон, камера, устройства — и вход. Выбор устройств,
+ * проверка звука и голоса — в окне «Устройства».
  *
  * Камера и микрофон здесь — локальный просмотр себя: `getUserMedia`-поток
  * никуда не уходит, LiveKit и сервера не касается (право публиковать видео
@@ -184,11 +175,14 @@ export function DeviceCheckScreen({
   defaultMicOn = true,
   saved = null,
   allowInvisible = false,
+  guest,
 }: {
   onContinue: (result: DeviceCheckResult) => void;
   lessonTitle?: string | null;
   /** Что человек выбрал на этом устройстве в прошлый раз (`readJoinDefaults`). */
   saved?: { micId?: string | null; camId?: string | null; spkId?: string | null; micGranted?: boolean; camGranted?: boolean } | null;
+  /** Ученик по ссылке: поле имени, согласие и «Я учитель». */
+  guest?: GuestEntry;
   /** Администратор: кнопка «Войти невидимкой» (только смотреть, слушать и писать в чат). */
   allowInvisible?: boolean;
   /** Учителю/админу камера включается сразу (они всегда публикуют видео); ученику — по кнопке. Прошлый выбор человека важнее. */
@@ -210,14 +204,22 @@ export function DeviceCheckScreen({
   const [micEnabled, setMicEnabled] = useState(defaultMicOn);
   const [micError, setMicError] = useState<string | null>(null);
   const [echoState, setEchoState] = useState<EchoState>("idle");
-  const [voiceDetected, setVoiceDetected] = useState(false);
+  /** Микрофон действительно слушается: до нажатия на странице браузер может держать анализ звука на паузе. */
+  const [listening, setListening] = useState(false);
+  /** Голос уже услышали — подсказку «Скажите что-нибудь» больше не показываем. */
+  const [heard, setHeard] = useState(false);
+  /** Браузер сейчас спрашивает доступ (а не просто открывает разрешённое). */
+  const [prompting, setPrompting] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const [beeping, setBeeping] = useState(false);
+  const [recordLeft, setRecordLeft] = useState(0);
 
   const [camPermission, setCamPermission] = useState<PermissionState>("idle");
   const [camDevices, setCamDevices] = useState<MediaDeviceInfo[]>([]);
   const [camId, setCamId] = useState<string>(saved?.camId ?? "");
   const [camPick, setCamPick] = useState<string>(saved?.camId ?? "");
   const [camEnabled, setCamEnabled] = useState(defaultCameraOn);
-  const [camError, setCamError] = useState<string | null>(null);
+  const [camError, setCamError] = useState<{ title: string; text?: string } | null>(null);
 
   const [spkDevices, setSpkDevices] = useState<MediaDeviceInfo[]>([]);
   const [spkId, setSpkId] = useState<string>(saved?.spkId ?? "");
@@ -227,14 +229,15 @@ export function DeviceCheckScreen({
   const analyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef<number | null>(null);
   const levelPeakRef = useRef(0);
-  const voiceRef = useRef(false);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const heardRef = useRef(false);
+  const levelRef = useRef<HTMLSpanElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioElRef = useRef<HTMLAudioElement>(null);
   const objectUrlRef = useRef<string | null>(null);
   const beepElRef = useRef<HTMLAudioElement>(null);
   const camStreamRef = useRef<MediaStream | null>(null);
   const camVideoRef = useRef<HTMLVideoElement>(null);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   function stopMeter() {
     if (rafRef.current !== null) {
@@ -242,11 +245,17 @@ export function DeviceCheckScreen({
       rafRef.current = null;
     }
     analyserRef.current = null;
-    voiceRef.current = false;
-    setVoiceDetected(false);
-    audioCtxRef.current?.close().catch(() => undefined);
+    heardRef.current = false;
+    levelPeakRef.current = 0;
+    setHeard(false);
+    setListening(false);
+    const ctx = audioCtxRef.current;
     audioCtxRef.current = null;
-    drawMeter(0);
+    if (ctx) {
+      ctx.onstatechange = null;
+      ctx.close().catch(() => undefined);
+    }
+    showLevel(0);
   }
 
   function stopStream() {
@@ -272,36 +281,9 @@ export function DeviceCheckScreen({
     }
   }
 
-  function drawMeter(level: number) {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const gap = 3;
-    const barW = Math.max(1, (w - gap * (METER_BARS - 1)) / METER_BARS);
-    for (let i = 0; i < METER_BARS; i += 1) {
-      // Колокол по центру: середина реагирует сильнее краёв — «живая» дорожка.
-      const dist = Math.abs(i - (METER_BARS - 1) / 2) / ((METER_BARS - 1) / 2);
-      const shape = 0.35 + 0.65 * Math.cos((dist * Math.PI) / 2);
-      const jitter = 0.75 + 0.25 * Math.sin(i * 12.9898 + level * 40);
-      const active = Math.max(0.06, level * shape * jitter);
-      const barH = Math.max(3, active * h);
-      const y = (h - barH) / 2;
-      ctx.fillStyle = level > 0.04 ? "hsl(142 71% 45%)" : "hsl(220 13% 82%)";
-      const r = Math.max(0, Math.min(barW / 2, barH / 2, 2));
-      ctx.beginPath();
-      ctx.roundRect(i * (barW + gap), y, barW, barH, r);
-      ctx.fill();
-    }
+  /** Громкость голоса — кольцо вокруг кнопки микрофона, мимо React: обновляется каждый кадр. */
+  function showLevel(level: number) {
+    levelRef.current?.style.setProperty("--l", level < 0.04 ? "0" : level.toFixed(2));
   }
 
   function startMeter(stream: MediaStream) {
@@ -313,6 +295,9 @@ export function DeviceCheckScreen({
     source.connect(analyser);
     audioCtxRef.current = audioCtx;
     analyserRef.current = analyser;
+    const onState = () => setListening(audioCtx.state === "running");
+    audioCtx.onstatechange = onState;
+    onState();
 
     const data = new Uint8Array(analyser.frequencyBinCount);
     const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -326,11 +311,10 @@ export function DeviceCheckScreen({
       const rms = Math.sqrt(sumSquares / data.length);
       const level = Math.min(1, rms * 3.2);
       levelPeakRef.current = Math.max(level, levelPeakRef.current * 0.9);
-      drawMeter(reduceMotion ? Math.min(0.5, levelPeakRef.current) : levelPeakRef.current);
-      const voice = levelPeakRef.current > 0.08;
-      if (voice !== voiceRef.current) {
-        voiceRef.current = voice;
-        setVoiceDetected(voice);
+      showLevel(reduceMotion ? Math.min(0.5, levelPeakRef.current) : levelPeakRef.current);
+      if (!heardRef.current && levelPeakRef.current > 0.08) {
+        heardRef.current = true;
+        setHeard(true);
       }
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -359,13 +343,13 @@ export function DeviceCheckScreen({
         (err.name === "NotFoundError" || err.name === "OverconstrainedError")
       ) {
         setMicPermission("unavailable");
-        setMicError("Микрофон не найден.");
+        setMicError("Микрофон не найден");
       } else if (isDeviceBusy(err)) {
         setMicPermission("denied");
-        setMicError("Микрофон занят другой программой. Закройте её и нажмите «Ещё раз».");
+        setMicError("Микрофон занят другой программой");
       } else {
         setMicPermission("denied");
-        setMicError("Нет доступа к микрофону. Разрешите его в браузере и попробуйте снова.");
+        setMicError("Нет доступа к микрофону");
       }
     }
   }
@@ -392,13 +376,13 @@ export function DeviceCheckScreen({
         (err.name === "NotFoundError" || err.name === "OverconstrainedError")
       ) {
         setCamPermission("unavailable");
-        setCamError("Камера не найдена.");
+        setCamError({ title: "Камера не найдена" });
       } else if (isDeviceBusy(err)) {
         setCamPermission("denied");
-        setCamError("Камера не отвечает. Переподключите её или выберите другую и нажмите «Ещё раз».");
+        setCamError({ title: "Камера не отвечает", text: "Закройте другую программу с видео или переподключите камеру" });
       } else {
         setCamPermission("denied");
-        setCamError("Нет доступа к камере. Разрешите её в браузере и попробуйте снова.");
+        setCamError({ title: "Нет доступа к камере", text: "Разрешите её в настройках браузера. Войти можно и без неё" });
       }
     }
   }
@@ -425,6 +409,7 @@ export function DeviceCheckScreen({
       await refreshDeviceLists();
       return;
     }
+    setPrompting((askMic && !micKnown) || (askCam && !camKnown));
     if (askMic) setMicPermission("requesting");
     if (askCam) setCamPermission("requesting");
     let stream: MediaStream | null = null;
@@ -483,9 +468,21 @@ export function DeviceCheckScreen({
   useEffect(() => {
     let cancelled = false;
     releaseParkedCamera();
-    void start(() => cancelled);
+    void start(() => cancelled).finally(() => {
+      if (!cancelled) setPrompting(false);
+    });
+    // Экран открывается сразу по ссылке, без нажатий: анализ звука браузер
+    // может включить только после первого действия на странице.
+    const wake = () => {
+      if (audioCtxRef.current?.state === "suspended") void audioCtxRef.current.resume().catch(() => undefined);
+    };
+    document.addEventListener("pointerdown", wake);
+    document.addEventListener("keydown", wake);
     return () => {
       cancelled = true;
+      document.removeEventListener("pointerdown", wake);
+      document.removeEventListener("keydown", wake);
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
       stopMeter();
       stopStream();
       stopCamStream();
@@ -517,7 +514,6 @@ export function DeviceCheckScreen({
   function handleMicDeviceChange(deviceId: string) {
     setMicId(deviceId);
     setMicPick(deviceId);
-    setEchoState("idle");
     openMic(deviceId);
   }
 
@@ -529,7 +525,7 @@ export function DeviceCheckScreen({
 
   function startEchoTest() {
     const stream = streamRef.current;
-    if (!stream || echoState === "recording") return;
+    if (!stream || echoState !== "idle") return;
     if (objectUrlRef.current) {
       URL.revokeObjectURL(objectUrlRef.current);
       objectUrlRef.current = null;
@@ -545,19 +541,29 @@ export function DeviceCheckScreen({
       const url = URL.createObjectURL(blob);
       objectUrlRef.current = url;
       if (audioElRef.current) audioElRef.current.src = url;
-      setEchoState("ready");
+      // Записали — сразу даём послушать, второй кнопки не нужно.
+      playEcho();
     };
     recorder.start();
     setEchoState("recording");
-    setTimeout(() => {
+    setRecordLeft(RECORD_SECONDS);
+    let left = RECORD_SECONDS;
+    recordTimerRef.current = setInterval(() => {
+      left -= 1;
+      if (left > 0) return setRecordLeft(left);
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
       if (recorderRef.current === recorder && recorder.state === "recording") recorder.stop();
-    }, RECORD_MS);
+    }, 1000);
   }
 
   function playEcho() {
-    void applySink(audioElRef.current);
-    audioElRef.current?.play();
+    const el = audioElRef.current;
+    if (!el) return setEchoState("idle");
     setEchoState("playing");
+    void applySink(el)
+      .then(() => el.play())
+      .catch(() => setEchoState("idle"));
   }
 
   async function applySink(el: HTMLMediaElement | null) {
@@ -571,10 +577,13 @@ export function DeviceCheckScreen({
   function testSpeaker() {
     const el = beepElRef.current;
     if (!el) return;
-    void applySink(el).then(() => {
-      el.currentTime = 0;
-      void el.play();
-    });
+    setBeeping(true);
+    void applySink(el)
+      .then(() => {
+        el.currentTime = 0;
+        return el.play();
+      })
+      .catch(() => setBeeping(false));
   }
 
   function handleContinue(invisible = false) {
@@ -604,355 +613,232 @@ export function DeviceCheckScreen({
   const camActive = camPermission === "granted" && camEnabled;
   const micActive = micPermission === "granted" && micEnabled;
   const camFailed = camPermission === "denied" || camPermission === "unavailable";
-  const micDeviceLabel =
-    micDevices.find((d) => d.deviceId === micId)?.label || (micActive ? "Системный микрофон" : "—");
-  const camDeviceLabel =
-    camDevices.find((d) => d.deviceId === camId)?.label || (camActive ? "Системная камера" : "—");
+  const micFailed = micPermission === "denied" || micPermission === "unavailable";
+  /** Человек (или браузер) запретил и то и другое — одно объяснение вместо двух. */
+  const bothDenied = camPermission === "denied" && micPermission === "denied";
+
+  // Войти не вышло — экран остался: камеру, отданную уроку, забираем обратно.
+  const error = guest?.error ?? null;
+  const busy = guest?.busy ?? false;
+  useEffect(() => {
+    if (!busy && error && camActive && !camStreamRef.current) void openCam(camPick || null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, error]);
+
+  async function retryBoth() {
+    await openMic(micPick || null);
+    await openCam(camPick || null);
+  }
+
+  const say = prompting
+    ? { title: "Разрешите доступ", text: "Браузер спросит про камеру и микрофон" }
+    : camPermission === "requesting"
+      ? { title: "Включаем камеру…" }
+      : bothDenied
+        ? { title: "Нет доступа", text: "Разрешите камеру и микрофон в настройках браузера. Войти можно и без них" }
+        : camFailed && camError
+          ? camError
+          : { title: "Камера выключена" };
+  const canRetry = !prompting && camFailed;
+  const hear = bothDenied ? null : micFailed ? micError : micActive && listening ? (heard ? "Вас слышно" : "Скажите что-нибудь") : null;
+
+  const aside = guest ? (
+    // Учитель открыл ссылку своего урока, не войдя в кабинет, — и вёл урок
+    // «Учеником 1» без прав и с камерой ученика (2026-12-11). После входа эта
+    // же ссылка пускает его как учителя.
+    <Link to="/login" state={{ from: guest.linkPath }} className="le-link">
+      Я учитель
+    </Link>
+  ) : null;
 
   return (
-    // Э14: экран обязан целиком помещаться в окно на любом устройстве — ни
-    // прокрутки страницы, ни внутренних скроллов (ученик ничего не должен
-    // «потерять» за краем). Корень фиксирован по высоте `h-dvh`; на телефоне
-    // и планшете в портрете сжимается только превью камеры (`flex-1`),
-    // карточки микрофона и динамиков занимают ровно свою высоту. Вариант
-    // `short:` (max-height 560px) уплотняет всё в альбомной ориентации.
-    <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      {/* На низком экране шапки нет — название урока уезжает в футер. */}
-      <header className="shrink-0 border-b border-border bg-card short:hidden">
-        <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-3 px-4 sm:h-16">
-          <BrandMark className="size-9 text-primary" />
-          <div className="min-w-0">
-            <p className="text-[13px] text-muted-foreground">Подключение к уроку</p>
-            <p className="truncate font-heavy text-foreground">{lessonTitle || "Проверка устройств"}</p>
-          </div>
-        </div>
-      </header>
-
-      <main className="flex min-h-0 flex-1 justify-center p-3 sm:p-4 lg:items-center short:p-2">
-        {/* Телефон/планшет в портрете — колонка: камера сверху, под ней
-            микрофон и динамики (на планшете — рядом). От lg и на низком
-            экране — прежняя сетка «камера слева, звук справа». */}
-        <div className="flex h-full min-h-0 w-full max-w-4xl flex-col gap-3 lg:grid lg:max-h-[28rem] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] short:grid short:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] short:gap-2">
-          {/* ---------- Камера ---------- */}
-          <Card className="relative min-h-28 flex-1 overflow-hidden bg-slate-900 lg:h-full lg:min-h-0 short:h-full short:min-h-0">
-            <div
-              className={cn(
-                "absolute inset-0 grid place-items-center bg-surface-2 transition-opacity motion-reduce:transition-none",
-                camActive && "opacity-0",
-              )}
-            >
-              <div
-                className={cn(
-                  "flex flex-col items-center gap-2 text-center",
-                  // Маленькое превью: плашка ошибки внизу важнее заглушки.
-                  camFailed && "hidden sm:flex short:hidden",
-                )}
-              >
-                <CameraOff className="size-6 text-muted-foreground short:size-5" aria-hidden />
-                <p className="text-sm font-semibold text-foreground">
-                  {camPermission === "requesting" ? "Запрашиваем доступ…" : "Камера выключена"}
-                </p>
-              </div>
-            </div>
-
-            <video
-              ref={camVideoRef}
-              autoPlay
-              playsInline
-              muted
-              className={cn(
-                "absolute inset-0 size-full -scale-x-100 bg-slate-900 object-cover transition-opacity motion-reduce:transition-none",
-                !camActive && "opacity-0",
-              )}
-            />
-
-            <div
-              role="status"
-              aria-live="polite"
-              className="pointer-events-none absolute left-3 top-3 flex max-w-[calc(100%-4.5rem)] flex-col gap-0.5"
-            >
-              <span
-                className={cn(
-                  "inline-flex w-fit items-center gap-1.5 rounded-pill px-2.5 py-1 text-xs font-semibold",
-                  camActive ? "bg-black/65 text-white" : "bg-card text-foreground",
-                )}
-              >
-                {camActive ? (
-                  <Camera className="size-3.5" aria-hidden />
-                ) : (
-                  <CameraOff className="size-3.5" aria-hidden />
-                )}
-                {camActive ? "Камера включена" : "Камера выключена"}
-              </span>
-              {camActive && (
-                <span className="truncate rounded-pill bg-black/65 px-2.5 py-0.5 text-xs text-white hidden sm:block short:hidden">
-                  {camDeviceLabel}
-                </span>
-              )}
-            </div>
-
-            <Toggle
-              variant="media"
-              size="circle"
-              pressed={camActive}
-              onPressedChange={toggleCam}
-              aria-label="Камера"
-              title={camActive ? "Выключить камеру" : "Включить камеру"}
-              className="absolute right-3 top-3 size-11"
-            >
-              {camActive ? <Camera aria-hidden /> : <CameraOff aria-hidden />}
-            </Toggle>
-
-            {camFailed ? (
-              <div className="absolute inset-x-3 bottom-3">
-                <Alert
-                  variant="warning"
-                  className="bg-card px-3 py-2.5 [&>svg]:left-3 [&>svg]:top-3"
-                >
-                  <AlertTriangle className="size-4" aria-hidden />
-                  <AlertDescription className="flex min-w-0 items-center gap-2 text-xs sm:text-sm">
-                    <span className="min-w-0 flex-1 break-words">{camError}</span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0"
-                      onClick={() => openCam(null)}
-                    >
-                      <RotateCcw aria-hidden /> Ещё раз
-                    </Button>
-                  </AlertDescription>
-                </Alert>
-              </div>
-            ) : camDevices.length > 0 ? (
-              <div className="absolute inset-x-3 bottom-3">
-                <Select value={camId} onValueChange={handleCamDeviceChange}>
-                  <SelectTrigger
-                    aria-label="Выбор камеры"
-                    className="h-10 border-0 bg-card text-xs shadow-sm"
-                  >
-                    <SelectValue placeholder="Камера" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {camDevices.map((d) => (
-                      <SelectItem key={d.deviceId} value={d.deviceId}>
-                        {d.label || "Камера"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+    <LessonScreen aside={aside}>
+      <main className="le-join">
+        <section className={cn("le-cam room-icons", camActive && "on")} aria-label="Камера и микрофон">
+          <video ref={camVideoRef} autoPlay playsInline muted />
+          <div className="le-say">
+            <b role="status">{say.title}</b>
+            {say.text ? <p>{say.text}</p> : null}
+            {canRetry ? (
+              <button type="button" className="le-link" onClick={() => void (bothDenied ? retryBoth() : openCam(null))}>
+                Проверить ещё раз
+              </button>
             ) : null}
-          </Card>
-
-          {/* ---------- Микрофон + Динамики ---------- */}
-          <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:min-h-0 lg:flex-col short:flex short:min-h-0 short:flex-col short:gap-2">
-            <Card className="flex flex-col gap-3 p-3 sm:p-4 justify-center lg:min-h-0 lg:flex-1 short:min-h-0 short:flex-1 short:justify-center short:gap-1.5 short:p-2.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1.5 font-semibold text-foreground">
-                    {micActive ? (
-                      <Mic className="size-4 text-primary" aria-hidden />
-                    ) : (
-                      <MicOff className="size-4 text-muted-foreground" aria-hidden />
-                    )}
-                    {micActive ? "Микрофон включён" : "Микрофон выключен"}
-                  </p>
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted-foreground"
-                  >
-                    {micActive && (
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "size-2 shrink-0 rounded-full transition-colors motion-reduce:transition-none",
-                          voiceDetected ? "bg-success" : "bg-muted-foreground/40",
-                        )}
-                      />
-                    )}
-                    <span className="truncate">
-                      {micPermission === "requesting"
-                        ? "Запрашиваем доступ…"
-                        : micActive && voiceDetected
-                          ? "Слышим вас"
-                          : micDeviceLabel}
-                    </span>
-                  </p>
-                </div>
-                <Toggle
-                  variant="media"
-                  size="circle"
-                  pressed={micActive}
-                  onPressedChange={toggleMic}
-                  aria-label="Микрофон"
-                  title={micActive ? "Выключить микрофон" : "Включить микрофон"}
-                  className="size-11 shrink-0 short:size-9"
-                >
-                  {micActive ? <Mic aria-hidden /> : <MicOff aria-hidden />}
-                </Toggle>
-              </div>
-
-              <div
-                className="rounded-md bg-surface-2 px-2.5 py-2 short:py-1.5"
-                aria-busy={micPermission === "requesting"}
-              >
-                <canvas ref={canvasRef} className="h-8 w-full short:h-5" aria-hidden />
-              </div>
-
-              {micPermission === "denied" || micPermission === "unavailable" ? (
-                <Alert variant="warning" className="px-3 py-2.5 [&>svg]:left-3 [&>svg]:top-3">
-                  <AlertTriangle className="size-4" aria-hidden />
-                  <AlertDescription className="flex min-w-0 items-center gap-2 text-xs sm:text-sm">
-                    <span className="min-w-0 flex-1 break-words">{micError}</span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0"
-                      onClick={() => openMic(null)}
-                    >
-                      <RotateCcw aria-hidden /> Ещё раз
-                    </Button>
-                  </AlertDescription>
-                </Alert>
-              ) : (
-                <div className="flex flex-col gap-2 short:gap-1.5">
-                  <Label
-                    htmlFor="device-check-mic"
-                    className="sr-only text-xs text-muted-foreground sm:not-sr-only short:sr-only"
-                  >
-                    Устройство ввода
-                  </Label>
-                  <Select
-                    value={micId}
-                    onValueChange={handleMicDeviceChange}
-                    disabled={!micActive || micDevices.length < 2}
-                  >
-                    <SelectTrigger id="device-check-mic" className="h-10 text-xs short:h-9">
-                      <SelectValue placeholder="Микрофон" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {micDevices.map((d) => (
-                        <SelectItem key={d.deviceId} value={d.deviceId}>
-                          {d.label || "Микрофон"}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <ButtonGroup aria-label="Проверка голоса" className="w-full">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-10 min-w-0 flex-1 short:h-9 short:px-2 short:text-xs"
-                      onClick={startEchoTest}
-                      disabled={!micActive || echoState === "recording"}
-                    >
-                      {echoState === "recording" ? <Square aria-hidden /> : <Mic aria-hidden />}
-                      {echoState === "recording" ? "Запись… 3 с" : "Записать голос"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-10 min-w-0 flex-1 short:h-9 short:px-2 short:text-xs"
-                      onClick={playEcho}
-                      disabled={echoState !== "ready" && echoState !== "playing"}
-                    >
-                      <Play aria-hidden /> Прослушать
-                    </Button>
-                  </ButtonGroup>
-                </div>
-              )}
-            </Card>
-
-            {/* Динамики: на телефоне и низком экране — одна строка
-                «иконка · выбор устройства · проверить». */}
-            <Card className="flex flex-col justify-center gap-2 p-3 sm:justify-start sm:p-4 lg:justify-center short:justify-center short:p-2.5">
-              <p className="hidden items-center gap-1.5 font-semibold text-foreground sm:flex short:hidden">
-                <Volume2 className="size-4 text-primary" aria-hidden />
-                Динамики
-              </p>
-              <Label
-                htmlFor="device-check-spk"
-                className="sr-only text-xs text-muted-foreground sm:not-sr-only short:sr-only"
-              >
-                Устройство вывода звука
-              </Label>
-              <div className="flex items-center gap-2 sm:flex-col sm:items-stretch short:flex-row short:items-center">
-                <Volume2
-                  className="block size-5 shrink-0 text-primary sm:hidden short:block"
-                  aria-hidden
-                />
-                <Select
-                  value={spkId}
-                  onValueChange={(v) => setSpkId(v)}
-                  disabled={spkDevices.length === 0}
-                >
-                  <SelectTrigger
-                    id="device-check-spk"
-                    className="h-10 min-w-0 flex-1 text-xs sm:flex-none short:h-9 short:flex-1"
-                  >
-                    <SelectValue
-                      placeholder={spkDevices.length ? "Динамики" : "Системные динамики"}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {spkDevices.map((d) => (
-                      <SelectItem key={d.deviceId} value={d.deviceId}>
-                        {d.label || "Динамики"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-10 shrink-0 sm:w-full short:h-9 short:w-auto"
-                  onClick={testSpeaker}
-                >
-                  <Play aria-hidden /> Проверить звук
-                </Button>
-              </div>
-            </Card>
           </div>
-        </div>
+          {hear ? (
+            <div className="le-hear" role="status">
+              {hear}
+              {micFailed ? (
+                <button type="button" onClick={() => void openMic(null)}>
+                  Ещё раз
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {/* `room-icons` + `footer` — движение значков при наведении, как в уроке (index.css). */}
+          <footer className="le-bar">
+            <button
+              type="button"
+              className={cn("le-round", !micActive && "off")}
+              aria-label="Микрофон"
+              aria-pressed={micActive}
+              title={micActive ? "Выключить микрофон" : "Включить микрофон"}
+              disabled={busy || micPermission === "requesting"}
+              onClick={toggleMic}
+            >
+              <span ref={levelRef} className="le-level" aria-hidden />
+              {micActive ? <Mic aria-hidden /> : <MicOff aria-hidden />}
+            </button>
+            <button
+              type="button"
+              className={cn("le-round", !camActive && "off")}
+              aria-label="Камера"
+              aria-pressed={camActive}
+              title={camActive ? "Выключить камеру" : "Включить камеру"}
+              disabled={busy || camPermission === "requesting"}
+              onClick={toggleCam}
+            >
+              {camActive ? <Video aria-hidden /> : <VideoOff aria-hidden />}
+            </button>
+            <button
+              type="button"
+              className="le-round"
+              aria-label="Устройства"
+              title="Устройства"
+              disabled={busy || prompting}
+              onClick={() => setDevicesOpen(true)}
+            >
+              <Settings aria-hidden />
+            </button>
+          </footer>
+        </section>
+
+        <section className="le-go">
+          <h1>{lessonTitle || "Урок"}</h1>
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy) handleContinue();
+            }}
+          >
+            {guest ? (
+              <input
+                className="le-name"
+                aria-label="Ваше имя"
+                autoComplete="name"
+                placeholder="Ваше имя"
+                value={guest.name}
+                onChange={(e) => guest.onNameChange(e.target.value)}
+                maxLength={guest.maxLength}
+                readOnly={busy}
+                // На телефоне клавиатура сразу закрыла бы превью и кнопку.
+                autoFocus={!guest.name && window.matchMedia("(pointer: fine)").matches}
+              />
+            ) : null}
+            {error && !busy ? (
+              <p className="le-err" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <button type="submit" className="le-btn" aria-busy={busy} disabled={busy}>
+              {busy ? <Loader className="size-[22px]" /> : null}
+              {busy ? "Входим…" : "Войти в урок"}
+            </button>
+            {allowInvisible ? (
+              <button
+                type="button"
+                className="le-btn soft"
+                title="Никто в уроке вас не увидит и не узнает о подключении. Можно смотреть, слушать и писать в чат."
+                onClick={() => handleContinue(true)}
+              >
+                Войти невидимкой
+              </button>
+            ) : null}
+            {/* Согласие — нажатием кнопки (решение владельца 2026-10-15), без галочки.
+                Название кнопки повторено в тексте согласия (legal/texts/consent-lesson.md). */}
+            {guest ? (
+              <p className="le-law">
+                Нажимая «Войти в урок», вы даёте{" "}
+                <Link to="/consent/lesson" target="_blank">
+                  согласие на обработку персональных данных
+                </Link>{" "}
+                и знакомитесь с{" "}
+                <Link to="/privacy" target="_blank">
+                  политикой
+                </Link>
+              </p>
+            ) : null}
+          </form>
+        </section>
       </main>
 
-      <footer className="shrink-0 border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-3 short:py-2">
-          <p className="hidden text-sm text-muted-foreground sm:block short:hidden">
-            Оборудование можно переключить и во время урока
-          </p>
-          <p className="hidden min-w-0 truncate font-heavy text-foreground short:block">
-            {lessonTitle || "Проверка устройств"}
-          </p>
-          {allowInvisible ? (
-            <Button
-              size="lg"
-              variant="outline"
-              className="shrink-0 sm:ml-auto short:h-10"
-              title="Никто в уроке вас не увидит и не узнает о подключении. Можно смотреть, слушать и писать в чат."
-              onClick={() => handleContinue(true)}
-            >
-              <EyeOff aria-hidden />
-              Войти невидимкой
-            </Button>
-          ) : null}
-          <Button
-            size="lg"
-            className={cn(
-              "w-full sm:w-auto sm:min-w-44 short:h-10 short:w-auto short:shrink-0",
-              allowInvisible ? "" : "sm:ml-auto short:ml-auto",
-            )}
-            onClick={() => handleContinue()}
-          >
-            Присоединиться
-            <ArrowRight aria-hidden />
-          </Button>
-        </div>
-      </footer>
+      <DialogPrimitive.Root open={devicesOpen} onOpenChange={setDevicesOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+          <DialogPrimitive.Content className="le le-dlg" aria-describedby={undefined}>
+            <div className="le-dlg-head">
+              <DialogPrimitive.Title>Устройства</DialogPrimitive.Title>
+              <DialogPrimitive.Close className="le-x" aria-label="Закрыть">
+                <X className="size-5" aria-hidden />
+              </DialogPrimitive.Close>
+            </div>
+            <div className="le-fields">
+              <DeviceField id="device-check-cam" label="Камера" devices={camDevices} value={camId} onChange={handleCamDeviceChange} />
+              <DeviceField id="device-check-mic" label="Микрофон" devices={micDevices} value={micId} onChange={handleMicDeviceChange} disabled={echoState !== "idle"} />
+              {/* Safari и Firefox выбирать динамики не дают — поле не показываем. */}
+              {spkDevices.length > 0 ? <DeviceField id="device-check-spk" label="Звук" devices={spkDevices} value={spkId} onChange={setSpkId} /> : null}
+            </div>
+            <div className="le-two">
+              <button type="button" className="le-btn soft" onClick={startEchoTest} disabled={!micActive || echoState !== "idle"} aria-busy={echoState !== "idle"}>
+                {echoState === "recording" ? `Говорите… ${recordLeft}` : echoState === "playing" ? "Слушайте" : "Послушать себя"}
+              </button>
+              <button type="button" className="le-btn soft" onClick={testSpeaker} disabled={beeping} aria-busy={beeping}>
+                {beeping ? "Играет…" : "Проверить звук"}
+              </button>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
-      <audio ref={audioElRef} onEnded={() => setEchoState("ready")} className="hidden" />
-      <audio ref={beepElRef} src={BEEP_SRC} className="hidden" preload="auto" />
+      <audio ref={audioElRef} onEnded={() => setEchoState("idle")} className="hidden" />
+      <audio ref={beepElRef} src={BEEP_SRC} onEnded={() => setBeeping(false)} className="hidden" preload="auto" />
+    </LessonScreen>
+  );
+}
+
+/** Выбор устройства. До разрешения браузер отдаёт устройства без id — таких в списке не показываем. */
+function DeviceField({
+  id,
+  label,
+  devices,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  id: string;
+  label: string;
+  devices: MediaDeviceInfo[];
+  value: string;
+  onChange: (deviceId: string) => void;
+  disabled?: boolean;
+}) {
+  const known = devices.filter((d) => d.deviceId);
+  return (
+    <div className="le-field">
+      <label htmlFor={id}>{label}</label>
+      <Select value={value} onValueChange={onChange} disabled={disabled || known.length === 0}>
+        <SelectTrigger id={id} className="le-select">
+          <SelectValue placeholder={known.length ? "По умолчанию" : "Не найдено"} />
+        </SelectTrigger>
+        <SelectContent>
+          {known.map((d) => (
+            <SelectItem key={d.deviceId} value={d.deviceId}>
+              {d.label || label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }

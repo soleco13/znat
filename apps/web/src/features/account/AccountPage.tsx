@@ -133,7 +133,7 @@ export function AccountPage() {
             style={{ backgroundColor: tint.bg, color: tint.fg, ...tilt.style }}
           >
             <span aria-hidden className="pf-ease" style={anim("pf-zoom", 1.5)}>
-              <RoleMark role={markRoleOf("staff", user.role)} disc={150} />
+              <RoleMark role={markRoleOf("staff", user.role)} disc={132} />
             </span>
             <span aria-hidden className="pointer-events-none absolute inset-0 transition-opacity duration-300" style={tilt.glare} />
           </div>

@@ -16,7 +16,10 @@
  */
 import { Queue, QueueEvents } from "bullmq";
 import {
+  CHAT_FILE_QUEUE_NAME,
   CONVERT_QUEUE_NAME,
+  type ChatFileJobData,
+  type ChatFileJobResult,
   type ConvertJobData,
   type ConvertJobProgress,
   type ConvertJobResult,
@@ -120,7 +123,39 @@ export function startConvertEvents(handlers: ConvertJobHandlers): void {
   });
 }
 
+let chatFileQueue: Queue<ChatFileJobData, ChatFileJobResult> | null = null;
+let chatFileEvents: QueueEvents<ChatFileJobResult> | null = null;
+
+/**
+ * Обработать файл чата в конвертере и дождаться результата: отправитель ждёт
+ * его в том же запросе. Одинаковый `jobId` — одна задача на всех ожидающих
+ * (класс разом открыл ту же страницу PDF). Отказ приходит ошибкой с текстом из
+ * `CHAT_FILE_REJECTIONS`; конвертер молчит дольше `timeoutMs` — тоже ошибка.
+ */
+export async function runChatFileJob(jobId: string, data: ChatFileJobData, timeoutMs: number): Promise<ChatFileJobResult> {
+  chatFileQueue ??= new Queue<ChatFileJobData, ChatFileJobResult>(CHAT_FILE_QUEUE_NAME, { connection });
+  chatFileEvents ??= new QueueEvents<ChatFileJobResult>(CHAT_FILE_QUEUE_NAME, { connection });
+  const job = await chatFileQueue.add(data.type, data, {
+    jobId,
+    attempts: 1,
+    // Недолго держим и готовые, и упавшие: повтор той же страницы пойдёт заново.
+    removeOnComplete: { age: 60 },
+    removeOnFail: { age: 60 },
+  });
+  try {
+    return await job.waitUntilFinished(chatFileEvents, timeoutMs);
+  } catch (err) {
+    // Ждать перестали — ещё не начатая задача воркеру уже не нужна.
+    await job.remove().catch(() => undefined);
+    throw err;
+  }
+}
+
 export async function stopConvertEvents(): Promise<void> {
+  await chatFileEvents?.close();
+  await chatFileQueue?.close();
+  chatFileEvents = null;
+  chatFileQueue = null;
   await convertEvents?.close();
   await convertQueue?.close();
   convertEvents = null;

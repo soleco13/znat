@@ -1,6 +1,6 @@
 import { eq, and, isNull, lt, lte, gte, desc, asc, count, or, inArray, sql } from "drizzle-orm";
 import { db } from "../../db/client.js";
-import { lessonParticipants, chatMessages, users } from "../../db/schema.js";
+import { lessonParticipants, chatFiles, chatMessages, users } from "../../db/schema.js";
 
 /**
  * Строка журнала посещений (Э12.4). Персонал — `userId`; гость-ученик —
@@ -210,6 +210,7 @@ export async function insertChatMessage(input: {
   guestId: string | null;
   authorName: string;
   body: string;
+  fileId?: string | null;
 }) {
   const [row] = await db.insert(chatMessages).values(input).returning();
   return row!;
@@ -236,8 +237,10 @@ export async function listChatMessages(lessonId: string, before: Date | undefine
       // гостя, нет строки `users`), с откатом на `users.full_name` для
       // старых строк персонала до миграции.
       authorName: sql<string>`coalesce(${chatMessages.authorName}, ${users.fullName}, 'Участник')`,
+      file: chatFiles,
     })
     .from(chatMessages)
+    .leftJoin(chatFiles, eq(chatFiles.id, chatMessages.fileId))
     .leftJoin(users, eq(users.id, chatMessages.userId))
     .where(and(...conditions))
     .orderBy(desc(chatMessages.createdAt))
@@ -253,6 +256,83 @@ export async function softDeleteChatMessage(lessonId: string, messageId: string,
     .where(and(eq(chatMessages.id, messageId), eq(chatMessages.lessonId, lessonId)))
     .returning();
   return row ?? null;
+}
+
+/** Вернуть недавно удалённое; `null` — такого нет или срок вышел. */
+export async function restoreChatMessage(lessonId: string, messageId: string, deletedAfter: Date) {
+  const [row] = await db
+    .update(chatMessages)
+    .set({ deletedAt: null, deletedBy: null })
+    .where(and(eq(chatMessages.id, messageId), eq(chatMessages.lessonId, lessonId), gte(chatMessages.deletedAt, deletedAfter)))
+    .returning();
+  return row ?? null;
+}
+
+// ── Файлы чата ──────────────────────────────────────────────────────────────
+
+export type ChatFileRow = typeof chatFiles.$inferSelect;
+
+export async function insertChatFile(input: typeof chatFiles.$inferInsert): Promise<ChatFileRow> {
+  const [row] = await db.insert(chatFiles).values(input).returning();
+  return row!;
+}
+
+export async function findChatFile(fileId: string): Promise<ChatFileRow | null> {
+  const [row] = await db.select().from(chatFiles).where(eq(chatFiles.id, fileId)).limit(1);
+  return row ?? null;
+}
+
+export async function findUnsentChatFile(lessonId: string, uploaderId: string, fileId: string): Promise<ChatFileRow | null> {
+  const [row] = await db
+    .select({ file: chatFiles })
+    .from(chatFiles)
+    .leftJoin(chatMessages, eq(chatMessages.fileId, chatFiles.id))
+    .where(and(eq(chatFiles.id, fileId), eq(chatFiles.lessonId, lessonId), eq(chatFiles.uploaderId, uploaderId), isNull(chatMessages.id)))
+    .limit(1);
+  return row?.file ?? null;
+}
+
+/** Файл из сообщения, которое видно участникам этого урока. */
+export async function findSentChatFile(lessonId: string, fileId: string): Promise<ChatFileRow | null> {
+  const [row] = await db
+    .select({ file: chatFiles })
+    .from(chatFiles)
+    .innerJoin(chatMessages, eq(chatMessages.fileId, chatFiles.id))
+    .where(and(eq(chatFiles.id, fileId), eq(chatMessages.lessonId, lessonId), isNull(chatMessages.deletedAt)))
+    .limit(1);
+  return row?.file ?? null;
+}
+
+/** Файлы, которые никто не увидит: не отправлены, урок удалён, сообщение удалено. */
+export async function listOrphanChatFiles(input: { unsentBefore: Date; deletedBefore: Date }): Promise<ChatFileRow[]> {
+  const rows = await db
+    .select({ file: chatFiles })
+    .from(chatFiles)
+    .leftJoin(chatMessages, eq(chatMessages.fileId, chatFiles.id))
+    .where(
+      or(
+        and(isNull(chatMessages.id), lt(chatFiles.createdAt, input.unsentBefore)),
+        lt(chatMessages.deletedAt, input.deletedBefore),
+      ),
+    )
+    .limit(500);
+  return rows.map((r) => r.file);
+}
+
+export async function listExpiredChatFiles(createdBefore: Date): Promise<ChatFileRow[]> {
+  return db
+    .select()
+    .from(chatFiles)
+    .where(and(isNull(chatFiles.removedAt), lt(chatFiles.createdAt, createdBefore)))
+    .limit(500);
+}
+
+export async function deleteChatFile(fileId: string): Promise<void> {
+  await db.delete(chatFiles).where(eq(chatFiles.id, fileId));
+}
+
+export async function markChatFileRemoved(fileId: string, removedAt: Date): Promise<void> {
+  await db.update(chatFiles).set({ removedAt }).where(eq(chatFiles.id, fileId));
 }
 
 export async function countOpenSessions(lessonId: string) {

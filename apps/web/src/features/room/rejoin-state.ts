@@ -121,6 +121,11 @@ export function rememberJoinPath(lessonId: string | undefined, joinPath: string)
   if (rec.joinPath !== joinPath) save(lessonId, { ...rec, joinPath });
 }
 
+/** Ссылка, по которой участник входил в этот урок, — для кнопки «Войти» на экранах «войдите заново». */
+export function readJoinPath(lessonId: string | undefined): string | null {
+  return lessonId ? (load(lessonId)?.joinPath ?? null) : null;
+}
+
 /** Участник сам вышел — перезагрузка не должна возвращать его в урок. */
 export function clearRejoinState(lessonId: string | undefined) {
   if (!lessonId) return;

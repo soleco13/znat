@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import {
   handRaiseRequestSchema,
   lowerHandsRequestSchema,
@@ -6,6 +7,7 @@ import {
   pinParticipantRequestSchema,
   sendChatMessageRequestSchema,
   setDrawForAllRequestSchema,
+  setChatFilesLockedRequestSchema,
   setChatLockedRequestSchema,
   setCohostRequestSchema,
   setEntryLockedRequestSchema,
@@ -19,6 +21,9 @@ import {
 import * as roomsService from "./service.js";
 import { AppError } from "../../plugins/errors.js";
 import { logEvent } from "../../plugins/logger.js";
+import { UPLOAD_LIMITS, openStreamedUpload } from "../../plugins/uploads.js";
+
+const chatFilePageParamsSchema = z.object({ fileId: z.string().uuid(), page: z.coerce.number().int().min(1) });
 
 /**
  * Э12.4: эндпоинты урока делятся на два периметра.
@@ -114,9 +119,26 @@ export default async function roomsRoutes(app: FastifyInstance) {
       request.params.id,
       body.body,
       body.clientMessageId,
+      body.fileId,
     );
     return reply.status(201).send(message);
   });
+
+  app.post<{ Params: { id: string } }>("/lessons/:id/chat-files", lessonAccess, async (request, reply) => {
+    await roomsService.assertCanUploadChatFile(request.lessonActor, request.params.id);
+    const upload = await openStreamedUpload(request, UPLOAD_LIMITS.chatFile);
+    const file = await roomsService.uploadChatFile(request.lessonActor, request.params.id, upload);
+    return reply.status(201).send(file);
+  });
+
+  app.get<{ Params: { id: string; fileId: string; page: string } }>(
+    "/lessons/:id/chat-files/:fileId/pages/:page",
+    lessonAccess,
+    async (request, reply) => {
+      const params = chatFilePageParamsSchema.parse(request.params);
+      return reply.send(await roomsService.getChatFilePage(request.lessonActor, request.params.id, params.fileId, params.page));
+    },
+  );
 
   // ─── Периметр «только персонал» ────────────────────────────────────────────
   const staff = { preHandler: app.authenticate };
@@ -212,6 +234,17 @@ export default async function roomsRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string } }>("/lessons/:id/chat-lock", staff, async (request, reply) => {
     const body = setChatLockedRequestSchema.parse(request.body);
     await roomsService.setChatLocked(request.user.schoolId, request.params.id, request.user, body.locked);
+    return reply.status(204).send();
+  });
+
+  app.patch<{ Params: { id: string } }>("/lessons/:id/chat-files-lock", staff, async (request, reply) => {
+    const body = setChatFilesLockedRequestSchema.parse(request.body);
+    await roomsService.setChatFilesLocked(request.user.schoolId, request.params.id, request.user, body.locked);
+    return reply.status(204).send();
+  });
+
+  app.post<{ Params: { id: string; messageId: string } }>("/lessons/:id/chat/:messageId/restore", staff, async (request, reply) => {
+    await roomsService.restoreChatMessage(request.user.schoolId, request.params.id, request.user, request.params.messageId);
     return reply.status(204).send();
   });
 

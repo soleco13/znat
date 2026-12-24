@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type {
   AccessTokenPayload,
+  ChatFile,
+  ChatFilePage,
   ChatMessage,
   ClaimScreenShareResponse,
   JoinLessonResponse,
@@ -25,6 +27,7 @@ import * as lessonsService from "../lessons/service.js";
 import * as usersService from "../users/service.js";
 import * as mediaService from "../media/service.js";
 import * as schoolSettingsService from "../school-settings/service.js";
+import * as chatFiles from "./chat-files.js";
 import * as presence from "./presence.js";
 import type { PresenceEntry } from "./presence.js";
 import * as repo from "./repo.js";
@@ -558,6 +561,7 @@ export async function join(
   const stage = await presence.getLessonStage(lessonId);
   const entryLocked = await presence.isEntryLocked(lessonId);
   const chatLocked = await presence.isChatLocked(lessonId);
+  const chatFilesLocked = await presence.isChatFilesLocked(lessonId);
   // Параметры школы (§10.10 ТЗ, запрос 2026-09-14) — мягкие дефолты
   // качества медиа + флаги демонстрации/PiP, и staff, и гостю.
   const clientMediaSettings = await schoolSettingsService.getClientMediaSettings(schoolId);
@@ -573,6 +577,7 @@ export async function join(
     clientMediaSettings,
     entryLocked,
     chatLocked,
+    chatFilesLocked,
   };
 }
 
@@ -923,18 +928,20 @@ export async function getLessonStateSnapshot(
   mode: LessonMode;
   entryLocked: boolean;
   chatLocked: boolean;
+  chatFilesLocked: boolean;
   currentActivityId: string | null;
   activityOverShare: boolean;
 }> {
-  const [stage, mode, entryLocked, chatLocked, currentActivityId, activityOverShare] = await Promise.all([
+  const [stage, mode, entryLocked, chatLocked, chatFilesLocked, currentActivityId, activityOverShare] = await Promise.all([
     presence.getLessonStage(lessonId),
     presence.getLessonMode(lessonId),
     presence.isEntryLocked(lessonId),
     presence.isChatLocked(lessonId),
+    presence.isChatFilesLocked(lessonId),
     presence.getCurrentActivity(lessonId),
     presence.isActivityOverShare(lessonId),
   ]);
-  return { stage, mode, entryLocked, chatLocked, currentActivityId, activityOverShare };
+  return { stage, mode, entryLocked, chatLocked, chatFilesLocked, currentActivityId, activityOverShare };
 }
 
 export async function getCurrentLessonStage(lessonId: string): Promise<LessonStage> {
@@ -1163,6 +1170,18 @@ export async function setChatLocked(
   await assertLessonTeacher(schoolId, lessonId, requester, "Только учитель урока может закрыть чат");
   await presence.setChatLocked(lessonId, locked);
   emitRoomEvent(lessonId, { type: "chat_locked", locked });
+}
+
+/** Учитель запретил/разрешил ученикам отправлять файлы; писать они могут по-прежнему. */
+export async function setChatFilesLocked(
+  schoolId: string,
+  lessonId: string,
+  requester: AccessTokenPayload,
+  locked: boolean,
+): Promise<void> {
+  await assertLessonTeacher(schoolId, lessonId, requester, "Только учитель урока может запретить файлы");
+  await presence.setChatFilesLocked(lessonId, locked);
+  emitRoomEvent(lessonId, { type: "chat_files_locked", locked });
 }
 
 /**
@@ -1475,20 +1494,65 @@ async function assertChatRate(actor: LessonActor, lessonId: string): Promise<voi
   }
 }
 
-export async function sendChatMessage(
-  actor: LessonActor,
-  lessonId: string,
-  body: string,
-  clientMessageId?: string,
-): Promise<ChatMessage> {
+/** Кто сейчас в уроке и может писать в чат (а с `withFile` — и отправлять файлы). */
+async function assertCanChat(actor: LessonActor, lessonId: string, withFile: boolean): Promise<PresenceEntry> {
   await assertMembership(actor, lessonId);
   const entry = await presence.getParticipant(lessonId, actor.participantId);
   if (!entry) {
     throw new AppError(409, "not_in_room", "Сначала войдите в урок");
   }
-  if (actor.kind === "guest" && !entry.cohost && (await presence.isChatLocked(lessonId))) {
-    throw new AppError(403, "chat_locked", "Учитель закрыл чат");
+  if (actor.kind === "guest" && !entry.cohost) {
+    if (await presence.isChatLocked(lessonId)) throw new AppError(403, "chat_locked", "Учитель закрыл чат");
+    if (withFile && (await presence.isChatFilesLocked(lessonId))) {
+      throw new AppError(403, "chat_files_locked", "Учитель запретил отправлять файлы");
+    }
   }
+  return entry;
+}
+
+/** Каждый файл — антивирус и пересборка в конвертере, поэтому потолок ниже, чем у сообщений. */
+export const CHAT_FILE_RATE_WINDOW_MS = 60_000;
+export const CHAT_FILES_PER_PARTICIPANT_WINDOW = 15;
+export const CHAT_FILES_PER_LESSON_WINDOW = 90;
+
+/** До чтения тела запроса: чужой, закрытый чат и поток файлов отсекаются, не заняв диск. */
+export async function assertCanUploadChatFile(actor: LessonActor, lessonId: string): Promise<void> {
+  await assertCanChat(actor, lessonId, true);
+  const counts = await presence.hitChatRate(lessonId, actor.participantId, CHAT_FILE_RATE_WINDOW_MS, Date.now(), "chat-file-rate");
+  if (counts.participant > CHAT_FILES_PER_PARTICIPANT_WINDOW || counts.lesson > CHAT_FILES_PER_LESSON_WINDOW) {
+    throw new AppError(429, "chat_rate_limited", "Слишком много файлов подряд — подождите минуту");
+  }
+}
+
+/** Принять и проверить файл. Классу он виден только после `sendChatMessage` с его `fileId`. */
+export async function uploadChatFile(
+  actor: LessonActor,
+  lessonId: string,
+  file: { stream: NodeJS.ReadableStream; mimetype: string; filename: string },
+): Promise<ChatFile> {
+  return chatFiles.acceptUpload({
+    schoolId: actor.schoolId,
+    lessonId,
+    uploaderId: actor.participantId,
+    stream: file.stream,
+    mimeType: file.mimetype,
+    filename: file.filename,
+  });
+}
+
+export async function getChatFilePage(actor: LessonActor, lessonId: string, fileId: string, page: number): Promise<ChatFilePage> {
+  await assertMembership(actor, lessonId);
+  return chatFiles.getPage(lessonId, fileId, page);
+}
+
+export async function sendChatMessage(
+  actor: LessonActor,
+  lessonId: string,
+  body: string,
+  clientMessageId?: string,
+  fileId?: string,
+): Promise<ChatMessage> {
+  const entry = await assertCanChat(actor, lessonId, fileId !== undefined);
   // Повтор того же сообщения (ключ идемпотентности уже занят) лимит не тратит:
   // переотправка после обрыва не должна упираться в 429.
   if (!clientMessageId || !(await presence.getChatIdempotencyResult(lessonId, actor.participantId, clientMessageId))) {
@@ -1506,13 +1570,16 @@ export async function sendChatMessage(
   }
   const isStaff = actor.kind === "staff";
   let row: Awaited<ReturnType<typeof repo.insertChatMessage>>;
+  let file: ChatFile | null = null;
   try {
+    if (fileId) file = chatFiles.toChatFile(await chatFiles.findUnsent(lessonId, actor.participantId, fileId));
     row = await repo.insertChatMessage({
       lessonId,
       userId: isStaff ? actor.participantId : null,
       guestId: isStaff ? null : actor.participantId,
       authorName: entry.fullName,
       body,
+      fileId: fileId ?? null,
     });
   } catch (err) {
     if (clientMessageId) await presence.releaseChatIdempotency(lessonId, actor.participantId, clientMessageId).catch(() => undefined);
@@ -1525,6 +1592,7 @@ export async function sendChatMessage(
     authorId: actor.participantId,
     authorName: entry.fullName,
     body: row.body,
+    file,
     createdAt: row.createdAt.toISOString(),
   };
   if (clientMessageId) {
@@ -1548,8 +1616,17 @@ export async function listChatHistory(
     authorId: row.userId ?? row.guestId ?? null,
     authorName: row.authorName,
     body: row.body,
+    file: row.file ? chatFiles.toChatFile(row.file) : null,
     createdAt: row.createdAt.toISOString(),
   }));
+}
+
+async function assertCanModerateChat(schoolId: string, lessonId: string, requester: AccessTokenPayload): Promise<void> {
+  const lesson = await lessonsService.getLesson(schoolId, lessonId);
+  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
+  if (requester.role !== "admin" && !isOwnerTeacher) {
+    throw new AppError(403, "forbidden", "Только учитель урока может модерировать чат");
+  }
 }
 
 export async function deleteChatMessage(
@@ -1558,15 +1635,39 @@ export async function deleteChatMessage(
   requester: AccessTokenPayload,
   messageId: string,
 ): Promise<void> {
-  const lesson = await lessonsService.getLesson(schoolId, lessonId);
-  const isOwnerTeacher = requester.role === "teacher" && lesson.teacherIds.includes(requester.sub);
-  if (requester.role !== "admin" && !isOwnerTeacher) {
-    throw new AppError(403, "forbidden", "Только учитель урока может модерировать чат");
-  }
+  await assertCanModerateChat(schoolId, lessonId, requester);
   const row = await repo.softDeleteChatMessage(lessonId, messageId, requester.sub);
   if (!row) {
     throw new AppError(404, "not_found", "Сообщение не найдено");
   }
+  emitRoomEvent(lessonId, { type: "chat_deleted", messageId });
+}
+
+/** «Вернуть» сразу после удаления: пока файл ещё лежит на диске. */
+export async function restoreChatMessage(
+  schoolId: string,
+  lessonId: string,
+  requester: AccessTokenPayload,
+  messageId: string,
+): Promise<void> {
+  await assertCanModerateChat(schoolId, lessonId, requester);
+  const row = await repo.restoreChatMessage(lessonId, messageId, new Date(Date.now() - chatFiles.DELETED_TTL_MS));
+  if (!row) throw new AppError(404, "not_found", "Вернуть уже нельзя");
+  const file = row.fileId ? await repo.findChatFile(row.fileId) : null;
+  emitRoomEvent(lessonId, {
+    type: "chat_message",
+    message: {
+      id: row.id,
+      lessonId: row.lessonId,
+      userId: row.userId,
+      authorId: row.userId ?? row.guestId ?? null,
+      authorName: row.authorName ?? "Участник",
+      body: row.body,
+      file: file ? chatFiles.toChatFile(file) : null,
+      createdAt: row.createdAt.toISOString(),
+    },
+    restored: true,
+  });
 }
 
 /** Правило зачистки без сайд-эффектов — вынесено для юнит-тестов. */
@@ -1671,6 +1772,7 @@ export async function runChatRetentionOnce(now = new Date()): Promise<number> {
 }
 
 export function startChatRetentionSweep(): void {
+  chatFiles.startSweep();
   if (chatRetentionTimer) return;
   chatRetentionTimer = setInterval(() => {
     runChatRetentionOnce().catch((err) => logTaskFailure("rooms.chat_retention", err));
@@ -1679,6 +1781,7 @@ export function startChatRetentionSweep(): void {
 }
 
 export function stopChatRetentionSweep(): void {
+  chatFiles.stopSweep();
   if (chatRetentionTimer) {
     clearInterval(chatRetentionTimer);
     chatRetentionTimer = null;

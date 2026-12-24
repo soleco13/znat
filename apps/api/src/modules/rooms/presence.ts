@@ -256,6 +256,23 @@ export async function setChatLocked(lessonId: string, locked: boolean): Promise<
   }
 }
 
+/** Запрет ученикам отправлять файлы — рядом с закрытым чатом и на тот же срок. */
+function chatFilesLockKey(lessonId: string): string {
+  return `room:${lessonId}:chatFilesLocked`;
+}
+
+export async function isChatFilesLocked(lessonId: string): Promise<boolean> {
+  return (await redis.exists(chatFilesLockKey(lessonId))) === 1;
+}
+
+export async function setChatFilesLocked(lessonId: string, locked: boolean): Promise<void> {
+  if (locked) {
+    await redis.set(chatFilesLockKey(lessonId), "1", "EX", GRANTS_TTL_SECONDS);
+  } else {
+    await redis.del(chatFilesLockKey(lessonId));
+  }
+}
+
 const ADMIT_GUEST_SCRIPT = `
 if redis.call("HEXISTS", KEYS[1], ARGV[1]) == 1 then return 2 end
 local guests = 0
@@ -571,11 +588,12 @@ export async function hitChatRate(
   participantId: string | null,
   windowMs: number,
   now = Date.now(),
+  bucket: "chat-rate" | "chat-file-rate" = "chat-rate",
 ): Promise<{ participant: number; lesson: number }> {
   const window = Math.floor(now / windowMs);
-  const lessonKey = `room:${lessonId}:chat-rate:${window}`;
+  const lessonKey = `room:${lessonId}:${bucket}:${window}`;
   const multi = redis.multi().incr(lessonKey).pexpire(lessonKey, windowMs * 2);
-  const participantKey = participantId ? `room:${lessonId}:chat-rate:${participantId}:${window}` : null;
+  const participantKey = participantId ? `room:${lessonId}:${bucket}:${participantId}:${window}` : null;
   if (participantKey) multi.incr(participantKey).pexpire(participantKey, windowMs * 2);
   const results = await multi.exec();
   const lesson = Number(results?.[0]?.[1] ?? 0);

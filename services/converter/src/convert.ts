@@ -64,9 +64,9 @@ function pngSize(buf: Buffer): { width: number; height: number } {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }
 
-class VirusFound extends Error {}
+export class VirusFound extends Error {}
 
-async function clamScan(filePath: string): Promise<void> {
+export async function clamScan(filePath: string): Promise<void> {
   const startedAt = Date.now();
   if (clamdReady()) {
     try {
@@ -91,7 +91,7 @@ async function clamScan(filePath: string): Promise<void> {
     const e = err as { code?: number | string; stdout?: string };
     // clamscan: код 1 = найден вирус, код 2 = ошибка сканирования.
     if (e.code === 1) {
-      throw new Error(`Файл не прошёл антивирусную проверку: ${(e.stdout ?? "").trim()}`);
+      throw new VirusFound(`Файл не прошёл антивирусную проверку: ${(e.stdout ?? "").trim()}`);
     }
     if (e.code === "ENOENT") {
       throw new Error("clamscan не найден в образе конвертера");

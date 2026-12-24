@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { roleSchema, participantKindSchema } from "./roles.js";
 import { mediaConnectionSchema } from "./media.js";
+import { chatFileSchema } from "./chat-files.js";
 import { deckProgressEventSchema } from "./decks.js";
 import { clientMediaSettingsSchema } from "./school-settings.js";
 
@@ -85,6 +86,8 @@ export const joinLessonResponseSchema = z.object({
   entryLocked: z.boolean(),
   /** Учитель закрыл чат: ученики читают, но не пишут. Нет у старых серверов. */
   chatLocked: z.boolean().optional(),
+  /** Учитель запретил ученикам отправлять файлы в чат. */
+  chatFilesLocked: z.boolean().optional(),
 });
 export type JoinLessonResponse = z.infer<typeof joinLessonResponseSchema>;
 
@@ -96,20 +99,25 @@ export const chatMessageSchema = z.object({
   /** Идентичность автора на уроке (как `ParticipantSnapshot.userId`): у гостя — `guestId`. Нет у старых клиентов/сообщений. */
   authorId: z.string().uuid().nullable().optional(),
   authorName: z.string(),
+  /** Пустая строка — файл без подписи. */
   body: z.string(),
+  file: chatFileSchema.nullable().optional(),
   createdAt: z.string(),
 });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 export const sendChatMessageRequestSchema = z.object({
-  body: z.string().min(1).max(2000),
+  /** Пустой — только вместе с файлом. */
+  body: z.string().max(2000),
+  /** Файл, уже загруженный через `POST /lessons/:id/chat-files`. */
+  fileId: z.string().uuid().optional(),
   /**
    * Ключ идемпотентности, один на черновик: повтор того же сообщения (браузер
    * переотправил POST по новому соединению, человек нажал «Отправить» ещё раз
    * после потерянного ответа) возвращает уже созданное, а не второе.
    */
   clientMessageId: z.string().uuid().optional(),
-});
+}).refine((v) => v.fileId !== undefined || v.body.length > 0, { message: "Пустое сообщение", path: ["body"] });
 export type SendChatMessageRequest = z.infer<typeof sendChatMessageRequestSchema>;
 
 export const listChatQuerySchema = z.object({
@@ -206,6 +214,9 @@ export const serverRoomMessageSchema = z.discriminatedUnion("type", [
    */
   z.object({ type: z.literal("knocks_changed") }),
   z.object({ type: z.literal("chat_locked"), locked: z.boolean() }),
+  z.object({ type: z.literal("chat_files_locked"), locked: z.boolean() }),
+  /** Учитель удалил сообщение — убрать у всех; вернул — придёт `chat_message` с `restored`. */
+  z.object({ type: z.literal("chat_deleted"), messageId: z.string().uuid() }),
   z.object({
     type: z.literal("permissions_updated"),
     userId: z.string().uuid(),
@@ -221,7 +232,8 @@ export const serverRoomMessageSchema = z.discriminatedUnion("type", [
   /** Учитель заглушил микрофоны (одного или всех учеников) — заглушённый узнаёт, что это сделал учитель. */
   z.object({ type: z.literal("microphones_muted"), userIds: z.array(z.string().uuid()) }),
   z.object({ type: z.literal("participant_pinned"), userId: z.string().uuid(), pinned: z.boolean() }),
-  z.object({ type: z.literal("chat_message"), message: chatMessageSchema }),
+  /** `restored` — учитель вернул удалённое: на своё место в ленте, без звука и уведомления. */
+  z.object({ type: z.literal("chat_message"), message: chatMessageSchema, restored: z.boolean().optional() }),
   z.object({ type: z.literal("lesson_mode"), mode: lessonModeSchema }),
   // Э12 полировка: учитель переключил доску/плитки — стейдж меняется у всех.
   // `snapshot` — только при (пере)подключении канала: что сейчас открыто у

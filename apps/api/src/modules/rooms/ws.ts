@@ -287,6 +287,7 @@ export default async function roomsWsRoutes(app: FastifyInstance) {
       send({ type: "lesson_mode", mode: state.mode });
       send({ type: "entry_locked", locked: state.entryLocked });
       send({ type: "chat_locked", locked: state.chatLocked });
+      send({ type: "chat_files_locked", locked: state.chatFilesLocked });
       if (state.currentActivityId) send({ type: "activity_current", activityId: state.currentActivityId });
 
       // Э10.3, 152-ФЗ: зашли в уже идущий урок, где запись уже стартовала —

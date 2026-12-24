@@ -159,26 +159,15 @@
   --c-draw-noise: #aeb8c8;
   --c-overlay: 0 0 0;
   /* Плитки и аватары участников (shared/ui/role-mark.tsx). */
-  --tint-0-bg: #1e40af;
-  --tint-0-fg: #ffffff;
-  --tint-1-bg: #eff4ff;
-  --tint-1-fg: #1d4ed8;
-  --tint-2-bg: #0f766e;
-  --tint-2-fg: #ffffff;
-  --tint-3-bg: #effcf9;
-  --tint-3-fg: #0d9488;
-  --tint-4-bg: #1e3a8a;
-  --tint-4-fg: #ffffff;
-  --tint-5-bg: #c7d7fe;
-  --tint-5-fg: #1e40af;
-  --tint-6-bg: #475467;
-  --tint-6-fg: #ffffff;
-  --tint-7-bg: #ccefe9;
-  --tint-7-fg: #0f766e;
-  --tint-8-bg: #115e59;
-  --tint-8-fg: #ffffff;
-  --tint-9-bg: #f0f2f5;
-  --tint-9-fg: #475467;
+  --tint-0: #1c4fd7;
+  --tint-1: #08867f;
+  --tint-2: #de8d18;
+  --tint-3: #3b389e;
+  --tint-4: #d45348;
+  --tint-5: #0689c8;
+  --tint-6: #047651;
+  --tint-7: #005f76;
+  --tint-fg: #ffffff;
   color-scheme: light;
 }
 
@@ -262,26 +251,15 @@
   --c-draw-noise: #5f6470;
   --c-overlay: 255 255 255;
   /* Плитки и аватары участников (shared/ui/role-mark.tsx). */
-  --tint-0-bg: #2f4583;
-  --tint-0-fg: #d9dce6;
-  --tint-1-bg: #3a455c;
-  --tint-1-fg: #a9c3ee;
-  --tint-2-bg: #2b5955;
-  --tint-2-fg: #d3d6d4;
-  --tint-3-bg: #32494a;
-  --tint-3-fg: #86c9c0;
-  --tint-4-bg: #2b385f;
-  --tint-4-fg: #d2d6e2;
-  --tint-5-bg: #46557b;
-  --tint-5-fg: #d3def5;
-  --tint-6-bg: #4a4f59;
-  --tint-6-fg: #d6d6d4;
-  --tint-7-bg: #35534f;
-  --tint-7-fg: #a3d5cd;
-  --tint-8-bg: #274b47;
-  --tint-8-fg: #d0d5d3;
-  --tint-9-bg: #424547;
-  --tint-9-fg: #bdbcb9;
+  --tint-0: #284380;
+  --tint-1: #255854;
+  --tint-2: #7b562d;
+  --tint-3: #353967;
+  --tint-4: #7b4039;
+  --tint-5: #265878;
+  --tint-6: #27513f;
+  --tint-7: #274853;
+  --tint-fg: #dcdbd8;
   color-scheme: dark;
 }
 .theme-light {

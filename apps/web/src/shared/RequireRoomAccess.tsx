@@ -1,15 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Lock } from "lucide-react";
 
 import { refreshAccessTokenDetailed, setGuestMode } from "./api-client.js";
 import { useAuthStore } from "./auth-store.js";
 import { useGuestSessionStore } from "@/features/guest/guest-session-store";
 import { restoreGuestSession } from "@/features/guest/guest-api";
-import { Button } from "./ui/button.js";
-import { FullscreenLoader } from "./ui/fullscreen-loader.js";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty.js";
-import { StatusScreen } from "./ui/status-screen.js";
+import { readJoinPath } from "@/features/room/rejoin-state";
+import { LessonMessage } from "./ui/lesson-screen.js";
 
 type Access = "checking" | "allowed" | "denied";
 
@@ -89,31 +86,21 @@ export function RequireRoomAccess({ children }: { children: ReactNode }) {
   }, [accessToken, hasGuest, id]);
 
   if (access === "checking")
-    return <FullscreenLoader label={unavailable ? "Сервер недоступен, переподключаемся…" : "Проверяем доступ…"} />;
+    return <LessonMessage loading text={unavailable ? "Сервер не отвечает, пробуем ещё раз…" : "Открываем урок…"} />;
 
   if (access === "denied") {
+    const joinPath = readJoinPath(id);
     return (
-      <StatusScreen>
-        <Empty className="p-0 md:p-0">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Lock aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle as="h1">Нет доступа к уроку</EmptyTitle>
-            <EmptyDescription>
-              Ученикам — откройте ссылку на урок заново (сессия могла истечь). Сотрудникам — войдите в
-              платформу.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button asChild variant="secondary" size="lg" className="w-full">
-              <Link to="/login" state={{ from: `/lessons/${id}/room` }}>
-                Вход для сотрудников
-              </Link>
-            </Button>
-          </EmptyContent>
-        </Empty>
-      </StatusScreen>
+      <LessonMessage
+        title="Нужно войти заново"
+        text={joinPath ? "Прошлый вход уже не действует." : "Прошлый вход уже не действует. Откройте ссылку на урок ещё раз."}
+        action={joinPath ? { label: "Войти", onClick: () => window.location.assign(joinPath) } : undefined}
+        aside={
+          <Link to="/login" state={{ from: `/lessons/${id}/room` }} className="le-link">
+            Я учитель
+          </Link>
+        }
+      />
     );
   }
 
