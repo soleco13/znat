@@ -2,7 +2,7 @@
 import { openBrowsers, P, teacherJoin, check, waitFor, finish, sleep, shot, byText, byLabel, inRoom, pressed, text, ORIGIN, JOIN, LID, sql } from "./lib.mjs";
 await openBrowsers(["teacher", "s1", "s2"]);
 const { teacher: T, s1: A, s2: B } = P;
-const H1 = (p) => p.eval("document.querySelector('.le h1')?.innerText || ''"), NAME = `document.querySelector('.le-name')`, ENTER = byText("button", "Войти в урок");
+const H1 = (p) => p.eval("document.querySelector('.lesson-entry h1')?.innerText || ''"), NAME = `document.querySelector('.le-name')`, ENTER = byText("button", "Войти в урок");
 const has = async (p, t, ms = 12000) => (await waitFor(async () => (await text(p)).includes(t), ms, 100)).ok;
 const esc = (p) => p.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
 const fits = (p) => p.eval("document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1");

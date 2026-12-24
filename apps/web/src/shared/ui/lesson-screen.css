@@ -3,7 +3,7 @@
   вход по ссылке, проверка камеры и микрофона, ожидание учителя, «вы вышли».
   Без карточек и рамок: крупный заголовок, строка пояснения, одна кнопка.
 */
-.le {
+.lesson-entry {
   --le-card: #fff;
   --le-soft: #eceff3;
   --le-soft-hover: #e1e5eb;
@@ -19,7 +19,7 @@
   color: hsl(var(--foreground));
   font-size: 16px;
 }
-.dark .le {
+.dark .lesson-entry {
   --le-card: #2c2e2f;
   --le-soft: #434649;
   --le-soft-hover: #4e5256;
@@ -27,8 +27,8 @@
   --le-blue-hover: #4a6ac2;
   --le-off: #4c5a75;
 }
-.le :focus-visible { outline: 2.5px solid hsl(var(--ring)); outline-offset: 3px; }
-.le h1, .le h2, .le-say b {
+.lesson-entry :focus-visible { outline: 2.5px solid hsl(var(--ring)); outline-offset: 3px; }
+.lesson-entry h1, .lesson-entry h2, .le-say b {
   font-family: "Manrope Variable", var(--font);
   font-weight: 800;
   letter-spacing: -0.045em;
@@ -85,14 +85,14 @@
 .le-go form { display: flex; flex-direction: column; gap: 12px; margin-top: 36px; }
 .le-name { width: 100%; height: 60px; border: 0; border-radius: 22px; padding: 0 24px; background: var(--le-card); font-size: 17px; transition: box-shadow 0.2s; }
 .le-name::placeholder { color: hsl(var(--muted-foreground)); opacity: 1; }
-.le .le-name:focus { outline: 0; box-shadow: inset 0 0 0 2px hsl(var(--ring)); }
+.lesson-entry .le-name:focus { outline: 0; box-shadow: inset 0 0 0 2px hsl(var(--ring)); }
 .le-err { font-size: 15px; font-weight: 600; color: hsl(var(--destructive-ink)); }
 .le-law { margin-top: 8px; font-size: 13px; line-height: 1.5; color: hsl(var(--muted-foreground)); text-wrap: pretty; }
 .le-law a { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
 .le-law a:hover { color: hsl(var(--foreground)); }
 
-/* ---------- Окно «Устройства» (портал: класс `le` даёт цвета) ---------- */
-.le.le-dlg { position: fixed; left: 50%; top: 50%; z-index: 50; display: block; width: calc(100% - 40px); max-width: 460px; min-height: 0; max-height: calc(100dvh - 40px); overflow: auto; transform: translate(-50%, -50%); border-radius: 32px; padding: 32px; box-shadow: var(--shadow-lg); animation: le-fade 0.2s; }
+/* ---------- Окно «Устройства» (портал: класс `lesson-entry` даёт цвета) ---------- */
+.lesson-entry.le-dlg { position: fixed; left: 50%; top: 50%; z-index: 50; display: block; width: calc(100% - 40px); max-width: 460px; min-height: 0; max-height: calc(100dvh - 40px); overflow: auto; transform: translate(-50%, -50%); border-radius: 32px; padding: 32px; box-shadow: var(--shadow-lg); animation: le-fade 0.2s; }
 .le-dlg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
 .le-dlg-head h2 { font-size: 32px; line-height: 1.1; }
 .le-x { display: flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 50%; background: var(--le-soft); transition: background-color 0.2s; }
@@ -100,7 +100,7 @@
 .le-fields { display: grid; gap: 16px; }
 .le-field { min-width: 0; }
 .le-field label { display: block; margin: 0 0 6px 4px; font-size: 14px; font-weight: 600; color: hsl(var(--muted-foreground)); }
-.le .le-select { height: 56px; border: 0; border-radius: 20px; padding: 0 20px; background: var(--le-card); font-size: 16px; box-shadow: none; }
+.lesson-entry .le-select { height: 56px; border: 0; border-radius: 20px; padding: 0 20px; background: var(--le-card); font-size: 16px; box-shadow: none; }
 .le-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 24px; }
 .le-two .le-btn { height: 52px; padding: 0 12px; font-size: 15px; }
 
@@ -122,7 +122,7 @@
   .le-msg h1 { font-size: 38px; }
   .le-msg p { font-size: 17px; }
   .le-msg .le-btn { align-self: stretch; }
-  .le.le-dlg { inset: auto 0 0; width: auto; max-width: none; transform: none; border-radius: 32px 32px 0 0; padding: 28px 20px max(24px, env(safe-area-inset-bottom)); animation: le-up 0.35s var(--le-ease); }
+  .lesson-entry.le-dlg { inset: auto 0 0; width: auto; max-width: none; transform: none; border-radius: 32px 32px 0 0; padding: 28px 20px max(24px, env(safe-area-inset-bottom)); animation: le-up 0.35s var(--le-ease); }
   .le-two .le-btn { padding: 0 6px; font-size: 14px; }
 }
 /* ---------- Телефон боком (ширина — чтобы не сработало от клавиатуры на стоящем) ---------- */
@@ -143,7 +143,7 @@
   .le-msg h1 { font-size: 34px; }
   .le-msg p { margin-top: 10px; }
   .le-msg .le-btn { align-self: center; height: 48px; margin-top: 20px; }
-  .le.le-dlg { inset: auto; left: 50%; top: 50%; width: calc(100% - 32px); max-width: 720px; transform: translate(-50%, -50%); border-radius: 32px; padding: 24px; animation: le-fade 0.2s; }
+  .lesson-entry.le-dlg { inset: auto; left: 50%; top: 50%; width: calc(100% - 32px); max-width: 720px; transform: translate(-50%, -50%); border-radius: 32px; padding: 24px; animation: le-fade 0.2s; }
   .le-dlg-head { margin-bottom: 14px; }
   .le-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .le-two { margin-top: 18px; }

@@ -7,7 +7,7 @@ import "./lesson-screen.css";
 /** Каркас экранов до и после урока: знак слева, при необходимости одна ссылка справа. */
 export function LessonScreen({ aside, children }: { aside?: ReactNode; children: ReactNode }) {
   return (
-    <div className="le">
+    <div className="lesson-entry">
       <header className="le-head">
         <BrandMark className="size-9 text-primary" title="Матис" />
         {aside}

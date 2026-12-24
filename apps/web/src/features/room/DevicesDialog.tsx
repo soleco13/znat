@@ -29,7 +29,7 @@ export function DevicesDialog({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-        <DialogPrimitive.Content className="le le-dlg" aria-describedby={undefined}>
+        <DialogPrimitive.Content className="lesson-entry le-dlg" aria-describedby={undefined}>
           <div className="le-dlg-head">
             <DialogPrimitive.Title>Устройства</DialogPrimitive.Title>
             <DialogPrimitive.Close className="le-x" aria-label="Закрыть">
