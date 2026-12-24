@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { emailSchema, type LoginRequest, type MeResponse } from "@school/shared";
+import type { LoginRequest, MeResponse } from "@school/shared";
 
 import { apiFetch, ApiError, hasStaffSession } from "@/shared/api-client";
 import { useAuthStore } from "@/shared/auth-store";
@@ -11,6 +11,8 @@ import { AuthHeading, AuthLayout, Field, FormError, LobbyAside, PasswordInput, a
 import { ResendVerificationButton } from "@/features/registration/ResendVerificationButton";
 
 const EMAIL_TYPO = "Похоже, в email опечатка: нужен адрес вида name@mail.ru — латиницей, без пробелов";
+
+const loadCheckEmail = () => import("./check-email.js");
 
 export function LoginPage() {
   const [email, setEmail] = useState("");
@@ -39,6 +41,9 @@ export function LoginPage() {
     };
   }, [navigate, target]);
 
+  // Форма уже на экране — докачиваем проверку адреса, пока человек печатает.
+  useEffect(() => void loadCheckEmail().catch(() => undefined), []);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -46,18 +51,20 @@ export function LoginPage() {
     // Опечатка в адресе (пробел внутри, русская буква, нет «@»): раньше сервер
     // отвечал ошибкой без текста и форма молчала — учитель четыре раза жал
     // «Войти» и ушёл в урок гостем (2026-12-11).
-    const parsedEmail = emailSchema.safeParse(email);
-    if (!parsedEmail.success) {
-      setError(EMAIL_TYPO);
-      return;
-    }
     if (!password) {
       setError("Введите пароль");
       return;
     }
     setSubmitting(true);
+    // Проверка не докачалась — не держим человека: адрес проверит и сервер.
+    const parsedEmail = await loadCheckEmail().then((m) => m.checkEmail(email), () => null);
+    if (parsedEmail && !parsedEmail.success) {
+      setSubmitting(false);
+      setError(EMAIL_TYPO);
+      return;
+    }
     try {
-      const body: LoginRequest = { email: parsedEmail.data, password };
+      const body: LoginRequest = { email: parsedEmail?.data ?? email.trim().toLowerCase(), password };
       // Без повтора через /auth/refresh: 401 здесь — неверный пароль, а не протухший токен.
       const data = await apiFetch<{ accessToken: string; user: MeResponse }>(
         "/auth/login",

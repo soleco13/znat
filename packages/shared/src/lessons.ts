@@ -16,6 +16,16 @@ export type ListLessonsQuery = z.infer<typeof listLessonsQuerySchema>;
 // Э12 — постоянный урок без расписания и статуса (§0, §1.1 план-ТЗ).
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Значения по умолчанию — отдельно от схемы: странице, которой нужны только они, незачем качать zod. */
+const LESSON_SETTINGS_DEFAULTS = {
+  defaultMode: "lecture",
+  autoRecord: false,
+  studentsCanDraw: false,
+  studentsCanSpeak: true,
+  studentsCanPublishVideo: true,
+  studentsCanShareScreen: false,
+} as const;
+
 /**
  * Настройки урока (`lessons.settings`, типизированный jsonb — §1.4/Э12.2
  * план-ТЗ). Всё опционально в запросах на правку; при чтении сервер
@@ -24,11 +34,11 @@ export type ListLessonsQuery = z.infer<typeof listLessonsQuerySchema>;
  */
 export const lessonSettingsSchema = z.object({
   /** Медиапрофиль видео по умолчанию при входе в урок (см. `lessonModeSchema`, §5.2 ТЗ). */
-  defaultMode: lessonModeSchema.default("lecture"),
+  defaultMode: lessonModeSchema.default(LESSON_SETTINGS_DEFAULTS.defaultMode),
   /** Начинать запись автоматически при первом входе персонала. Баннер согласия 152-ФЗ всё равно показывается (Э10.3). */
-  autoRecord: z.boolean().default(false),
+  autoRecord: z.boolean().default(LESSON_SETTINGS_DEFAULTS.autoRecord),
   /** Ученикам разрешено рисовать на доске без индивидуального гранта учителя. */
-  studentsCanDraw: z.boolean().default(false),
+  studentsCanDraw: z.boolean().default(LESSON_SETTINGS_DEFAULTS.studentsCanDraw),
   /**
    * Ученики могут включать микрофон без индивидуального гранта учителя.
    * По умолчанию ВКЛ (решение владельца 2026-10-11): ученик входит с уже
@@ -38,21 +48,21 @@ export const lessonSettingsSchema = z.object({
    * целиком (и на «Дать слово»): с ним учитель не мог бы вернуть слово
    * ученику, которого сам выключил. Учитель может выключить флаг для урока.
    */
-  studentsCanSpeak: z.boolean().default(true),
+  studentsCanSpeak: z.boolean().default(LESSON_SETTINGS_DEFAULTS.studentsCanSpeak),
   /** Ученики могут публиковать камеру (максимум 360p, §5.2 ТЗ) без индивидуального гранта. */
-  studentsCanPublishVideo: z.boolean().default(true),
+  studentsCanPublishVideo: z.boolean().default(LESSON_SETTINGS_DEFAULTS.studentsCanPublishVideo),
   /**
    * Ученики могут демонстрировать экран без индивидуального гранта. По
    * умолчанию ВЫКЛ (аудит гостевого доступа 2026-10-05): демонстрация — самый
    * тяжёлый поток, и его получает весь класс; ученику учитель разрешает её
    * в уроке («Разрешить демонстрацию» в меню участника).
    */
-  studentsCanShareScreen: z.boolean().default(false),
+  studentsCanShareScreen: z.boolean().default(LESSON_SETTINGS_DEFAULTS.studentsCanShareScreen),
 });
 export type LessonSettings = z.infer<typeof lessonSettingsSchema>;
 
 /** Дефолтные настройки урока — единая точка, чтобы бэк и фронт не расходились. */
-export const defaultLessonSettings = (): LessonSettings => lessonSettingsSchema.parse({});
+export const defaultLessonSettings = (): LessonSettings => ({ ...LESSON_SETTINGS_DEFAULTS });
 
 /** Учителя урока (2026-12-23): права у всех равны, основной — первый. */
 const lessonTeacherIdsSchema = z.array(z.string().uuid()).min(1).max(100);

@@ -144,6 +144,7 @@ function preloadSections(role: Role): (() => void) | undefined {
  * живёт отдельно (`notify`) — пришедшее раньше покажется, как только докачаются.
  * Не вышло — страница работает без них.
  */
+const TOASTER_DELAY_MS = 2500;
 function LateToaster() {
   const [Toaster, setToaster] = useState<typeof import("./shared/ui/notice-center.js").Toaster | null>(null);
   useEffect(() => {
@@ -153,7 +154,7 @@ function LateToaster() {
         (m) => alive && setToaster(() => m.Toaster),
         () => undefined,
       );
-    }, 500);
+    }, TOASTER_DELAY_MS);
     return () => {
       alive = false;
       clearTimeout(timer);
