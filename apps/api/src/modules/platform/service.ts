@@ -1,6 +1,7 @@
 import type {
   AccessTokenPayload,
   PlatformExtendRequest,
+  PlatformLive,
   PlatformOverview,
   PlatformPayment,
   PlatformSchool,
@@ -11,6 +12,8 @@ import type {
 import { env } from "../../plugins/env.js";
 import { AppError } from "../../plugins/errors.js";
 import * as authService from "../auth/service.js";
+import * as lessonsService from "../lessons/service.js";
+import * as roomsService from "../rooms/service.js";
 import * as billingService from "../billing/service.js";
 import * as schoolSettingsService from "../school-settings/service.js";
 import { invalidateBlocklist } from "../../plugins/blocklist.js";
@@ -49,7 +52,11 @@ export async function overview(): Promise<PlatformOverview> {
 }
 
 async function schoolsWithCounts(schoolId?: string): Promise<PlatformSchool[]> {
-  const [rows, counts] = await Promise.all([billingService.listSchoolsWithBilling(schoolId), usersService.countUsersBySchool()]);
+  const [rows, counts, activity] = await Promise.all([
+    billingService.listSchoolsWithBilling(schoolId),
+    usersService.countUsersBySchool(),
+    usersService.activityBySchool(),
+  ]);
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -61,6 +68,8 @@ async function schoolsWithCounts(schoolId?: string): Promise<PlatformSchool[]> {
     paidUntil: iso(r.paidUntil),
     subscriptionStatus: (r.subscriptionStatus as PlatformSchool["subscriptionStatus"]) ?? null,
     blockedAt: iso(r.blockedAt),
+    lastSeenAt: iso(activity.get(r.id)?.lastSeenAt),
+    unverified: activity.get(r.id)?.verified === false,
   }));
 }
 
@@ -73,7 +82,12 @@ export async function library(): Promise<{ schoolId: string }> {
 }
 
 export async function listUsers(input: PlatformUsersQuery & { schoolId?: string }): Promise<PlatformUser[]> {
-  const [rows, schools] = await Promise.all([usersService.listAllUsers(input), billingService.listSchoolsWithBilling()]);
+  const [rows, schools, onlineIds] = await Promise.all([
+    usersService.listAllUsers(input),
+    billingService.listSchoolsWithBilling(),
+    usersService.listOnlineIds(),
+  ]);
+  const online = new Set(onlineIds);
   const names = new Map(schools.map((s) => [s.id, s.name]));
   return rows.map((u) => ({
     id: u.id,
@@ -86,8 +100,43 @@ export async function listUsers(input: PlatformUsersQuery & { schoolId?: string 
     emailVerified: Boolean(u.emailVerifiedAt),
     lastLoginAt: iso(u.lastLoginAt),
     lastSeenAt: iso(u.lastSeenAt),
+    online: online.has(u.id),
     createdAt: u.createdAt.toISOString(),
   }));
+}
+
+/**
+ * «Сейчас»: идущие уроки всех пространств и кто в сети. В сети — открытая
+ * вкладка кабинета или сам человек в уроке; тот, кто смотрит, себя не видит.
+ */
+export async function live(viewerId: string): Promise<PlatformLive> {
+  const [rooms, onlineIds, schools] = await Promise.all([
+    roomsService.listLiveRooms(),
+    usersService.listOnlineIds(),
+    billingService.listSchoolsWithBilling(),
+  ]);
+  const names = new Map(schools.map((s) => [s.id, s.name]));
+  const lessons = new Map((await lessonsService.describeLessonsAnySchool(rooms.map((r) => r.lessonId))).map((l) => [l.id, l]));
+  const inRooms = rooms.flatMap((r) => r.people.filter((p) => p.kind === "staff").map((p) => p.id));
+  const users = await usersService.usersWithSpaces([...new Set([...onlineIds, ...inRooms])].filter((id) => id !== viewerId));
+  return {
+    lessons: rooms
+      .flatMap((r) => {
+        const l = lessons.get(r.lessonId);
+        if (!l) return [];
+        return [
+          {
+            ...l,
+            schoolName: names.get(l.schoolId) ?? "—",
+            staff: r.people.filter((p) => p.kind === "staff").map((p) => p.fullName),
+            students: r.people.filter((p) => p.kind !== "staff").length,
+            startedAt: r.people.map((p) => p.joinedAt).sort()[0]!,
+          },
+        ];
+      })
+      .sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+    online: users.map((u) => ({ ...u, schoolName: names.get(u.schoolId) ?? "—" })),
+  };
 }
 
 export async function listPayments(input: { schoolId?: string; limit: number }): Promise<PlatformPayment[]> {

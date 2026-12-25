@@ -35,6 +35,10 @@ export const platformSchoolSchema = z.object({
   subscriptionStatus: subscriptionStatus.nullable(),
   /** Э15.4: заблокировано супер-админом. */
   blockedAt: z.string().nullable().default(null),
+  /** Когда кто-то из пространства был в сети в последний раз. */
+  lastSeenAt: z.string().nullable().default(null),
+  /** Ни один адрес не подтверждён: регистрацию не закончили, аудитории нет. */
+  unverified: z.boolean().default(false),
 });
 export type PlatformSchool = z.infer<typeof platformSchoolSchema>;
 
@@ -50,6 +54,7 @@ export const platformUserSchema = z.object({
   lastLoginAt: z.string().nullable(),
   /** Последняя активность (вход или продление сессии); null — с выкатки ещё не было. */
   lastSeenAt: z.string().nullable().default(null),
+  online: z.boolean().default(false),
   createdAt: z.string(),
 });
 export type PlatformUser = z.infer<typeof platformUserSchema>;
@@ -115,3 +120,31 @@ export const platformBlockRequestSchema = z.object({ blocked: z.boolean() });
 /** Э15.5: пространство библиотеки «Матиса» — супер-админ входит в него и правит материалы. */
 export const platformLibraryResponseSchema = z.object({ schoolId: z.string().uuid() });
 export type PlatformLibraryResponse = z.infer<typeof platformLibraryResponseSchema>;
+
+/** «Сейчас» на «Платформе»: идущие уроки всех пространств и кто в сети. */
+export const platformLiveSchema = z.object({
+  lessons: z.array(
+    z.object({
+      id: z.string().uuid(),
+      schoolId: z.string().uuid(),
+      schoolName: z.string(),
+      title: z.string(),
+      teachers: z.array(z.string()),
+      /** Учителя и администраторы, которые сейчас в комнате. */
+      staff: z.array(z.string()),
+      students: z.number().int(),
+      startedAt: z.string(),
+    }),
+  ),
+  online: z.array(
+    z.object({
+      id: z.string().uuid(),
+      fullName: z.string(),
+      role: roleSchema,
+      schoolId: z.string().uuid(),
+      schoolIds: z.array(z.string().uuid()),
+      schoolName: z.string(),
+    }),
+  ),
+});
+export type PlatformLive = z.infer<typeof platformLiveSchema>;

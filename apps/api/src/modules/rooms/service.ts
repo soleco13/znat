@@ -1914,3 +1914,16 @@ export function publishToLesson(lessonId: string, message: ServerRoomMessage): v
 export async function setGameChatLocked(lessonId: string, locked: boolean): Promise<void> {
   await presence.setGameChatLocked(lessonId, locked);
 }
+
+/** «Платформа»: все уроки, в комнатах которых сейчас есть люди, — во всех пространствах. Невидимок нет. */
+export async function listLiveRooms() {
+  const rooms = await Promise.all(
+    (await presence.listRoomIds()).map(async (lessonId) => ({
+      lessonId,
+      people: [...(await presence.listParticipants(lessonId)).entries()]
+        .filter(([, e]) => e.connected && !e.hidden)
+        .map(([id, e]) => ({ id, fullName: e.fullName, kind: e.kind, joinedAt: e.joinedAt })),
+    })),
+  );
+  return rooms.filter((r) => r.people.length > 0);
+}

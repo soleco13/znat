@@ -10,6 +10,7 @@ import { RequireRoomAccess } from "./shared/RequireRoomAccess.js";
 import { HomeRedirect, RequireRole } from "./shared/RequireRole.js";
 import type { Role } from "@school/shared";
 import { FullscreenLoader } from "./shared/ui/fullscreen-loader.js";
+import { useHeartbeat } from "./shared/use-heartbeat.js";
 import { lazyNamed, withRetry } from "./shared/lazy-retry.js";
 import { warmChunk } from "./shared/chunk-warmup.js";
 
@@ -164,6 +165,7 @@ function LateToaster() {
 }
 
 export function App() {
+  useHeartbeat();
   return (
     <BrowserRouter>
       <AppUpdateWatcher />

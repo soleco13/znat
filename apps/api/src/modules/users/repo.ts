@@ -236,3 +236,32 @@ export async function findMemberRoles(schoolId: string, userId: string): Promise
     .limit(1);
   return row ? { roles: row.roles, removed: row.removedAt !== null } : null;
 }
+
+export async function touchLastSeen(userId: string) {
+  await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, userId));
+}
+
+/** «Платформа»: последняя активность и подтверждённые адреса по пространствам. */
+export async function activityBySchool() {
+  return db
+    .select({
+      schoolId: memberships.schoolId,
+      lastSeenAt: sql<Date | string | null>`max(coalesce(${users.lastSeenAt}, ${users.lastLoginAt}))`,
+      verified: sql<boolean>`bool_or(${users.emailVerifiedAt} is not null)`,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(isNull(memberships.removedAt))
+    .groupBy(memberships.schoolId);
+}
+
+/** «Платформа»: пользователи по id вместе со всеми их пространствами. */
+export async function findWithSpaces(ids: string[]) {
+  if (!ids.length) return [];
+  return db
+    .select({ id: users.id, fullName: users.fullName, role: users.role, homeSchoolId: users.schoolId, schoolId: memberships.schoolId })
+    .from(users)
+    .leftJoin(memberships, and(eq(memberships.userId, users.id), isNull(memberships.removedAt)))
+    .where(inArray(users.id, ids))
+    .orderBy(users.fullName);
+}

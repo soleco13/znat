@@ -412,3 +412,14 @@ billingService.onPaid(async ({ schoolId, kind, limits }) => {
   const [tutorId, ...rest] = await membershipsService.activeUserIdsWithRole(schoolId, "teacher");
   if (tutorId && rest.length === 0 && limits.rooms !== null) await ensureRooms(schoolId, tutorId, limits.rooms);
 });
+
+/** «Платформа»: названия и учителя уроков из разных пространств. */
+export async function describeLessonsAnySchool(ids: string[]) {
+  const rows = await repo.findLessonsByIdsAnySchool(ids);
+  return Promise.all(
+    rows.map(async (row) => {
+      const names = await teacherNamesOf(row.schoolId, [row]);
+      return { id: row.id, schoolId: row.schoolId, title: row.title, teachers: toSummary(row, names).teachers.map((t) => t.fullName) };
+    }),
+  );
+}

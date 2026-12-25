@@ -7,6 +7,8 @@ const { usersMock, envMock } = vi.hoisted(() => ({
 vi.mock("../users/service.js", () => usersMock);
 vi.mock("../billing/service.js", () => ({}));
 vi.mock("../auth/service.js", () => ({}));
+vi.mock("../lessons/service.js", () => ({}));
+vi.mock("../rooms/service.js", () => ({}));
 vi.mock("../school-settings/service.js", () => ({}));
 vi.mock("../../plugins/blocklist.js", () => ({ invalidateBlocklist: vi.fn() }));
 vi.mock("../../plugins/env.js", () => envMock);

@@ -134,3 +134,22 @@ export async function setAccountActive(id: string, active: boolean): Promise<boo
 
 /** Э15.6: роли участника и исключён ли он (лимиты тарифа при смене ролей и возврате). */
 export const getMemberRoles = (schoolId: string, userId: string) => repo.findMemberRoles(schoolId, userId);
+
+/** «Платформа»: когда в пространстве кто-то был и есть ли в нём подтверждённый адрес. */
+export async function activityBySchool(): Promise<Map<string, { lastSeenAt: Date | null; verified: boolean }>> {
+  const rows = await repo.activityBySchool();
+  return new Map(rows.map((r) => [r.schoolId, { lastSeenAt: r.lastSeenAt ? new Date(r.lastSeenAt) : null, verified: r.verified }]));
+}
+
+export async function usersWithSpaces(ids: string[]) {
+  const byId = new Map<string, { id: string; fullName: string; role: (typeof rows)[number]["role"]; schoolId: string; schoolIds: string[] }>();
+  const rows = await repo.findWithSpaces(ids);
+  for (const r of rows) {
+    const u = byId.get(r.id) ?? { id: r.id, fullName: r.fullName, role: r.role, schoolId: r.homeSchoolId, schoolIds: [] };
+    if (r.schoolId) u.schoolIds.push(r.schoolId);
+    byId.set(r.id, u);
+  }
+  return [...byId.values()];
+}
+
+export { listOnlineIds, touchOnline } from "./online.js";

@@ -4,6 +4,7 @@ import {
   platformBlockRequestSchema,
   platformExtendRequestSchema,
   platformLibraryResponseSchema,
+  platformLiveSchema,
   platformListQuerySchema,
   platformOverviewSchema,
   platformPaymentSchema,
@@ -24,6 +25,8 @@ export default async function platformRoutes(app: FastifyInstance) {
   app.get("/platform/access", async () => ({ ok: true }));
 
   app.get("/platform/overview", async () => platformOverviewSchema.parse(await service.overview()));
+
+  app.get("/platform/live", async (request) => platformLiveSchema.parse(await service.live(request.user.sub)));
 
   app.get("/platform/schools", async () => z.array(platformSchoolSchema).parse(await service.listSchools()));
 

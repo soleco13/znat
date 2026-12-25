@@ -1,6 +1,7 @@
 import type {
   PlatformExtendRequest,
   PlatformLibraryResponse,
+  PlatformLive,
   PlatformOverview,
   PlatformPayment,
   PlatformSchool,
@@ -10,6 +11,7 @@ import type {
 import { apiFetch } from "../../shared/api-client.js";
 
 export const getOverview = () => apiFetch<PlatformOverview>("/platform/overview");
+export const getLive = () => apiFetch<PlatformLive>("/platform/live");
 export const getSchools = () => apiFetch<PlatformSchool[]>("/platform/schools");
 export const getSchool = (id: string) => apiFetch<PlatformSchoolDetail>(`/platform/schools/${id}`);
 export const getPayments = () => apiFetch<PlatformPayment[]>("/platform/payments?limit=500");

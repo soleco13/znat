@@ -521,3 +521,18 @@
 .adm .p { padding: 18px 14px; }
 .adm .p b { font-size: 19px; }
 }
+/* «Кто в сети» на «Платформе»: точка и подпись, список имён под идущими уроками. */
+.adm .net { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
+.adm .net::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--a-link); flex: none; }
+.adm .idx button>span.net { color: var(--a-fg); }
+.adm .idx button>.seen { min-width: 9.5em; text-align: right; }
+.adm .li>.net { font-size: 14px; }
+.adm .who-on { margin-bottom: 44px; }
+.adm .who-on .lb { margin-bottom: 12px; }
+.adm .who-on .c { background: var(--a-card); }
+.adm .who-on .c:hover { background: var(--a-soft2); }
+@media (max-width: 760px) {
+.adm .idx button>.seen { text-align: left; }
+.adm .who-on { margin-bottom: 28px; }
+.adm .li>.hide-sm { display: none; }
+}

@@ -6,6 +6,8 @@ import { useAsync } from "@/shared/hooks/use-async";
 import { getUsers } from "../platform/platform-api.js";
 import { Btn, FilterDot, openDlg, Sk, usePaged, type FilterGroup, type Filters } from "./kit.js";
 import { PersonDlg } from "./platform-parts.js";
+import { lastSeen } from "./format.js";
+import { Seen } from "./presence.js";
 
 const GROUPS: FilterGroup[] = [
   {
@@ -28,7 +30,8 @@ const GROUPS: FilterGroup[] = [
     ],
   },
 ];
-const RECENT = 4;
+const RECENT = 20;
+const REFRESH_MS = 30_000;
 
 /** «Платформа → Люди»: сначала вопрос, под ним — недавно заходившие. Ищет сервер, по всей базе. */
 export function PeoplePage() {
@@ -48,6 +51,11 @@ export function PeoplePage() {
   const key = `${q}|${f.role ?? ""}|${f.state ?? ""}|${recent}`;
   const list = useAsync(async () => ({ key, recent, items: await getUsers({ q, role: f.role, state: f.state, limit: recent ? RECENT : 500 }) }), [key]);
   const d = list.data;
+  const { reload } = list;
+  useEffect(() => {
+    const t = window.setInterval(() => !document.hidden && reload(), REFRESH_MS);
+    return () => window.clearInterval(t);
+  }, [reload]);
   // Пока ищем, прошлый список остаётся на месте и бледнеет.
   const stale = text.trim() !== q || d?.key !== key;
 
@@ -109,9 +117,13 @@ function Results({ items, recent, listKey, onChanged }: { items: PlatformUser[];
         <button key={u.id} type="button" className="li" onClick={() => openDlg(<PersonDlg u={u} onChanged={onChanged} />)}>
           <div>
             <span className="w">{u.fullName}</span>
-            <span className="s m">{u.email}</span>
+            <span className="s m">
+              {u.schoolName.startsWith("Личное пространство") ? u.email : `${u.schoolName}, ${u.email}`}
+            </span>
           </div>
           {u.isActive ? null : <span className="s m">заблокирован</span>}
+          {u.emailVerified ? null : <span className="s m hide-sm">почта не подтверждена</span>}
+          <Seen online={u.online} at={lastSeen(u)} />
           <ChevronRight className="i" aria-hidden />
         </button>
       ))}

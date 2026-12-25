@@ -8,7 +8,8 @@ import { switchSpace } from "@/shared/SpaceSwitcher";
 import { notify } from "@/shared/ui/notify";
 import { blockSchool, extendSchool, getSchool } from "../platform/platform-api.js";
 import { plural } from "../methodist/kit.js";
-import { dateOf, planName, ROLE } from "./format.js";
+import { dateOf, lastSeen, planName, ROLE } from "./format.js";
+import { Seen } from "./presence.js";
 import { Blank, Btn, Chip, Confirm, Dlg, DlgBtn, Dot, FullLoader, Load, Menu, openDlg, Seg, Sk } from "./kit.js";
 import { clientNote, Facts, isPaid, isTutor, paySum, payWhat, PersonDlg, SUB } from "./platform-parts.js";
 
@@ -188,8 +189,10 @@ function ClientPeople({ d, onChanged }: { d: PlatformSchoolDetail; onChanged: ()
               <span className="s m">
                 {ROLE[u.role]}
                 {u.isActive ? "" : ", заблокирован"}
+                {u.emailVerified ? "" : ", почта не подтверждена"}
               </span>
             </div>
+            <Seen online={u.online} at={lastSeen(u)} />
             <ChevronRight className="i" aria-hidden />
           </button>
         ))}

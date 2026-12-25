@@ -1,6 +1,7 @@
 import fp from "fastify-plugin";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { AccessTokenPayload } from "@school/shared";
+import { touchOnline } from "../modules/users/service.js";
 import { verifyAccessToken } from "../modules/auth/service.js";
 import { GUEST_COOKIE_NAME, resolveGuestSession } from "../modules/guests/service.js";
 import * as lessonsService from "../modules/lessons/service.js";
@@ -125,5 +126,7 @@ export default fp(async function authenticatePlugin(app: FastifyInstance) {
     }
     setLogContext({ userId: request.user.sub, schoolId: request.user.schoolId });
     await assertNotBlocked(request.user);
+    // Отметка «в сети» не должна задерживать и ронять запрос.
+    void touchOnline(request.user.sub).catch((err) => request.log.warn({ err }, "online_touch_failed"));
   });
 });

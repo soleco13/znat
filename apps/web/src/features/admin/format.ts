@@ -28,7 +28,9 @@ export function dayOf(iso: string, now = new Date()): string {
 /** «сегодня, 14:20» — последняя активность. */
 export function seenText(iso: string | null): string {
   if (!iso) return "ещё не заходил";
-  if (Date.now() - new Date(iso).getTime() < 15 * 60_000) return "только что";
+  const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (minutes < 2) return "только что";
+  if (minutes < 60) return `${minutes} мин назад`;
   const day = dayOf(iso);
   return `${day === "Сегодня" || day === "Вчера" ? day.toLowerCase() : day}, ${timeOf(iso)}`;
 }

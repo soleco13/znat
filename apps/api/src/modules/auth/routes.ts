@@ -129,6 +129,9 @@ export default async function authRoutes(app: FastifyInstance) {
     },
   );
 
+  // Открытая вкладка подтверждает «я здесь»: отметку ставит `authenticate`.
+  app.get("/auth/ping", { preHandler: app.authenticate }, async () => ({ ok: true }));
+
   app.get("/auth/me", { preHandler: app.authenticate }, async (request, reply) => {
     const user = await authService.getUserOrThrow(request.user.sub);
     // Э15.1: школа и роли — выбранного пространства (из токена), не домашние.

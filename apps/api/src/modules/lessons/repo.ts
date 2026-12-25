@@ -254,3 +254,9 @@ export async function lessonRank(schoolId: string, lessonId: string): Promise<nu
     ) r where id = ${lessonId}`);
   return result.rows[0]?.rank ?? 0;
 }
+
+/** «Платформа»: уроки разных пространств пачкой. */
+export async function findLessonsByIdsAnySchool(ids: string[]) {
+  if (!ids.length) return [];
+  return db.select(lessonWithTeachers).from(lessons).where(inArray(lessons.id, ids));
+}

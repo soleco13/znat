@@ -111,7 +111,7 @@ export function PersonDlg({ u, onChanged }: { u: PlatformUser; onChanged: () => 
           ["Роль", ROLE[u.role]],
           ["Где", u.schoolName],
           ["Доступ", u.isActive ? null : "заблокирован"],
-          ["Был в сети", seenText(lastSeen(u))],
+          ["Был в сети", u.online ? "сейчас в сети" : seenText(lastSeen(u))],
           ["С нами с", dateOf(u.createdAt)],
         ]}
       />
