@@ -2417,6 +2417,7 @@ export function RoomPage() {
     return (
       <DeviceCheckScreen
         lessonTitle={lessonTitle}
+        peoplePath={lessonId ? `/lessons/${lessonId}/people` : undefined}
         defaultCameraOn={joinDefaults?.cam ?? isTeacher}
         defaultMicOn={joinDefaults?.mic ?? true}
         saved={joinDefaults}

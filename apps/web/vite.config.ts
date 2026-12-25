@@ -19,7 +19,7 @@ const LESSON_ENTRY_MODULES = [
  * перед `import()`) есть, но service worker их заранее не качает. pdf.js —
  * только для PDF-презентаций (`canvas/pdf.ts` грузит его при первом PDF).
  */
-const ON_DEMAND_MODULES = ["pdfjs-dist/build/pdf.mjs", "src/features/games/GameViews.tsx"];
+const ON_DEMAND_MODULES = ["pdfjs-dist/build/pdf.mjs", "src/features/games/GameViews.tsx", "src/features/room/LessonPeople.tsx"];
 
 /**
  * Динамические импорты внутри кусков урока, которые тоже нужны заранее:

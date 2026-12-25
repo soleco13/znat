@@ -138,6 +138,21 @@ export default async function guestsRoutes(app: FastifyInstance) {
   );
 
   /**
+   * Кто уже на уроке — кружки на экране входа (2026-12-25), без имён. Страница
+   * спрашивает раз в 15 с: у класса за одним роутером свой, щедрый лимит,
+   * чтобы кружки не съели лимит самого входа.
+   */
+  app.get<{ Params: { token: string } }>(
+    "/j/:token/people",
+    { config: { rateLimit: { max: 600, timeWindow: "1 minute" } } },
+    async (request, reply) => {
+      const lesson = await guestsService.resolveLessonForGuestEntry(request.params.token);
+      reply.header("cache-control", "no-store");
+      return reply.send(await roomsService.lessonPeople(lesson.id));
+    },
+  );
+
+  /**
    * Комната ожидания (2026-10-17): вход закрыт — ученик просит войти. Учитель
    * видит плашку (`GET /lessons/:id/knocks`) и впускает; страница ученика
    * опрашивает статус и, когда впустили, входит `POST /j/:token/enter` с `knockId`.

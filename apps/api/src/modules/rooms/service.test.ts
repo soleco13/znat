@@ -747,6 +747,15 @@ describe("Э12.4: гость на уроке — журнал, presence, чат,
     });
   });
 
+  it("кто уже на уроке: чужой гость и методист не увидят, невидимки в числе нет", async () => {
+    await roomsService.join(guestActor("guest-1"), LESSON_ID);
+    expect((await roomsService.lessonPeopleFor(guestActor("guest-1"), LESSON_ID)).n).toBe(1);
+
+    await expect(roomsService.lessonPeopleFor({ ...guestActor("guest-2"), lessonId: "другой-урок" }, LESSON_ID)).rejects.toMatchObject({ statusCode: 403 });
+    const methodist = { kind: "staff", participantId: "m1", schoolId: "s1", role: "methodist", lessonId: LESSON_ID, displayName: "М" } as LessonActor;
+    await expect(roomsService.lessonPeopleFor(methodist, LESSON_ID)).rejects.toMatchObject({ statusCode: 403 });
+  });
+
   it("гость поднимает руку — presence обновляется по его guestId", async () => {
     await roomsService.join(guestActor("guest-1"), LESSON_ID);
 

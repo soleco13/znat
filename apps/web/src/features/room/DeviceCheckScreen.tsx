@@ -25,6 +25,48 @@ async function loadDevicesDialog(): Promise<DevicesDialogComponent> {
   return (await import("./DevicesDialog.js")).DevicesDialog;
 }
 
+type LessonPeopleComponent = typeof import("./LessonPeople.js").default;
+
+/**
+ * «Кто уже на уроке» — последним: страница открылась и освободилась. Значки
+ * участников есть в файлах урока, которые экран входа и так качает в фоне, —
+ * ждём их там же, отдельно ради кружков скачивается ~1 КБ.
+ */
+function useLessonPeople(path: string | undefined): LessonPeopleComponent | null {
+  const [Component, setComponent] = useState<LessonPeopleComponent | null>(null);
+  const wanted = Boolean(path);
+  useEffect(() => {
+    if (!wanted) return;
+    let stopped = false;
+    const load = async () => {
+      try {
+        await warmChunk("src/features/room/LessonPeople.tsx");
+        if (stopped) return;
+        const loaded = await import("./LessonPeople.js");
+        if (!stopped) setComponent(() => loaded.default);
+      } catch {
+        // Нет сети — вход работает и без кружков.
+      }
+    };
+    let idle = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const whenIdle = () => {
+      // Safari до 18 не умеет `requestIdleCallback`.
+      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(() => void load(), { timeout: 3000 });
+      else timer = setTimeout(() => void load(), 500);
+    };
+    if (document.readyState === "complete") whenIdle();
+    else window.addEventListener("load", whenIdle, { once: true });
+    return () => {
+      stopped = true;
+      window.removeEventListener("load", whenIdle);
+      if (idle) window.cancelIdleCallback(idle);
+      clearTimeout(timer);
+    };
+  }, [wanted]);
+  return Component;
+}
+
 type PermissionState = "idle" | "requesting" | "granted" | "denied" | "unavailable";
 type EchoState = "idle" | "recording" | "playing";
 
@@ -156,10 +198,13 @@ export function DeviceCheckScreen({
   defaultMicOn = true,
   saved = null,
   allowInvisible = false,
+  peoplePath,
   guest,
 }: {
   onContinue: (result: DeviceCheckResult) => void;
   lessonTitle?: string | null;
+  /** Адрес, по которому сервер отвечает, кто уже на уроке (кружки под названием). */
+  peoplePath?: string;
   /** Что человек выбрал на этом устройстве в прошлый раз (`readJoinDefaults`). */
   saved?: { micId?: string | null; camId?: string | null; spkId?: string | null; micGranted?: boolean; camGranted?: boolean } | null;
   /** Ученик по ссылке: поле имени, согласие и «Я учитель». */
@@ -171,6 +216,7 @@ export function DeviceCheckScreen({
   /** Как в прошлый раз на этом устройстве (`readJoinDefaults`); впервые — включён. */
   defaultMicOn?: boolean;
 }) {
+  const LessonPeople = useLessonPeople(peoplePath);
   const [micPermission, setMicPermission] = useState<PermissionState>("idle");
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
   // `micId`/`camId` — что показано в списке (в т.ч. устройство, которое
@@ -837,6 +883,7 @@ export function DeviceCheckScreen({
 
         <section className="le-go">
           <h1>{lessonTitle || "Урок"}</h1>
+          {LessonPeople && peoplePath ? <LessonPeople path={peoplePath} /> : null}
           <form
             noValidate
             onSubmit={(e) => {

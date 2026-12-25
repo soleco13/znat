@@ -8,6 +8,7 @@ import type {
   JoinLessonResponse,
   LessonKnock,
   LessonMode,
+  LessonPeople,
   LessonSettings,
   LessonStage,
   ListChatQuery,
@@ -28,6 +29,7 @@ import * as usersService from "../users/service.js";
 import * as mediaService from "../media/service.js";
 import * as schoolSettingsService from "../school-settings/service.js";
 import * as chatFiles from "./chat-files.js";
+import { toLessonPeople } from "./lesson-people.js";
 import * as presence from "./presence.js";
 import type { PresenceEntry } from "./presence.js";
 import * as repo from "./repo.js";
@@ -161,6 +163,17 @@ export async function getParticipantNames(
 export async function listParticipantsSnapshot(lessonId: string): Promise<ParticipantSnapshot[]> {
   const participants = await presence.listParticipants(lessonId);
   return [...participants.entries()].filter(([, entry]) => !entry.hidden).map(([id, entry]) => toSnapshot(id, entry));
+}
+
+/** Кто уже на уроке — для экрана входа, без имён. Право видеть проверяет вызывающий: гость — по ссылке. */
+export async function lessonPeople(lessonId: string): Promise<LessonPeople> {
+  return toLessonPeople(await listParticipantsSnapshot(lessonId), lessonId);
+}
+
+/** То же для вошедшего: сотрудник этого урока или гость с действующей сессией. */
+export async function lessonPeopleFor(actor: LessonActor, lessonId: string): Promise<LessonPeople> {
+  await assertMembership(actor, lessonId);
+  return lessonPeople(lessonId);
 }
 
 /**

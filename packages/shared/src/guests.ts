@@ -55,6 +55,19 @@ export const guestLessonInfoSchema = z.object({
 export type GuestLessonInfo = z.infer<typeof guestLessonInfoSchema>;
 
 /**
+ * Кто уже на уроке — кружки под названием на экране входа (владелец, 2026-12-25).
+ * Ссылку может открыть кто угодно, поэтому без имён и id: только число и первые
+ * картинки — роль (`t` учитель, `a` администратор, `s` ученик) и номер цвета.
+ * Невидимок нет ни в списке, ни в числе. Ответ короткий: страница спрашивает его раз в 15 с.
+ */
+export const LESSON_PEOPLE_MAX = 10;
+export const lessonPeopleSchema = z.object({
+  n: z.number().int().nonnegative(),
+  p: z.array(z.string().regex(/^[tas][0-7]$/)).max(LESSON_PEOPLE_MAX),
+});
+export type LessonPeople = z.infer<typeof lessonPeopleSchema>;
+
+/**
  * Тело `POST /j/:token/enter` — только имя. «Свободный вход»: любое имя, без
  * выбора из списка (решение №3, §2 план-ТЗ). Имя необязательно (решение
  * владельца 2026-10-15): пустое — сервер подпишет «Ученик N».

@@ -293,6 +293,7 @@ export function GuestJoinPage() {
   return (
     <DeviceCheckScreen
       lessonTitle={info.data.lessonTitle}
+      peoplePath={`/j/${encodeURIComponent(token)}/people`}
       defaultCameraOn={joinDefaults?.cam ?? false}
       defaultMicOn={joinDefaults?.mic ?? true}
       saved={joinDefaults}

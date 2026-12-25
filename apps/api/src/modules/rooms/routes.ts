@@ -70,6 +70,12 @@ export default async function roomsRoutes(app: FastifyInstance) {
     return reply.send(result);
   });
 
+  /** Кружки «кто уже на уроке» на экране входа (2026-12-25). */
+  app.get<{ Params: { id: string } }>("/lessons/:id/people", lessonAccess, async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    return reply.send(await roomsService.lessonPeopleFor(request.lessonActor, request.params.id));
+  });
+
   app.post<{ Params: { id: string } }>("/lessons/:id/leave", lessonAccess, async (request, reply) => {
     const body = leaveLessonRequestSchema.parse(request.body ?? {});
     await roomsService.leave(request.lessonActor, request.params.id, body.tabId);
