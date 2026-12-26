@@ -72,6 +72,10 @@ describe("G-04: WS-каналов урока на участника", () => {
     await app.register(websocket);
     await app.register(roomsWsRoutes);
     await app.ready();
+    // injectWS передаёт версию протокола числом, а по HTTP она всегда строка: ws с 8.23.1 сверяет строго.
+    app.server.prependListener("upgrade", (req) => {
+      req.headers["sec-websocket-version"] = String(req.headers["sec-websocket-version"]);
+    });
   });
 
   afterEach(async () => {
@@ -178,6 +182,10 @@ describe("окно связи участника: адресная пересы�
     await app.register(websocket);
     await app.register(roomsWsRoutes);
     await app.ready();
+    // injectWS передаёт версию протокола числом, а по HTTP она всегда строка: ws с 8.23.1 сверяет строго.
+    app.server.prependListener("upgrade", (req) => {
+      req.headers["sec-websocket-version"] = String(req.headers["sec-websocket-version"]);
+    });
   });
 
   afterEach(async () => {
